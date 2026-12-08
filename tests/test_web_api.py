@@ -1,0 +1,64 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from gamenow import config, sections
+from gamenow.web_app import Api
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "config.json"
+        self.api = Api(config_path=self.path, start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_state_shape(self):
+        state = self.api.state()
+        self.assertEqual([s["id"] for s in state["sections"]], list(sections.ORDER))
+        games = state["items"]["games"]
+        self.assertEqual(games[0]["name"], "Steam Big Picture")
+        self.assertEqual(games[0]["kind"], "tile")
+        self.assertEqual({a["id"] for a in state["items"]["utilities"]}, {"action:import", "action:add"})
+        self.assertEqual(state["tileSize"], "large")
+
+    def test_add_steam_and_program_go_to_right_sections(self):
+        self.assertTrue(self.api.add_tile("steam", "steam://rungameid/1245620", "Elden")["ok"])
+        self.assertTrue(self.api.add_tile("program", r"C:\Plex\Plex.exe", "")["ok"])
+        state = self.api.state()
+        self.assertIn("Elden", [i["name"] for i in state["items"]["games"]])
+        self.assertIn("Plex", [i["name"] for i in state["items"]["apps"]])
+
+    def test_add_validation(self):
+        self.assertFalse(self.api.add_tile("steam", "not an id", "x")["ok"])
+        self.assertFalse(self.api.add_tile("program", "", "x")["ok"])
+        self.assertFalse(self.api.add_tile("weird", "x", "x")["ok"])
+
+    def test_move_swaps_within_section_only(self):
+        self.api.add_tile("steam", "1001", "A")
+        self.api.add_tile("program", r"C:\p.exe", "P")
+        self.api.add_tile("steam", "1002", "B")
+        a = next(t for t in self.api.tiles if t.name == "A")
+        self.api.move(a.id, 1)
+        games = [t.name for t in sections.tiles_in(sections.GAMES, self.api.tiles)]
+        self.assertEqual(games, ["Steam Big Picture", "B", "A"])  # A moved past B, skipping the program
+        self.assertEqual([t.name for t in sections.tiles_in(sections.APPS, self.api.tiles)], ["P"])
+
+    def test_remove(self):
+        self.api.add_tile("steam", "1001", "A")
+        a = next(t for t in self.api.tiles if t.name == "A")
+        self.assertTrue(self.api.remove(a.id)["ok"])
+        self.assertIsNone(self.api._tile(a.id))
+
+    def test_size_toggle_persists(self):
+        self.api.activate("action:size")
+        self.assertEqual(config.load_settings(self.path)["tile_size"], "small")
+
+    def test_unknown_tile_activation_is_safe(self):
+        self.assertIn("message", self.api.activate("nope"))
+
+
+if __name__ == "__main__":
+    unittest.main()

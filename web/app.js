@@ -1,0 +1,337 @@
+// GameNow front end: renders state from the Python backend and turns keys/controller input into actions.
+(function () {
+  const NAV = window.GN_NAV;
+
+  const ICONS = {
+    games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/></svg>',
+    apps: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+    utilities: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.9 16.9a1.9 1.9 0 0 0 2.7 2.7l5.4-5.4a4 4 0 0 0 5.2-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/></svg>',
+  };
+
+  const KEY_MAP = {
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    Enter: 'a', Escape: 'b', Backspace: 'b', Delete: 'y', x: 'x', X: 'x',
+  };
+
+  let data = null;              // last state from the backend
+  let st = NAV.initial();       // navigation state
+  let modal = null;             // open modal, or null
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const bridge = () => window.pywebview.api;
+  const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
+  const currentItems = () => (data && data.items[st.section]) || [];
+
+  // --- data ----------------------------------------------------------------------------
+
+  async function load() {
+    data = await bridge().state();
+    document.body.dataset.size = data.tileSize || 'large';
+    const n = currentItems().length;
+    st.index = Math.min(st.index, Math.max(0, n - 1));
+    render();
+  }
+
+  // --- input ---------------------------------------------------------------------------
+
+  // Called from Python for controller presses (see gamenow/web_app.py).
+  function onInput(name) {
+    handle(name);
+  }
+
+  function handle(name) {
+    if (!data) return;
+    if (modal) return handleModal(name);
+    const result = NAV.reduce(st, name, { items: data.items });
+    st = result.state;
+    render();
+    result.effects.forEach(runEffect);
+  }
+
+  function runEffect(e) {
+    if (e.type === 'activate') {
+      bridge().activate(e.id).then((r) => {
+        if (r.open === 'add') return openAdd();
+        if (r.message) toast(r.message);
+        if (r.refresh !== false) return load();
+      });
+    } else if (e.type === 'remove') {
+      openConfirm(`Remove "${e.name}" from GameNow? The game itself is not deleted.`,
+        () => bridge().remove(e.id).then(load));
+    } else if (e.type === 'move') {
+      bridge().move(e.id, e.delta).then(load);
+    }
+  }
+
+  // Keyboard: arrows, Enter, Escape, Delete, X, Tab/Shift+Tab for sections.
+  document.addEventListener('keydown', (ev) => {
+    const typing = ev.target && ev.target.tagName === 'INPUT';
+    if (typing) {
+      if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
+      else if (ev.key === 'Enter' && modal) { ev.preventDefault(); handleModal('a'); }
+      return;
+    }
+    if (ev.key === 'Tab') {
+      ev.preventDefault();
+      return handle(ev.shiftKey ? 'lb' : 'rb');
+    }
+    const name = KEY_MAP[ev.key];
+    if (name) {
+      ev.preventDefault();
+      handle(name);
+    }
+  });
+
+  // --- rendering -----------------------------------------------------------------------
+
+  function render() {
+    renderRail();
+    renderHero();
+    renderRow();
+    renderHint();
+  }
+
+  function renderRail() {
+    $('rail').innerHTML = data.sections.map((sec) => {
+      const active = sec.id === st.section;
+      const focus = st.zone === 'rail' && active;
+      return `<button type="button" class="rail-btn${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}" title="${esc(sec.title)}">` +
+        `${ICONS[sec.id] || ''}<span>${esc(sec.title)}</span></button>`;
+    }).join('');
+  }
+
+  function renderHero() {
+    const items = currentItems();
+    const cur = items[st.index];
+    const art = $('heroArt');
+    const play = $('heroPlay');
+    if (!cur) {
+      $('kicker').textContent = sectionInfo(st.section).title;
+      $('heroTitle').textContent = emptyTitle(st.section);
+      $('heroSub').textContent = emptySub(st.section);
+      play.hidden = true;
+      art.style.backgroundImage = 'none';
+      art.style.background = 'linear-gradient(135deg, #1b2333, #0b0f18)';
+      return;
+    }
+    $('kicker').textContent = cur.kicker || '';
+    $('heroTitle').textContent = cur.name;
+    $('heroSub').textContent = cur.description || cur.subtitle || '';
+    play.hidden = false;
+    play.textContent = cur.kind === 'tile' ? '▶  Launch' : 'Open';
+    if (cur.icon) {
+      art.style.background = 'none';
+      art.style.backgroundImage = `url("${cur.icon}")`;
+    } else {
+      art.style.backgroundImage = 'none';
+      art.style.background = `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18)`;
+    }
+  }
+
+  function renderRow() {
+    const items = currentItems();
+    const row = $('row');
+    $('sectionTitle').textContent = sectionInfo(st.section).title;
+    $('sectionCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    if (!items.length) {
+      row.innerHTML = `<div class="empty">${esc(emptySub(st.section))}</div>`;
+      return;
+    }
+    row.innerHTML = items.map((it, i) => {
+      const focus = st.zone === 'row' && i === st.index;
+      const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
+      const art = it.icon
+        ? `<img src="${esc(it.icon)}" alt="">`
+        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`;
+      return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
+        `<div class="art">${art}</div><div class="label">${esc(it.name)}</div>` +
+        `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
+    }).join('');
+    const focused = row.querySelector('.card.focus');
+    if (focused) focused.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }
+
+  function renderHint() {
+    const parts = [];
+    if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X move', 'Y remove');
+    else parts.push('A select');
+    parts.push('LB / RB sections');
+    if (data.recall) parts.push(data.recallLabel);
+    $('hint').textContent = parts.join('   ·   ');
+  }
+
+  function initials(name) {
+    return String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  }
+
+  function emptyTitle(section) {
+    return { games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
+  }
+
+  function emptySub(section) {
+    return {
+      games: 'Import your Steam library or add a game from Utilities.',
+      apps: 'Add a program (.exe) from Utilities.',
+    }[section] || '';
+  }
+
+  // --- mouse ---------------------------------------------------------------------------
+
+  $('rail').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.rail-btn');
+    if (!btn) return;
+    st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, moving: false };
+    render();
+  });
+
+  $('row').addEventListener('click', (ev) => {
+    const card = ev.target.closest('.card');
+    if (!card) return;
+    st = { ...st, zone: 'row', index: Number(card.dataset.i), moving: false };
+    handle('a');
+  });
+
+  $('heroPlay').addEventListener('click', () => {
+    st = { ...st, zone: 'row' };
+    handle('a');
+  });
+
+  // --- toast ---------------------------------------------------------------------------
+
+  function toast(message) {
+    const t = $('toast');
+    t.textContent = message;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  // --- modals --------------------------------------------------------------------------
+
+  function openConfirm(text, onYes) {
+    modal = { kind: 'confirm', text, onYes, choice: 0 };
+    renderModal();
+  }
+
+  function openAdd() {
+    modal = { kind: 'add', step: 'type', choice: 0, fields: { appid: '', name: '', path: '' } };
+    renderModal();
+  }
+
+  function closeModal() {
+    modal = null;
+    $('modal').classList.add('hidden');
+    render();
+  }
+
+  function button(label, index, primary) {
+    return `<button type="button" data-choice="${index}" class="${primary ? 'primary ' : ''}${modal.choice === index ? 'focus' : ''}">${esc(label)}</button>`;
+  }
+
+  function renderModal() {
+    const card = $('modalCard');
+    let body = '';
+    if (modal.kind === 'confirm') {
+      body = `<h3>Remove game</h3><p>${esc(modal.text)}</p>` +
+        `<div class="modal-actions">${button('Cancel', 0)}${button('Remove', 1, true)}</div>`;
+    } else if (modal.step === 'type') {
+      body = `<h3>Add game</h3><p>What do you want to add?</p>` +
+        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Cancel', 2)}</div>`;
+    } else if (modal.step === 'steam') {
+      body = `<h3>Add Steam game</h3><p>Use the App ID from the store page, or paste a Steam link.</p>` +
+        `<label for="fAppid">Steam App ID or link</label><input id="fAppid" value="${esc(modal.fields.appid)}" placeholder="1245620">` +
+        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}" placeholder="Shown on the tile">` +
+        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
+    } else if (modal.step === 'name') {
+      body = `<h3>Name this program</h3><p>${esc(modal.fields.path)}</p>` +
+        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}">` +
+        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
+    }
+    card.innerHTML = body;
+    $('modal').classList.remove('hidden');
+    // Keep typed values in state so re-rendering does not lose them.
+    card.querySelectorAll('input').forEach((input) => {
+      input.addEventListener('input', () => {
+        if (input.id === 'fAppid') modal.fields.appid = input.value;
+        if (input.id === 'fName') modal.fields.name = input.value;
+      });
+    });
+    card.querySelectorAll('button[data-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modal.choice = Number(btn.dataset.choice);
+        activateModal();
+      });
+    });
+  }
+
+  function handleModal(name) {
+    const count = modalButtonCount();
+    if (name === 'left') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'right') modal.choice = Math.min(count - 1, modal.choice + 1);
+    else if (name === 'b') return closeModal();
+    else if (name === 'a') return activateModal();
+    else return;
+    renderModal();
+  }
+
+  function modalButtonCount() {
+    if (modal.kind === 'confirm') return 2;
+    if (modal.step === 'type') return 3;
+    return 2;
+  }
+
+  function activateModal() {
+    if (modal.kind === 'confirm') {
+      const yes = modal.choice === 1 ? modal.onYes : null;
+      closeModal();
+      if (yes) yes();
+      return;
+    }
+
+    if (modal.step === 'type') {
+      if (modal.choice === 2) return closeModal();
+      if (modal.choice === 0) {
+        modal.step = 'steam';
+        modal.choice = 0;
+        return renderModal();
+      }
+      // Program: open the file picker in Python, then ask for a name.
+      return bridge().pick_exe().then((path) => {
+        if (!path) return;
+        modal.fields.path = path;
+        modal.fields.name = path.split(/[\\/]/).pop().replace(/\.exe$/i, '');
+        modal.step = 'name';
+        modal.choice = 0;
+        renderModal();
+      });
+    }
+
+    if (modal.choice === 1) return closeModal();
+    const submit = modal.step === 'steam'
+      ? bridge().add_tile('steam', modal.fields.appid, modal.fields.name)
+      : bridge().add_tile('program', modal.fields.path, modal.fields.name);
+    submit.then((r) => {
+      if (r.ok) {
+        closeModal();
+        toast(r.message);
+        load();
+      } else {
+        toast(r.message);
+      }
+    });
+  }
+
+  // --- startup -------------------------------------------------------------------------
+
+  window.gn = {
+    onInput,
+    refresh: () => load(),
+  };
+
+  if (window.pywebview && window.pywebview.api) load();
+  else window.addEventListener('pywebviewready', load);
+})();

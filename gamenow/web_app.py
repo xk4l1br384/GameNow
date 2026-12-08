@@ -1,0 +1,351 @@
+"""GameNow front end: an HTML/CSS screen in a pywebview window.
+
+Python owns everything that touches Windows: launching, Steam state, tile storage, icons,
+controller reading, the recall hotkey and the startup entry. The screen (web/) only renders
+state and sends intents back through `Api`.
+"""
+from __future__ import annotations
+
+import json
+import ntpath
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import config, hotkey, icons, launcher, sections, steam_library, win
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+INDEX_HTML = WEB_DIR / "index.html"
+
+INPUT_LOOP_FAST = 0.016   # seconds, while visible
+INPUT_LOOP_SLOW = 0.25    # seconds, while hidden (watching for the game to exit)
+STICK_THRESHOLD = 0.6
+
+BUTTON_NAMES = {
+    "up": win.BUTTON["up"], "down": win.BUTTON["down"],
+    "left": win.BUTTON["left"], "right": win.BUTTON["right"],
+    "a": win.BUTTON["a"], "b": win.BUTTON["b"],
+    "x": win.BUTTON["x"], "y": win.BUTTON["y"],
+    "lb": win.BUTTON["lb"], "rb": win.BUTTON["rb"],
+}
+
+
+def startup_command() -> str:
+    """Command Windows runs at sign-in. Frozen builds run the exe; otherwise pythonw on GameNow.pyw."""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    exe = Path(sys.executable)
+    pythonw = exe.with_name("pythonw.exe")
+    interpreter = pythonw if pythonw.exists() else exe
+    script = Path(__file__).resolve().parent.parent / "GameNow.pyw"
+    return f'"{interpreter}" "{script}"'
+
+
+class Api:
+    """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
+
+    def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True) -> None:
+        self.window = None
+        self.path = config_path
+        self.tiles = config.load(config_path)
+        self.settings = config.load_settings(config_path)
+        self.startup_on = win.startup_enabled()
+        self.watch: launcher.RunWatch | None = None
+        self.hidden = False
+        self.recall = hotkey.RecallHotkey()
+        self._icon_jobs: list[config.Tile] = []
+        self._icon_lock = threading.Lock()
+        self._icon_attempted: set[str] = set()
+        if start_threads:
+            threading.Thread(target=self._icon_worker, daemon=True).start()
+        for tile in self.tiles:
+            self._queue_icon(tile)
+
+    # --- state for the page --------------------------------------------------------------
+
+    def state(self) -> dict:
+        return {
+            "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
+            "items": {s: self._items(s) for s in sections.ORDER},
+            "tileSize": self.settings["tile_size"],
+            "recall": self.recall.registered,
+            "recallLabel": hotkey.RECALL_LABEL,
+        }
+
+    def _items(self, section: str) -> list[dict]:
+        if section in (sections.GAMES, sections.APPS):
+            return [self._tile_item(t) for t in sections.tiles_in(section, self.tiles)]
+        if section == sections.UTILITIES:
+            return [
+                {"id": "action:import", "kind": "action", "name": "Import Steam games",
+                 "subtitle": "Add every installed game", "kicker": "Utility", "glyph": "S",
+                 "description": "Reads your Steam libraries and adds games you do not have yet.",
+                 "color": "#1a9fff"},
+                {"id": "action:add", "kind": "action", "name": "Add game",
+                 "subtitle": "Steam App ID or .exe", "kicker": "Utility", "glyph": "+",
+                 "description": "Add a Steam game by App ID or any program on this PC.",
+                 "color": "#2de2a6"},
+            ]
+        return [
+            {"id": "action:size", "kind": "action", "name": "Tile size",
+             "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
+             "description": "Switch between large and small tiles.", "color": "#c77dff"},
+            {"id": "action:startup", "kind": "action", "name": "Start with Windows",
+             "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
+             "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
+            {"id": "action:exit", "kind": "action", "name": "Exit GameNow",
+             "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
+             "description": "Closes GameNow.", "color": "#ff4d6d"},
+        ]
+
+    def _tile_item(self, tile: config.Tile) -> dict:
+        if tile.kind == config.BIG_PICTURE:
+            subtitle, description, kicker = "Steam Big Picture", "Open Steam Big Picture mode.", "Steam"
+        elif tile.kind == config.STEAM:
+            subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
+        else:
+            subtitle, description, kicker = "Program", tile.target, "Program"
+        path = icons.icon_path(tile)
+        return {
+            "id": tile.id, "kind": "tile", "name": tile.name,
+            "subtitle": subtitle, "description": description, "kicker": kicker,
+            "icon": path.as_uri() if path.exists() else None,
+            "color": tile.color, "glyph": None,
+        }
+
+    # --- actions the page calls ----------------------------------------------------------
+
+    def activate(self, item_id: str) -> dict:
+        if item_id.startswith("action:"):
+            return self._run_action(item_id.split(":", 1)[1])
+        tile = self._tile(item_id)
+        if tile is None:
+            return {"message": "That item no longer exists.", "refresh": True}
+        try:
+            is_running, timeout = launcher.launch(tile)
+        except (OSError, ValueError) as exc:
+            return {"message": f"Could not start {tile.name}: {exc}", "refresh": False}
+        self.watch = launcher.RunWatch(is_running, timeout)
+        self._hide()
+        return {"refresh": False}
+
+    def _run_action(self, action: str) -> dict:
+        if action == "import":
+            return {"message": self.import_steam()}
+        if action == "add":
+            return {"open": "add", "refresh": False}
+        if action == "size":
+            self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
+            self._save()
+            return {}
+        if action == "startup":
+            return {"message": self._toggle_startup()}
+        if action == "exit":
+            if self.window is not None:
+                self.window.destroy()
+            return {"refresh": False}
+        return {"message": "Unknown action."}
+
+    def import_steam(self) -> str:
+        steam_root = win.steam_path()
+        if steam_root is None:
+            return "Steam was not found on this PC."
+        games = steam_library.installed_games(steam_root)
+        known = {t.target for t in self.tiles if t.kind == config.STEAM}
+        added = []
+        for appid, name in games:
+            if appid in known:
+                continue
+            tile = config.Tile(config.STEAM, name, appid, self._next_color())
+            self.tiles.append(tile)
+            added.append(tile)
+            known.add(appid)
+        if added:
+            self._save()
+            for tile in added:
+                self._queue_icon(tile)
+        return f"Found {len(games)} installed game(s). Added {len(added)} new."
+
+    def add_tile(self, kind: str, target: str, name: str) -> dict:
+        name = (name or "").strip()
+        target = (target or "").strip()
+        try:
+            if kind == "steam":
+                appid = config.parse_appid(target)
+                if not appid:
+                    return {"ok": False, "message": "That doesn't look like a Steam App ID."}
+                tile = config.Tile(config.STEAM, name or f"Steam {appid}", appid, self._next_color())
+            elif kind == "program":
+                if not target:
+                    return {"ok": False, "message": "Choose a program first."}
+                default_name = ntpath.splitext(ntpath.basename(target))[0]
+                tile = config.Tile(config.PROGRAM, name or default_name, target, self._next_color())
+            else:
+                return {"ok": False, "message": "Unknown kind of game."}
+        except ValueError as exc:
+            return {"ok": False, "message": str(exc)}
+        self.tiles.append(tile)
+        self._save()
+        self._queue_icon(tile)
+        return {"ok": True, "message": f"Added {tile.name}."}
+
+    def pick_exe(self) -> str:
+        """Native file picker for a program. Returns the chosen path, or '' if cancelled."""
+        if self.window is None:
+            return ""
+        import webview
+
+        dialog = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+        result = self.window.create_file_dialog(
+            dialog, allow_multiple=False, file_types=("Programs (*.exe)", "All files (*.*)"))
+        return result[0] if result else ""
+
+    def remove(self, tile_id: str) -> dict:
+        tile = self._tile(tile_id)
+        if tile is None:
+            return {"ok": False}
+        self.tiles.remove(tile)
+        icons.remove(tile)
+        self._save()
+        return {"ok": True}
+
+    def move(self, tile_id: str, delta: int) -> dict:
+        """Swap a tile with its nearest neighbour in the same section (X + left/right)."""
+        idx = next((i for i, t in enumerate(self.tiles) if t.id == tile_id), None)
+        if idx is None:
+            return {"ok": False}
+        section = sections.section_of(self.tiles[idx])
+        step = 1 if delta > 0 else -1
+        j = idx + step
+        while 0 <= j < len(self.tiles) and sections.section_of(self.tiles[j]) != section:
+            j += step
+        if 0 <= j < len(self.tiles):
+            self.tiles[idx], self.tiles[j] = self.tiles[j], self.tiles[idx]
+            self._save()
+        return {"ok": True}
+
+    # --- internals -----------------------------------------------------------------------
+
+    def _tile(self, tile_id: str) -> config.Tile | None:
+        return next((t for t in self.tiles if t.id == tile_id), None)
+
+    def _next_color(self) -> str:
+        return config.PALETTE[len(self.tiles) % len(config.PALETTE)]
+
+    def _save(self) -> None:
+        try:
+            config.save(self.tiles, self.path, settings=self.settings)
+        except OSError:
+            pass  # the page keeps working; the change is not persisted
+
+    def _toggle_startup(self) -> str:
+        new_state = not self.startup_on
+        try:
+            win.set_startup(new_state, startup_command())
+        except OSError as exc:
+            return f"Could not change startup setting: {exc}"
+        self.startup_on = new_state
+        return "GameNow will start with Windows." if new_state else "GameNow will not start with Windows."
+
+    def _hide(self) -> None:
+        self.hidden = True
+        if self.window is not None:
+            self.window.hide()
+
+    def _restore(self) -> None:
+        self.hidden = False
+        self.watch = None
+        if self.window is not None:
+            self.window.show()
+            self._run_js("window.gn && window.gn.refresh()")
+
+    def _run_js(self, script: str) -> None:
+        if self.window is None:
+            return
+        try:
+            self.window.evaluate_js(script)
+        except Exception:
+            pass  # window closing or page not ready yet
+
+    def _emit(self, name: str) -> None:
+        self._run_js(f"window.gn && window.gn.onInput({json.dumps(name)})")
+
+    # --- background work -----------------------------------------------------------------
+
+    def on_started(self) -> None:
+        """Runs once the window exists: starts the controller and recall loop."""
+        threading.Thread(target=self._input_loop, daemon=True).start()
+
+    def _input_loop(self) -> None:
+        controller = win.Controller()
+        prev_buttons = 0
+        stick_held = False
+        stick_next = 0.0
+        while True:
+            if self.hidden:
+                if self.recall.consume() or (self.watch is not None and self.watch.poll()):
+                    self._restore()
+                time.sleep(INPUT_LOOP_SLOW)
+                continue
+
+            self.recall.consume()  # discard presses while already visible
+            pad = controller.read()
+            now = time.monotonic()
+            if pad is None:
+                prev_buttons = 0
+                stick_held = False
+            else:
+                pressed = pad.buttons & ~prev_buttons
+                prev_buttons = pad.buttons
+                for name, mask in BUTTON_NAMES.items():
+                    if pressed & mask:
+                        self._emit(name)
+                        break  # one press per frame keeps navigation predictable
+                else:
+                    if max(abs(pad.lx), abs(pad.ly)) < STICK_THRESHOLD:
+                        stick_held = False
+                    elif not stick_held or now >= stick_next:
+                        stick_next = now + (0.2 if stick_held else 0.4)
+                        stick_held = True
+                        if abs(pad.lx) >= abs(pad.ly):
+                            self._emit("right" if pad.lx > 0 else "left")
+                        else:
+                            self._emit("up" if pad.ly > 0 else "down")
+            time.sleep(INPUT_LOOP_FAST)
+
+    def _queue_icon(self, tile: config.Tile) -> None:
+        if tile.id in self._icon_attempted or icons.icon_path(tile).exists():
+            return
+        self._icon_attempted.add(tile.id)
+        with self._icon_lock:
+            self._icon_jobs.append(tile)
+
+    def _icon_worker(self) -> None:
+        while True:
+            tile = None
+            with self._icon_lock:
+                if self._icon_jobs:
+                    tile = self._icon_jobs.pop(0)
+            if tile is None:
+                time.sleep(0.5)
+                continue
+            try:
+                built = icons.build(tile)
+            except Exception:
+                built = False
+            if built:
+                self._run_js("window.gn && window.gn.refresh()")
+
+
+def main() -> None:
+    import webview
+
+    win.set_dpi_aware()
+    api = Api()
+    window = webview.create_window(
+        "GameNow", url=str(INDEX_HTML), js_api=api,
+        fullscreen=True, on_top=True, background_color="#05070d",
+    )
+    api.window = window
+    webview.start(api.on_started)

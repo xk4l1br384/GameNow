@@ -1,0 +1,77 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { initial, reduce } = require('../../web/nav.js');
+
+const ctx = {
+  items: {
+    games: [{ id: 'g1', kind: 'tile', name: 'A' }, { id: 'g2', kind: 'tile', name: 'B' }],
+    apps: [],
+    utilities: [{ id: 'action:add', kind: 'action', name: 'Add' }],
+    settings: [],
+  },
+};
+
+test('rail up/down changes section and resets index', () => {
+  let s = { ...initial(), zone: 'rail' };
+  s = reduce(s, 'down', ctx).state;
+  assert.equal(s.section, 'apps');
+  s = reduce(s, 'up', ctx).state;
+  assert.equal(s.section, 'games');
+});
+
+test('lb/rb switch sections from either zone and clamp at the ends', () => {
+  assert.equal(reduce(initial(), 'rb', ctx).state.section, 'apps');
+  assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'games');
+  assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
+});
+
+test('right or A from the rail enters the row when it has items', () => {
+  const s = reduce({ ...initial(), zone: 'rail' }, 'right', ctx).state;
+  assert.equal(s.zone, 'row');
+  assert.equal(s.index, 0);
+  const empty = reduce({ ...initial(), zone: 'rail', section: 'apps' }, 'a', ctx).state;
+  assert.equal(empty.zone, 'rail');
+});
+
+test('left on the first tile goes back to the rail; b does too', () => {
+  assert.equal(reduce(initial(), 'left', ctx).state.zone, 'rail');
+  assert.equal(reduce({ ...initial(), index: 1 }, 'b', ctx).state.zone, 'rail');
+});
+
+test('right moves through tiles and clamps at the last one', () => {
+  let s = reduce(initial(), 'right', ctx).state;
+  assert.equal(s.index, 1);
+  s = reduce(s, 'right', ctx).state;
+  assert.equal(s.index, 1);
+});
+
+test('a launches the focused item', () => {
+  const r = reduce({ ...initial(), index: 1 }, 'a', ctx);
+  assert.deepEqual(r.effects, [{ type: 'activate', id: 'g2', name: 'B' }]);
+});
+
+test('y removes only real tiles, not actions', () => {
+  assert.deepEqual(reduce(initial(), 'y', ctx).effects, [{ type: 'remove', id: 'g1', name: 'A' }]);
+  const onAction = { ...initial(), section: 'utilities' };
+  assert.deepEqual(reduce(onAction, 'y', ctx).effects, []);
+});
+
+test('x toggles move mode; left/right then swap tiles and track the index', () => {
+  let s = reduce(initial(), 'x', ctx).state;
+  assert.equal(s.moving, true);
+  let r = reduce({ ...s, index: 1 }, 'left', ctx);
+  assert.deepEqual(r.effects, [{ type: 'move', id: 'g2', delta: -1 }]);
+  assert.equal(r.state.index, 0);
+  r = reduce({ ...s, index: 0 }, 'right', ctx);
+  assert.deepEqual(r.effects, [{ type: 'move', id: 'g1', delta: 1 }]);
+  assert.equal(r.state.index, 1);
+});
+
+test('moving a tile never leaves the row; up returns to the rail and ends move mode', () => {
+  const r = reduce({ ...initial(), moving: true }, 'left', ctx);
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.state.zone, 'row');
+  const up = reduce({ ...initial(), moving: true }, 'up', ctx).state;
+  assert.equal(up.zone, 'rail');
+  assert.equal(up.moving, false);
+});

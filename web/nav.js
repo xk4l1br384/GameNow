@@ -1,0 +1,96 @@
+// Pure navigation logic for the GameNow front end. No DOM access, so it can be tested in Node.
+//
+// State: { section, zone: 'rail' | 'row', index, moving }
+// Input names: up, down, left, right, a, b, x, y, lb, rb
+// Returns { state, effects }. Effects are requests for the app to carry out:
+//   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
+(function (root) {
+  const SECTIONS = ['games', 'apps', 'utilities', 'settings'];
+
+  function initial() {
+    return { section: 'games', zone: 'row', index: 0, moving: false };
+  }
+
+  function clamp(i, n) {
+    if (n <= 0) return 0;
+    return Math.min(Math.max(i, 0), n - 1);
+  }
+
+  function changeSection(state, delta) {
+    const i = clamp(SECTIONS.indexOf(state.section) + delta, SECTIONS.length);
+    return { ...state, section: SECTIONS[i], index: 0, moving: false };
+  }
+
+  function reduce(state, input, ctx) {
+    const items = (ctx && ctx.items && ctx.items[state.section]) || [];
+    const n = items.length;
+    const cur = items[clamp(state.index, n)];
+    const isTile = !!cur && cur.kind === 'tile';
+    const effects = [];
+    const s = { ...state };
+
+    // Section switching works from either zone.
+    if (input === 'lb') return { state: changeSection(s, -1), effects };
+    if (input === 'rb') return { state: changeSection(s, 1), effects };
+
+    if (s.zone === 'rail') {
+      if (input === 'up') return { state: changeSection(s, -1), effects };
+      if (input === 'down') return { state: changeSection(s, 1), effects };
+      if ((input === 'right' || input === 'a') && n > 0) {
+        return { state: { ...s, zone: 'row', index: 0, moving: false }, effects };
+      }
+      return { state: s, effects };
+    }
+
+    // Row zone
+    switch (input) {
+      case 'left':
+        if (s.moving) {
+          if (isTile && s.index > 0) {
+            effects.push({ type: 'move', id: cur.id, delta: -1 });
+            s.index -= 1;
+          }
+          return { state: s, effects };
+        }
+        if (s.index === 0) return { state: { ...s, zone: 'rail' }, effects };
+        s.index -= 1;
+        return { state: s, effects };
+
+      case 'right':
+        if (s.moving) {
+          if (isTile && s.index < n - 1) {
+            effects.push({ type: 'move', id: cur.id, delta: 1 });
+            s.index += 1;
+          }
+          return { state: s, effects };
+        }
+        s.index = clamp(s.index + 1, n);
+        return { state: s, effects };
+
+      case 'up':
+        return { state: { ...s, zone: 'rail', moving: false }, effects };
+
+      case 'a':
+        if (cur) effects.push({ type: 'activate', id: cur.id, name: cur.name });
+        return { state: s, effects };
+
+      case 'b':
+        return { state: { ...s, zone: 'rail', moving: false }, effects };
+
+      case 'y':
+        if (isTile) effects.push({ type: 'remove', id: cur.id, name: cur.name });
+        return { state: s, effects };
+
+      case 'x':
+        if (isTile) s.moving = !s.moving;
+        return { state: s, effects };
+
+      default:
+        return { state: s, effects };
+    }
+  }
+
+  const api = { SECTIONS, initial, reduce, clamp };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GN_NAV = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -10,10 +10,12 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Steam Big Picture tile** opens Steam's own Big Picture mode.
 - **Import Steam games**: reads your installed Steam games from every library folder. Already-added games are skipped.
 - **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
-- **Organise**: move tiles with LB/RB (or Ctrl+Left/Right), rename or remove them, and switch tile size between Large and Small. Long lists scroll.
+- **Sections on the left rail**: Games (Steam games and Big Picture), Apps (programs), Utilities (import Steam games, add a game) and Settings (startup, tile size, exit). Switch with LB/RB, D-pad up/down on the rail, or Tab.
+- **Organise**: press X on a tile, then left/right to move it. Remove with Y. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Controller**: D-pad or left stick to browse, A = launch, Y = remove. Works with any XInput pad, including a Steam Controller running through Steam Input.
 - **Recall hotkey**: while a game runs, press **Ctrl+Alt+G** to bring GameNow back. If another app already uses that combination, the hint is hidden.
+- **Adding games from the controller:** the Add game dialog opens on-screen, but typing the App ID or name needs a keyboard or mouse.
 - **Stays out of the way**: when you launch something, GameNow hides completely. It comes back when the game exits (after a short grace period, so launcher hand-offs don't bounce it back early).
 
 ## Setup
@@ -23,7 +25,11 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 3. Run `GameNow.pyw` by double-clicking it (it uses `pythonw.exe`, so no console window).
 4. Select **Start with Windows: Off** to turn it on. It will now launch at each sign-in.
 
-Install the one dependency: `py -m pip install -r requirements.txt` (psutil, used to detect launcher-based games). Tests: `python -m unittest discover -s tests`.
+Install the dependencies: `py -m pip install -r requirements.txt` (pywebview for the screen, psutil for detecting launcher-based games). The screen uses Microsoft Edge WebView2, which ships with Windows 11.
+
+Tests: `python -m unittest discover -s tests` and `node --test tests/js/nav.test.js`.
+
+To preview the screen in a browser without the Windows backend, open `web/index.html`. It uses `web/mock.js` for sample data.
 
 ## Build a standalone .exe
 
@@ -75,13 +81,16 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 |---|---|
 | `GameNow.pyw` | Entry point |
 | `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
-| `gamenow/ui.py` | Fullscreen Tkinter UI, controller and keyboard input, hide/restore |
+| `gamenow/web_app.py` | pywebview window, `Api` the page calls, controller loop, launching |
+| `gamenow/sections.py` | Rail sections: Games, Apps, Utilities, Settings |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
 | `gamenow/config.py` | Tile storage in `%APPDATA%\GameNow\config.json` |
-| `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
-| `gamenow/nav.py` | Grid navigation |
 | `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
+| `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
 | `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
-| `requirements.txt` | psutil (bundled into the exe) |
-| `tests/` | Unit tests |
+| `web/index.html`, `web/style.css`, `web/app.js` | The screen |
+| `web/nav.js` | Navigation logic (pure, tested in Node) |
+| `web/mock.js` | Browser-only sample data for previews |
+| `requirements.txt` | pywebview and psutil (both bundled into the exe) |
+| `tests/` | Python unit tests and `tests/js/` Node tests |
