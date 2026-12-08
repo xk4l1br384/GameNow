@@ -72,7 +72,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | Path | Purpose |
 |---|---|
 | `GameNow.pyw` | Entry point |
-| `build.bat` | Builds `dist\\GameNow.exe` with PyInstaller |
+| `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
 | `gamenow/ui.py` | Fullscreen Tkinter UI, controller and keyboard input, hide/restore |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
