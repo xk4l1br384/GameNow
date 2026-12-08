@@ -191,6 +191,7 @@
       : net === 'ethernet'
         ? '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="11" rx="2"/><path d="M9 15v4h6v-4M9 8v3M12 8v3M15 8v3"/></svg>'
         : net === 'offline' ? '<span class="warn">Offline</span>' : '';
+    alignHeroIcon();
   }
 
   function refreshStatus() {
@@ -368,6 +369,24 @@
         : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
   }
 
+  // Centre the banner icon under the status bar, and in the space between the bar and the
+  // bottom of the banner. Measured, because the bar's width changes (controllers, clock).
+  function alignHeroIcon() {
+    const box = $('heroIcon');
+    const hud = $('hud').getBoundingClientRect();
+    const hero = $('hero').getBoundingClientRect();
+    if (box.hidden || !hud.width || !hero.width) return;
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const centreX = hud.left + hud.width / 2;
+    box.style.right = `${Math.max(0, hero.right - centreX - w / 2)}px`;
+    const below = Math.max(hud.bottom, hero.top);
+    const top = below - hero.top + Math.max(0, (hero.bottom - below - h) / 2);
+    box.style.top = `${top}px`;
+    box.style.marginTop = '0';
+  }
+  window.addEventListener('resize', alignHeroIcon);
+
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
     if (!cur) { box.hidden = true; return; }
@@ -383,6 +402,7 @@
       box.className = 'hero-icon';
       box.innerHTML = `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
     }
+    alignHeroIcon();
   }
 
   function renderRow() {
