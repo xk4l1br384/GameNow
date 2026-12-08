@@ -17,10 +17,12 @@ class ConfigTests(unittest.TestCase):
     def test_missing_file_gives_defaults(self):
         tiles = config.load(self.path)
         self.assertEqual([t.kind for t in tiles], [config.BIG_PICTURE])
+        self.assertEqual(config.load_settings(self.path)["tile_size"], "large")
 
     def test_corrupt_file_gives_defaults(self):
         self.path.write_text("{not json", encoding="utf-8")
         self.assertEqual(config.load(self.path)[0].kind, config.BIG_PICTURE)
+        self.assertEqual(config.load_settings(self.path)["tile_size"], "large")
 
     def test_round_trip(self):
         tiles = [
@@ -31,6 +33,14 @@ class ConfigTests(unittest.TestCase):
         loaded = config.load(self.path)
         self.assertEqual([t.id for t in loaded], [t.id for t in tiles])
         self.assertEqual(loaded[0].target, "1145360")
+
+    def test_settings_round_trip(self):
+        config.save(config.default_tiles(), self.path, settings={"tile_size": "small"})
+        self.assertEqual(config.load_settings(self.path)["tile_size"], "small")
+
+    def test_invalid_setting_falls_back(self):
+        self.path.write_text(json.dumps({"settings": {"tile_size": "huge"}, "tiles": []}), encoding="utf-8")
+        self.assertEqual(config.load_settings(self.path)["tile_size"], "large")
 
     def test_bad_entries_are_skipped_not_fatal(self):
         data = {"tiles": [
@@ -83,14 +93,33 @@ class FakeClock:
 
 
 class RunWatchTests(unittest.TestCase):
-    def test_restores_after_game_exits(self):
+    def test_restores_after_game_exits_and_grace_passes(self):
         clock = FakeClock()
-        running = [False, True, True, False]
-        watch = launcher.RunWatch(lambda: running.pop(0), appear_timeout=60, clock=clock)
+        states = iter([False, True, True, False, False, False])
+        watch = launcher.RunWatch(lambda: next(states), appear_timeout=60, clock=clock, grace=4)
         self.assertFalse(watch.poll())  # not yet seen
         self.assertFalse(watch.poll())  # running
         self.assertFalse(watch.poll())  # running
-        self.assertTrue(watch.poll())   # exited
+        clock.now = 10
+        self.assertFalse(watch.poll())  # just exited: grace starts
+        clock.now = 13
+        self.assertFalse(watch.poll())  # still inside grace (a launcher hand-off may be happening)
+        clock.now = 14.5
+        self.assertTrue(watch.poll())   # gone for long enough
+
+    def test_game_coming_back_cancels_grace(self):
+        clock = FakeClock()
+        states = iter([True, False, True, False, False])
+        watch = launcher.RunWatch(lambda: next(states), appear_timeout=60, clock=clock, grace=4)
+        self.assertFalse(watch.poll())
+        clock.now = 1
+        self.assertFalse(watch.poll())  # gone, grace starts
+        clock.now = 2
+        self.assertFalse(watch.poll())  # back again, grace resets
+        clock.now = 5
+        self.assertFalse(watch.poll())  # gone again at t=5; grace restarts
+        clock.now = 9.5
+        self.assertTrue(watch.poll())
 
     def test_gives_up_if_never_appears(self):
         clock = FakeClock()
@@ -99,6 +128,46 @@ class RunWatchTests(unittest.TestCase):
         self.assertFalse(watch.poll())
         clock.now = 30
         self.assertTrue(watch.poll())
+
+
+class ProgramProbeTests(unittest.TestCase):
+    EXE = r"C:\Games\Foo\foo.exe"
+
+    def _probe(self, processes, pid=100, started_at=1000.0):
+        clock = FakeClock()
+        return launcher.program_probe(pid, self.EXE, started_at,
+                                      processes=lambda: processes, clock=clock, interval=0)
+
+    def test_launched_process_alive(self):
+        self.assertTrue(self._probe([{"pid": 100, "exe": None, "create_time": 0}])())
+
+    def test_stub_hands_off_to_game_in_same_folder(self):
+        procs = [{"pid": 555, "exe": r"C:\Games\Foo\bin\game.exe", "create_time": 1002.0}]
+        self.assertTrue(self._probe(procs)())
+
+    def test_game_in_other_folder_not_counted(self):
+        procs = [{"pid": 555, "exe": r"C:\Other\game.exe", "create_time": 1002.0}]
+        self.assertFalse(self._probe(procs)())
+
+    def test_same_folder_process_started_before_launch_not_counted(self):
+        procs = [{"pid": 555, "exe": r"C:\Games\Foo\old.exe", "create_time": 10.0}]
+        self.assertFalse(self._probe(procs)())
+
+    def test_throttles_scans(self):
+        calls = []
+        clock = FakeClock()
+
+        def processes():
+            calls.append(1)
+            return []
+
+        probe = launcher.program_probe(100, self.EXE, 0.0, processes=processes, clock=clock, interval=1.0)
+        probe()
+        probe()
+        self.assertEqual(len(calls), 1)
+        clock.now = 2
+        probe()
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

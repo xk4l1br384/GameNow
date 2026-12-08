@@ -5,12 +5,16 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 
 ## What it does
 
-- **Launches at Windows startup** (toggle on the "Start with Windows" tile; uses the per-user `Run` key, no admin rights).
-- **Steam Big Picture tile**, which opens Steam's own Big Picture mode.
-- **Add game**: a Steam game (by App ID or Steam link) or any `.exe` on the PC.
+- **Windows 98 look**: teal desktop, grey beveled window, navy title bar and classic selected-item highlight.
+- **Launches at Windows startup**: toggle on the "Start with Windows" tile (per-user `Run` key, no admin rights).
+- **Steam Big Picture tile** opens Steam's own Big Picture mode.
+- **Import Steam games**: reads your installed Steam games from every library folder. Already-added games are skipped.
+- **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
+- **Organise**: move tiles with LB/RB (or Ctrl+Left/Right), rename or remove them, and switch tile size between Large and Small. Long lists scroll.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
-- **Controller**: D-pad, left stick, A = launch, Y = remove. Works with any XInput pad, including a Steam Controller running through Steam Input.
-- **Stays out of the way**: when you launch something, GameNow hides completely (no taskbar entry, no window). It comes back when the game exits. If the game never appears, it returns after a timeout, so it can't get stuck hidden.
+- **Controller**: D-pad or left stick to browse, A = launch, Y = remove. Works with any XInput pad, including a Steam Controller running through Steam Input.
+- **Recall hotkey**: while a game runs, press **Ctrl+Alt+G** to bring GameNow back. If another app already uses that combination, the hint is hidden.
+- **Stays out of the way**: when you launch something, GameNow hides completely. It comes back when the game exits (after a short grace period, so launcher hand-offs don't bounce it back early).
 
 ## Setup
 
@@ -19,7 +23,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 3. Run `GameNow.pyw` by double-clicking it (it uses `pythonw.exe`, so no console window).
 4. Select **Start with Windows: Off** to turn it on. It will now launch at each sign-in.
 
-No third-party packages are required. Tests (Linux or Windows): `python -m unittest discover -s tests`.
+Install the one dependency: `py -m pip install -r requirements.txt` (psutil, used to detect launcher-based games). Tests: `python -m unittest discover -s tests`.
 
 ## Build a standalone .exe
 
@@ -58,13 +62,11 @@ navigation, launch watching) is covered by tests, but please verify these on Win
   detected, GameNow restores itself after 60 seconds.
 - **Steam game detection** reads `HKCU\Software\Valve\Steam\RunningAppID`, which Steam sets while a
   game runs.
-- **Programs** are tracked by process. A launcher that starts the game and then exits (some
-  store/launcher stubs) will bring GameNow back immediately. If that happens, add the game's real
-  `.exe` instead of the stub, or add it as a Steam game.
+- **Programs** count as running while the launched process is alive, or while any process started
+  since launch runs from the same folder. Launcher stubs that start the game from that folder are handled.
+  A game in a different folder than the stub is not detected; add its real `.exe` or add it as a Steam game.
 - **Keyboard and mouse** work fully. Adding and removing games uses standard Windows dialogs, so
   those steps need keyboard or mouse.
-- There is **no global hotkey** to bring GameNow back while a game is running. It returns when the
-  game exits.
 - The icon step runs PowerShell (built into Windows) once per tile.
 
 ## Files
@@ -79,4 +81,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/config.py` | Tile storage in `%APPDATA%\GameNow\config.json` |
 | `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
 | `gamenow/nav.py` | Grid navigation |
-| `tests/test_core.py` | Unit tests |
+| `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
+| `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
+| `requirements.txt` | psutil (bundled into the exe) |
+| `tests/` | Unit tests |

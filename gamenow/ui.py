@@ -1,4 +1,4 @@
-"""Fullscreen tile UI. Controller (XInput / Steam Input), keyboard and mouse."""
+"""Windows 98-style fullscreen launcher. Controller (XInput / Steam Input), keyboard and mouse."""
 from __future__ import annotations
 
 import queue
@@ -10,16 +10,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
-from . import config, icons, launcher, nav, win
+from . import config, hotkey, icons, launcher, nav, steam_library, win
 
-BG = "#0e141b"
-FG = "#ffffff"
-MUTED = "#8a96a3"
-ITEM_BG = "#2a3440"
-TILE_W, TILE_H, GAP = 240, 220, 28
-ICON_SIZE = 128
-TITLE_H = 90
-HINT = "A / Enter: launch     Y / Delete: remove     D-pad or arrows: move"
+# Windows 98 palette
+TEAL = "#008080"
+GREY = "#c0c0c0"
+LIGHT = "#dfdfdf"
+WHITE = "#ffffff"
+DARK = "#808080"
+BLACK = "#000000"
+NAVY = "#000080"
+FONT = "Microsoft Sans Serif"
+
+SIZES = {
+    "large": {"tile_w": 200, "tile_h": 190, "icon": 128, "subsample": 1, "label_size": 10},
+    "small": {"tile_w": 130, "tile_h": 120, "icon": 64, "subsample": 2, "label_size": 9},
+}
+GAP = 16
+WINDOW_MARGIN = 16
+TITLE_H = 24
+TASKBAR_H = 40
 
 FAST_MS = 16    # controller polling while visible
 SLOW_MS = 250   # watching for the game to exit while hidden
@@ -28,38 +38,61 @@ SLOW_MS = 250   # watching for the game to exit while hidden
 @dataclass
 class Item:
     label: str
-    color: str
-    action: str  # "launch", "add", "startup", "exit"
+    action: str  # "launch", "import", "add", "size", "startup", "exit"
     tile: config.Tile | None = None
 
 
+def bevel(c: tk.Canvas, x0: int, y0: int, x1: int, y1: int, raised: bool = True, fill: str = GREY) -> None:
+    """Win98 two-pixel bevel. raised=False gives the sunken look used for selected items."""
+    c.create_rectangle(x0 + 2, y0 + 2, x1 - 2, y1 - 2, fill=fill, outline="")
+    if raised:
+        tl_outer, tl_inner, br_inner, br_outer = WHITE, LIGHT, DARK, BLACK
+    else:
+        tl_outer, tl_inner, br_inner, br_outer = DARK, BLACK, LIGHT, WHITE
+    c.create_line(x0, y0, x1, y0, fill=tl_outer)
+    c.create_line(x0, y0, x0, y1, fill=tl_outer)
+    c.create_line(x0 + 1, y0 + 1, x1 - 1, y0 + 1, fill=tl_inner)
+    c.create_line(x0 + 1, y0 + 1, x0 + 1, y1 - 1, fill=tl_inner)
+    c.create_line(x0, y1, x1, y1, fill=br_outer)
+    c.create_line(x1, y0, x1, y1, fill=br_outer)
+    c.create_line(x0 + 1, y1 - 1, x1 - 1, y1 - 1, fill=br_inner)
+    c.create_line(x1 - 1, y0 + 1, x1 - 1, y1 - 1, fill=br_inner)
+
+
 class App:
-    def __init__(self, root: tk.Tk, tiles: list[config.Tile]) -> None:
+    def __init__(self, root: tk.Tk, tiles: list[config.Tile], settings: dict) -> None:
         self.root = root
         self.tiles = tiles
+        self.settings = settings
         self.sel = 0
+        self.scroll_row = 0
         self.hidden = False
         self.watch: launcher.RunWatch | None = None
         self.controller = win.Controller()
+        self.recall = hotkey.RecallHotkey()
         self.startup_on = win.startup_enabled()
         self.prev_buttons = 0
         self.stick_held = False
         self.stick_next = 0.0
-        self.photos: dict[str, tk.PhotoImage] = {}
-        self.rects: list[tuple[int, int, int, int]] = []
+        self.photos: dict[tuple[str, str], tk.PhotoImage] = {}
+        self.hit_boxes: list[tuple[int, int, int, int, int]] = []
         self.icon_jobs: queue.Queue[config.Tile] = queue.Queue()
         self.icon_done: queue.Queue[str] = queue.Queue()
         self.icon_attempted: set[str] = set()
+        self._clock = ""
+        self._hotkey_shown = False
 
         root.title("GameNow")
-        root.configure(bg=BG)
+        root.configure(bg=TEAL)
         root.attributes("-fullscreen", True)
         root.attributes("-topmost", True)
-        self.canvas = tk.Canvas(root, bg=BG, highlightthickness=0)
+        self.canvas = tk.Canvas(root, bg=TEAL, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
 
         for key, dx, dy in (("<Left>", -1, 0), ("<Right>", 1, 0), ("<Up>", 0, -1), ("<Down>", 0, 1)):
             root.bind(key, lambda e, dx=dx, dy=dy: self.step(dx, dy))
+        root.bind("<Control-Left>", lambda e: self.move_tile(-1))
+        root.bind("<Control-Right>", lambda e: self.move_tile(1))
         root.bind("<Return>", lambda e: self.activate())
         root.bind("<Delete>", lambda e: self.remove_selected())
         self.canvas.bind("<Configure>", lambda e: self.redraw())
@@ -75,75 +108,141 @@ class App:
     # --- items and layout ----------------------------------------------------------------
 
     def items(self) -> list[Item]:
-        out = [Item(t.name, t.color, "launch", t) for t in self.tiles]
-        out.append(Item("Add game", ITEM_BG, "add"))
-        out.append(Item(f"Start with Windows: {'On' if self.startup_on else 'Off'}", ITEM_BG, "startup"))
-        out.append(Item("Exit GameNow", ITEM_BG, "exit"))
+        out = [Item(t.name, "launch", t) for t in self.tiles]
+        out.append(Item("Import Steam games", "import"))
+        out.append(Item("Add game", "add"))
+        out.append(Item(f"Tile size: {self.settings['tile_size'].title()}", "size"))
+        out.append(Item(f"Start with Windows: {'On' if self.startup_on else 'Off'}", "startup"))
+        out.append(Item("Exit GameNow", "exit"))
         return out
-
-    def columns(self) -> int:
-        return max(1, (self.canvas.winfo_width() - GAP) // (TILE_W + GAP))
 
     def redraw(self) -> None:
         c = self.canvas
         c.delete("all")
+        width, height = c.winfo_width(), c.winfo_height()
+        if width < 50 or height < 50:
+            return
         items = self.items()
         self.sel = min(self.sel, len(items) - 1)
-        width = c.winfo_width()
-        cols = self.columns()
-        self.rects = []
+        self.hit_boxes = []
+        self._hotkey_shown = self.recall.registered
+        self._clock = time.strftime("%H:%M")
 
-        c.create_text(GAP, GAP + 10, text="GameNow", anchor="nw", fill=FG,
-                      font=("Segoe UI", 28, "bold"))
-        c.create_text(width - GAP, GAP + 22, text=HINT, anchor="ne", fill=MUTED,
-                      font=("Segoe UI", 11))
+        c.create_rectangle(0, 0, width, height, fill=TEAL, outline="")
 
-        grid_w = cols * TILE_W + (cols - 1) * GAP
-        x0 = max(GAP, (width - grid_w) // 2)
+        # Application window
+        wx0, wy0 = WINDOW_MARGIN, WINDOW_MARGIN
+        wx1, wy1 = width - WINDOW_MARGIN, height - TASKBAR_H - WINDOW_MARGIN
+        bevel(c, wx0, wy0, wx1, wy1, raised=True)
+        tb = (wx0 + 3, wy0 + 3, wx1 - 3, wy0 + 3 + TITLE_H)
+        c.create_rectangle(*tb, fill=NAVY, outline="")
+        c.create_text(tb[0] + 8, (tb[1] + tb[3]) // 2, text="GameNow", anchor="w", fill=WHITE,
+                      font=(FONT, 10, "bold"))
+
+        body_x0, body_y0 = wx0 + 12, tb[3] + 12
+        body_x1, body_y1 = wx1 - 12, wy1 - 12
+        size = SIZES[self.settings["tile_size"]]
+        tw, th = size["tile_w"], size["tile_h"]
+        cols = max(1, (body_x1 - body_x0 + GAP) // (tw + GAP))
+        grid_w = cols * tw + (cols - 1) * GAP
+        left = body_x0 + max(0, (body_x1 - body_x0 - grid_w) // 2)
+        row_h = th + GAP
+        view_h = body_y1 - body_y0
+        visible_rows = max(1, (view_h + GAP) // row_h)
+
+        # Keep the selected row on screen (scroll by whole rows).
+        sel_row = self.sel // cols
+        if sel_row < self.scroll_row:
+            self.scroll_row = sel_row
+        elif sel_row >= self.scroll_row + visible_rows:
+            self.scroll_row = sel_row - visible_rows + 1
+
         for i, item in enumerate(items):
-            col, row = i % cols, i // cols
-            x = x0 + col * (TILE_W + GAP)
-            y = TITLE_H + GAP + row * (TILE_H + GAP)
-            self.rects.append((x, y, x + TILE_W, y + TILE_H))
+            row, col = divmod(i, cols)
+            if row < self.scroll_row or row >= self.scroll_row + visible_rows:
+                continue
+            x = left + col * (tw + GAP)
+            y = body_y0 + (row - self.scroll_row) * row_h
+            self._draw_tile(item, i == self.sel, x, y, tw, th, size)
+            self.hit_boxes.append((i, x, y, x + tw, y + th))
 
-            c.create_rectangle(x, y, x + TILE_W, y + TILE_H, fill=item.color, outline="")
-            if i == self.sel:
-                c.create_rectangle(x - 4, y - 4, x + TILE_W + 4, y + TILE_H + 4,
-                                   outline=FG, width=4)
+        self._draw_taskbar(width, height)
 
-            cx = x + TILE_W // 2
-            photo = self._photo_for(item.tile) if item.tile else None
-            if photo is not None:
-                c.create_image(cx, y + 16 + ICON_SIZE // 2, image=photo)
-            elif item.tile:
-                initials = "".join(w[0] for w in item.tile.name.split()[:2]).upper() or "?"
-                c.create_text(cx, y + 16 + ICON_SIZE // 2, text=initials, fill=FG,
-                              font=("Segoe UI", 40, "bold"))
-            else:
-                glyph = {"add": "+", "startup": "⏻", "exit": "×"}[item.action]
-                c.create_text(cx, y + 16 + ICON_SIZE // 2, text=glyph, fill=FG,
-                              font=("Segoe UI", 56, "bold"))
+    def _draw_tile(self, item: Item, selected: bool, x: int, y: int, tw: int, th: int, size: dict) -> None:
+        c = self.canvas
+        bevel(c, x, y, x + tw, y + th, raised=not selected)
+        off = 1 if selected else 0  # sunken items look pressed in by one pixel
+        cx = x + tw // 2
+        icon = size["icon"]
+        icon_cy = y + 12 + icon // 2 + off
 
-            c.create_text(cx, y + TILE_H - 26, text=item.label, fill=FG, width=TILE_W - 20,
-                          font=("Segoe UI", 14, "bold"), justify="center")
+        photo = self._photo_for(item.tile, size) if item.tile else None
+        if photo is not None:
+            c.create_image(cx, icon_cy, image=photo)
+        elif item.tile is not None:
+            half = icon // 2
+            c.create_rectangle(cx - half, icon_cy - half, cx + half, icon_cy + half,
+                               fill=item.tile.color, outline=BLACK)
+            initials = "".join(w[0] for w in item.tile.name.split()[:2]).upper() or "?"
+            c.create_text(cx, icon_cy, text=initials, fill=WHITE,
+                          font=(FONT, max(14, icon // 3), "bold"))
+        else:
+            glyph = {"import": "S", "add": "+", "size": "Aa", "startup": "ON", "exit": "X"}[item.action]
+            c.create_text(cx, icon_cy, text=glyph, fill=BLACK,
+                          font=(FONT, max(18, icon // 3), "bold"))
 
-    def _photo_for(self, tile: config.Tile) -> tk.PhotoImage | None:
-        if tile.id in self.photos:
-            return self.photos[tile.id]
+        label_cy = y + th - (24 if size["icon"] > 64 else 18) + off
+        band = 15 if size["icon"] > 64 else 13
+        if selected:
+            c.create_rectangle(x + 8, label_cy - band, x + tw - 8, label_cy + band, fill=NAVY, outline="")
+            color = WHITE
+        else:
+            color = BLACK
+        c.create_text(cx, label_cy, text=item.label, fill=color, width=tw - 20, justify="center",
+                      font=(FONT, size["label_size"], "bold"))
+        if selected:
+            c.create_rectangle(x + 10, label_cy - band + 2, x + tw - 10, label_cy + band - 2,
+                               outline=WHITE, dash=(1, 1))
+
+    def _draw_taskbar(self, width: int, height: int) -> None:
+        c = self.canvas
+        ty0 = height - TASKBAR_H
+        c.create_rectangle(0, ty0, width, height, fill=GREY, outline="")
+        c.create_line(0, ty0, width, ty0, fill=WHITE)
+        mid = ty0 + TASKBAR_H // 2
+        bevel(c, 6, ty0 + 5, 190, height - 5, raised=False)
+        c.create_text(98, mid, text="GameNow", font=(FONT, 9, "bold"))
+
+        hint = "A: launch    Y: remove    LB/RB: move    Left stick / D-pad: browse"
+        if self._hotkey_shown:
+            hint += "    " + hotkey.RECALL_LABEL
+        c.create_text(204, mid, text=hint, anchor="w", font=(FONT, 9))
+
+        bevel(c, width - 92, ty0 + 5, width - 6, height - 5, raised=False)
+        c.create_text(width - 49, mid, text=self._clock, font=(FONT, 9))
+
+    def _photo_for(self, tile: config.Tile, size: dict) -> tk.PhotoImage | None:
+        key = (tile.id, self.settings["tile_size"])
+        if key in self.photos:
+            return self.photos[key]
         path = icons.icon_path(tile)
         if not path.exists():
             return None
         try:
             photo = tk.PhotoImage(file=str(path))
+            if size["subsample"] > 1:
+                photo = photo.subsample(size["subsample"])
         except tk.TclError:
             return None
-        self.photos[tile.id] = photo
+        self.photos[key] = photo
         return photo
 
     # --- main loop -----------------------------------------------------------------------
 
     def tick(self) -> None:
         now = time.monotonic()
+        if self.recall.consume() and self.hidden:
+            self.restore()
         delay = FAST_MS
         if self.hidden:
             if self.watch is not None and self.watch.poll():
@@ -151,6 +250,8 @@ class App:
             delay = SLOW_MS
         else:
             self.poll_controller(now)
+            if time.strftime("%H:%M") != self._clock or self.recall.registered != self._hotkey_shown:
+                self.redraw()
         self.drain_icons()
         self.root.after(delay, self.tick)
 
@@ -176,6 +277,10 @@ class App:
             self.activate()
         elif pressed & win.BUTTON["y"]:
             self.remove_selected()
+        elif pressed & win.BUTTON["lb"]:
+            self.move_tile(-1)
+        elif pressed & win.BUTTON["rb"]:
+            self.move_tile(1)
         else:
             self._poll_stick(pad, now)
 
@@ -197,11 +302,28 @@ class App:
     def step(self, dx: int, dy: int) -> None:
         if self.hidden:
             return
-        self.sel = nav.move(self.sel, len(self.items()), self.columns(), dx, dy)
+        cols = self._columns()
+        self.sel = nav.move(self.sel, len(self.items()), cols, dx, dy)
         self.redraw()
 
+    def _columns(self) -> int:
+        size = SIZES[self.settings["tile_size"]]
+        body_w = self.canvas.winfo_width() - 2 * (WINDOW_MARGIN + 12)
+        return max(1, (body_w + GAP) // (size["tile_w"] + GAP))
+
+    def move_tile(self, delta: int) -> None:
+        """Swap the selected tile with its neighbour (only real game tiles move)."""
+        if self.hidden or self.sel >= len(self.tiles):
+            return
+        target = self.sel + delta
+        if 0 <= target < len(self.tiles):
+            self.tiles[self.sel], self.tiles[target] = self.tiles[target], self.tiles[self.sel]
+            self.sel = target
+            self._save()
+            self.redraw()
+
     def on_click(self, event: tk.Event) -> None:
-        for i, (x0, y0, x1, y1) in enumerate(self.rects):
+        for i, x0, y0, x1, y1 in self.hit_boxes:
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
                 self.sel = i
                 self.activate()
@@ -213,8 +335,12 @@ class App:
         item = self.items()[self.sel]
         if item.tile is not None:
             self.launch(item.tile)
+        elif item.action == "import":
+            self.import_steam()
         elif item.action == "add":
             self.add_game()
+        elif item.action == "size":
+            self.toggle_size()
         elif item.action == "startup":
             self.toggle_startup()
         elif item.action == "exit":
@@ -242,6 +368,35 @@ class App:
         self.root.lift()
         self.root.focus_force()
         self.redraw()
+
+    def toggle_size(self) -> None:
+        self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
+        self._save()
+        self.redraw()
+
+    def import_steam(self) -> None:
+        steam_root = win.steam_path()
+        if steam_root is None:
+            messagebox.showerror("GameNow", "Steam was not found on this PC.", parent=self.root)
+            return
+        games = steam_library.installed_games(steam_root)
+        known = {t.target for t in self.tiles if t.kind == config.STEAM}
+        added = []
+        for appid, name in games:
+            if appid in known:
+                continue
+            tile = config.Tile(config.STEAM, name, appid, self._next_color())
+            self.tiles.append(tile)
+            added.append(tile)
+            known.add(appid)
+        if added:
+            self._save()
+            for tile in added:
+                self.queue_icon(tile)
+        self.redraw()
+        messagebox.showinfo("Import Steam games",
+                            f"Found {len(games)} installed game(s). Added {len(added)} new.",
+                            parent=self.root)
 
     def add_game(self) -> None:
         steam = messagebox.askyesno(
@@ -288,7 +443,7 @@ class App:
                                    "(The game itself is not deleted.)", parent=self.root):
             return
         self.tiles.remove(item.tile)
-        self.photos.pop(item.tile.id, None)
+        self.photos = {k: v for k, v in self.photos.items() if k[0] != item.tile.id}
         icons.remove(item.tile)
         self._save()
         self.redraw()
@@ -308,7 +463,7 @@ class App:
 
     def _save(self) -> None:
         try:
-            config.save(self.tiles)
+            config.save(self.tiles, settings=self.settings)
         except OSError as exc:
             messagebox.showerror("GameNow", f"Could not save settings:\n{exc}", parent=self.root)
 
@@ -336,7 +491,7 @@ class App:
                 tile_id = self.icon_done.get_nowait()
             except queue.Empty:
                 break
-            self.photos.pop(tile_id, None)
+            self.photos = {k: v for k, v in self.photos.items() if k[0] != tile_id}
             changed = True
         if changed:
             self.redraw()
@@ -356,5 +511,5 @@ def startup_command() -> str:
 def main() -> None:
     win.set_dpi_aware()
     root = tk.Tk()
-    App(root, config.load())
+    App(root, config.load(), config.load_settings())
     root.mainloop()

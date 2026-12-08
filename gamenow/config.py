@@ -74,11 +74,31 @@ def load(path: Path = CONFIG_PATH) -> list[Tile]:
     return tiles
 
 
-def save(tiles: list[Tile], path: Path = CONFIG_PATH) -> None:
+DEFAULT_SETTINGS = {"tile_size": "large"}
+TILE_SIZES = ("small", "large")
+
+
+def load_settings(path: Path = CONFIG_PATH) -> dict:
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return settings
+    stored = data.get("settings", {}) if isinstance(data, dict) else {}
+    if isinstance(stored, dict) and stored.get("tile_size") in TILE_SIZES:
+        settings["tile_size"] = stored["tile_size"]
+    return settings
+
+
+def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = None) -> None:
     """Write atomically so a crash mid-save cannot corrupt the config."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    payload = {"version": 1, "tiles": [asdict(t) for t in tiles]}
+    payload = {
+        "version": 2,
+        "settings": settings or dict(DEFAULT_SETTINGS),
+        "tiles": [asdict(t) for t in tiles],
+    }
     tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
