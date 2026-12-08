@@ -38,7 +38,10 @@
     ];
     items.settings = [
       { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: 'Large', description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
-      { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
+      { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
+      { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
+      { id: 'action:sounds', kind: 'action', name: 'Sounds', subtitle: 'Off', toggle: false, description: 'Clicks.', kicker: 'Setting', glyph: 'S', color: '#f0b400' },
+      { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
     return {

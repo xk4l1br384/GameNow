@@ -313,3 +313,78 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 }
 .boot.video .boot-logo { display: none; }
 .boot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+/* --- Living cards ------------------------------------------------------------------------ */
+
+/* Every focused card glows in its own colour and gets a light sweep across the art. */
+.card.focus { box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent),
+                          0 18px 50px color-mix(in srgb, var(--c) 38%, transparent),
+                          0 22px 46px var(--shadow); }
+.card .art::after {
+  content: ""; position: absolute; inset: -20% auto -20% -60%; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .28), transparent);
+  transform: skewX(-18deg); opacity: 0; pointer-events: none;
+}
+.card.focus .art::after { animation: sweep 1.1s .1s ease-out; }
+@keyframes sweep { 0% { left: -60%; opacity: 1; } 100% { left: 130%; opacity: 1; } }
+
+/* Utilities and Settings: a lit, slowly moving colour field with a real icon. */
+.card .art.action {
+  background:
+    radial-gradient(circle at 25% 20%, color-mix(in srgb, var(--c) 30%, white) 0%, transparent 45%),
+    radial-gradient(circle at 80% 90%, color-mix(in srgb, var(--c) 55%, black) 0%, transparent 60%),
+    linear-gradient(150deg, var(--c), color-mix(in srgb, var(--c) 35%, #0b0f18));
+  background-size: 160% 160%, 160% 160%, 100% 100%;
+  background-position: 0% 0%, 100% 100%, 0 0;
+}
+.card.focus .art.action { animation: aurora 6s ease-in-out infinite alternate; }
+@keyframes aurora {
+  from { background-position: 0% 0%, 100% 100%, 0 0; }
+  to { background-position: 60% 40%, 40% 60%, 0 0; }
+}
+.card .art.action .ico {
+  width: 42%; height: 42%;
+  fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35));
+  transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.card.focus .art.action .ico { animation: float 2.6s ease-in-out infinite; }
+@keyframes float {
+  0%, 100% { transform: translateY(0) scale(1.08); }
+  50% { transform: translateY(-6%) scale(1.12); }
+}
+.card .art.action.working .ico { animation: spinSlow 1.4s linear infinite; }
+@keyframes spinSlow { to { transform: rotate(360deg); } }
+
+/* On/off switch in the corner of toggle settings. */
+.card .art .switch {
+  position: absolute; right: 8%; bottom: 8%;
+  width: 26%; aspect-ratio: 1.8 / 1; border-radius: 999px;
+  background: rgba(0, 0, 0, .35); border: 2px solid rgba(255, 255, 255, .55);
+  transition: background .25s;
+}
+.card .art .switch i {
+  position: absolute; top: 12%; bottom: 12%; left: 6%; aspect-ratio: 1 / 1; border-radius: 50%;
+  background: #fff; transition: left .25s cubic-bezier(.2, .8, .2, 1);
+}
+.card .art .switch.on { background: #2de2a6; border-color: #fff; }
+.card .art .switch.on i { left: calc(94% - 38%); }
+
+/* Small label pill, e.g. "New" on Update when one is waiting. */
+.card .art .badge {
+  position: absolute; top: 8%; right: 8%;
+  padding: .3vh .7vw; border-radius: 999px; font-size: .85vw; font-weight: 700;
+  background: #fff; color: #0b0f18; box-shadow: 0 6px 14px rgba(0, 0, 0, .3);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.08); } }
+.card .art .busy {
+  position: absolute; inset: auto 0 0 0; height: 4px;
+  background: linear-gradient(90deg, transparent, #fff, transparent); background-size: 50% 100%;
+  background-repeat: no-repeat; animation: busy 1.1s linear infinite;
+}
+@keyframes busy { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .card .art::after, .card.focus .art.action, .card.focus .art.action .ico, .badge { animation: none !important; }
+}

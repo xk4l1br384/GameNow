@@ -10,6 +10,38 @@
     settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/></svg>',
   };
 
+  // Line icons for Utilities and Settings cards (24x24, drawn with currentColor).
+  const ACTION_ICONS = {
+    import: '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
+    add: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>',
+    art: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5.5-5.5L5 20"/>',
+    size: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 13v3h3M16 11V8h-3M8 16l3.5-3.5M16 8l-3.5 3.5"/>',
+    theme: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    startup: '<path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/>',
+    update: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+    sgdb: '<rect x="3" y="3" width="7" height="10" rx="1.5"/><rect x="14" y="3" width="7" height="6" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/>',
+    restore: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/><path d="M12 8v4l2.5 2"/>',
+    sounds: '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    dim: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    boot: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+    guide: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 8.5c2 1 3 2.2 3.5 3.5.5-1.3 1.5-2.5 3.5-3.5M8.5 15.5c2-1 3-2.2 3.5-3.5.5 1.3 1.5 2.5 3.5 3.5"/>',
+    shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    exit: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+  };
+
+  function actionArt(it) {
+    const key = String(it.id).replace(/^action:/, '');
+    const svg = ACTION_ICONS[key];
+    const icon = svg
+      ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
+      : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`;
+    const toggle = typeof it.toggle === 'boolean'
+      ? `<span class="switch${it.toggle ? ' on' : ''}"><i></i></span>` : '';
+    const badge = it.badge ? `<span class="badge">${esc(it.badge)}</span>` : '';
+    const busy = it.busy ? '<span class="busy"></span>' : '';
+    return `<div class="art action${it.busy ? ' working' : ''}">${icon}${toggle}${badge}${busy}</div>`;
+  }
+
   const KEY_MAP = {
     ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
     Enter: 'a', Escape: 'b', Backspace: 'b', Delete: 'y', x: 'x', X: 'x',
@@ -336,11 +368,12 @@
     row.innerHTML = items.map((it, i) => {
       const focus = st.zone === 'row' && i === st.index;
       const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
-      const art = it.icon
-        ? `<img src="${esc(it.icon)}" alt="">`
-        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`;
+      const art = it.kind === 'action' ? actionArt(it)
+        : `<div class="art${it.fullArt ? ' full' : ''}">${it.icon
+          ? `<img src="${esc(it.icon)}" alt="">`
+          : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}</div>`;
       return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
-        `<div class="art${it.fullArt ? ' full' : ''}">${art}</div><div class="label">${esc(it.name)}</div>` +
+        `${art}<div class="label">${esc(it.name)}</div>` +
         `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
     }).join('');
     const focused = row.querySelector('.card.focus');

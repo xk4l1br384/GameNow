@@ -179,6 +179,28 @@ class Api:
         }
 
     def _items(self, section: str) -> list[dict]:
+        items = self._section_items(section)
+        if section in (sections.UTILITIES, sections.SETTINGS):
+            for item in items:
+                self._decorate_action(item)
+        return items
+
+    # Settings that are on/off show a switch on their card.
+    TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
+               "action:guide": "guide", "action:shell": "shell"}
+
+    def _decorate_action(self, item: dict) -> None:
+        """Live state for an action card: a switch for on/off settings, a spinner while busy."""
+        if item["id"] in self.TOGGLES:
+            item["toggle"] = item["subtitle"] in ("On", "Opens quick menu")
+        if item["id"] == "action:update" and self.update_status.endswith("..."):
+            item["busy"] = True
+        if item["id"] == "action:update" and self.update_status == "Update available":
+            item["badge"] = "New"
+        if item["id"] in ("action:sgdb", "action:art") and not griddb.read_key():
+            item["badge"] = "Set up"
+
+    def _section_items(self, section: str) -> list[dict]:
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
