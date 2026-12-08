@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from gamenow import config, sections, stock
-from gamenow.web_app import Api
+from gamenow.web_app import Api, PageApi
 
 
 class ApiTests(unittest.TestCase):
@@ -29,6 +29,13 @@ class ApiTests(unittest.TestCase):
         self.assertIn("stock-netflix", [t.id for t in reloaded.tiles])
         again = Api(config_path=self.path, start_threads=False)
         self.assertIn("stock-netflix", [t.id for t in again.tiles])
+
+    def test_page_bridge_exposes_only_page_methods(self):
+        # pywebview exposes every public attribute of the js_api object to the page, recursively.
+        bridge = PageApi(self.api)
+        public = {n for n in dir(bridge) if not n.startswith("_")}
+        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "remove", "move"})
+        self.assertEqual(bridge.state()["sections"][0]["id"], "games")
 
     def test_first_state_marks_page_ready(self):
         # Deferred startup work (icons, update check) waits on this.

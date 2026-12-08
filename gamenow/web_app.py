@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import ntpath
+import queue
 import sys
 import threading
 import time
@@ -20,10 +21,22 @@ from .build_info import BUILD_ID
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX_HTML = WEB_DIR / "index.html"
+PAD_JS = WEB_DIR / "pad.js"   # controller layer injected into website windows
 
 INPUT_LOOP_FAST = 0.016   # seconds, while visible
 INPUT_LOOP_SLOW = 0.25    # seconds, while hidden (watching for the game to exit)
 STICK_THRESHOLD = 0.6
+WEB_SCROLL_DEADZONE = 0.3
+WEB_SCROLL_SPEED = 70      # pixels per input tick at full stick
+WEB_REPEAT_DELAY = 0.4     # D-pad held this long starts repeating on websites
+WEB_REPEAT_EVERY = 0.13
+
+# Controller buttons on a website -> window.__gnPad command (View/Back returns to GameNow).
+WEB_BUTTONS = (
+    ("up", "up"), ("down", "down"), ("left", "left"), ("right", "right"),
+    ("a", "select"), ("b", "back"), ("start", "playpause"),
+    ("lb", "previous"), ("rb", "next"),
+)
 
 BUTTON_NAMES = {
     "up": win.BUTTON["up"], "down": win.BUTTON["down"],
@@ -67,6 +80,8 @@ class Api:
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
         self.web_mode = False          # True while a website is shown full screen
+        self._web = None               # the separate website window, while one is open
+        self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
         self.update_status = "Not checked"
         self.index_url = str(INDEX_HTML)
@@ -237,25 +252,116 @@ class Api:
         return tile
 
     def _open_web(self, tile: config.Tile) -> dict:
-        """Show a website full screen in this window. Press Back on the controller to return."""
+        """Show a website full screen in its own window. Back (View) on the controller returns.
+
+        The site gets a separate window with no js_api: pywebview injects its bridge into
+        every page a window loads, and GameNow's API must never be reachable from a website.
+        It also means the launcher page stays loaded underneath and returns instantly.
+        """
         if self.window is None:
             return {"message": "The window is not ready yet.", "refresh": False}
-        try:
-            self.window.load_url(tile.target)
-        except Exception as exc:
-            log.write(f"web open failed for '{tile.name}' ({tile.target}): {exc}")
-            return {"message": f"Could not open {tile.name}: {exc}", "refresh": False}
+        if self.web_mode:
+            return {"refresh": False}
         self.web_mode = True
-        log.write(f"opened website '{tile.name}'")
+        # Create the window after this call has returned to the page, not while pywebview
+        # is still answering it.
+        threading.Timer(0.05, self._create_web_window, args=(tile,)).start()
         return {"refresh": False}
 
+    def _create_web_window(self, tile: config.Tile) -> None:
+        import webview
+
+        jobs: queue.Queue = queue.Queue(maxsize=64)
+        self._web_jobs = jobs
+        threading.Thread(target=self._web_worker, args=(jobs,), daemon=True).start()
+        try:
+            web = webview.create_window(
+                tile.name, url=tile.target, fullscreen=True, on_top=True,
+                background_color="#000000",
+            )
+        except Exception as exc:
+            log.write(f"web open failed for '{tile.name}' ({tile.target}): {exc}")
+            self.web_mode = False
+            self._web_jobs = None
+            self._toast(f"Could not open {tile.name}: {exc}")
+            return
+        self._web = web
+        web.events.loaded += self._on_web_loaded
+        web.events.closed += self._on_web_closed
+        log.write(f"opened website '{tile.name}'")
+        try:
+            self.window.hide()
+        except Exception as exc:
+            log.write(f"could not hide launcher behind website: {exc}")
+
+    def _on_web_loaded(self) -> None:
+        """Every full page load in the website window: (re)install the controller layer."""
+        try:
+            script = PAD_JS.read_text(encoding="utf-8")
+        except OSError as exc:
+            log.write(f"controller layer missing: {exc}")
+            return
+        self._web_script(script)
+        self._web_script("window.__gnPad && window.__gnPad('help')")
+
+    def _web_script(self, script: str) -> None:
+        """Queue a script for the website window. Dropped if the window is backed up."""
+        jobs = self._web_jobs
+        if jobs is None:
+            return
+        try:
+            jobs.put_nowait(script)
+        except queue.Full:
+            pass
+
+    def _web_worker(self, jobs: queue.Queue) -> None:
+        """Runs scripts in the website window, one at a time, on its own thread so a stuck
+        page can never stall the controller loop (and with it the Back button)."""
+        while True:
+            script = jobs.get()
+            if script is None:
+                return
+            web = self._web
+            if web is None or getattr(web, "gui", None) is None:
+                continue
+            try:
+                # The backend call runs the script as-is (ExecuteScript). Window.evaluate_js
+                # wraps it in eval(), which strict sites such as YouTube block.
+                web.gui.evaluate_js(script, web.uid, False)
+            except Exception as exc:
+                log.write(f"website script failed: {exc}")
+
+    def _web_command(self, command: str, arg=None) -> None:
+        self._web_script(f"window.__gnPad && window.__gnPad({json.dumps(command)}, {json.dumps(arg)})")
+
     def _close_web(self) -> None:
+        """Back to the launcher: show it first, then close the website window."""
+        if not self.web_mode:
+            return
         self.web_mode = False
+        web, self._web = self._web, None
+        jobs, self._web_jobs = self._web_jobs, None
+        if jobs is not None:
+            try:
+                jobs.put_nowait(None)
+            except queue.Full:
+                pass
         if self.window is not None:
             try:
-                self.window.load_url(self.index_url)
+                self.window.show()
             except Exception as exc:
-                log.write(f"could not return to launcher: {exc}")
+                log.write(f"could not show launcher: {exc}")
+        if web is not None:
+            try:
+                web.destroy()
+            except Exception as exc:
+                log.write(f"could not close website window: {exc}")
+        log.write("closed website")
+
+    def _on_web_closed(self) -> None:
+        """The website window closed some other way (Alt+F4): bring the launcher back."""
+        if self.web_mode:
+            self._close_web()
 
     def _run_action(self, action: str) -> dict:
         if action == "import":
@@ -508,19 +614,42 @@ class Api:
         prev_buttons = 0
         stick_held = False
         stick_next = 0.0
+        web_held: str | None = None
+        web_next = 0.0
         while True:
             if self.web_mode:
-                # Website on screen: only Back (or the recall hotkey) brings the launcher back.
+                # Website on screen: Back (View) or the recall hotkey returns to the launcher;
+                # everything else drives the page through the controller layer (pad.js).
                 if self.recall.consume():
                     self._close_web()
                 pad = controller.read()
+                now = time.monotonic()
                 if pad is None:
                     prev_buttons = 0
+                    web_held = None
                 else:
                     pressed = pad.buttons & ~prev_buttons
                     prev_buttons = pad.buttons
                     if pressed & win.BUTTON["back"]:
                         self._close_web()
+                    else:
+                        for button, command in WEB_BUTTONS:
+                            if pressed & win.BUTTON[button]:
+                                self._web_command(command)
+                                if command in ("up", "down", "left", "right"):
+                                    web_held, web_next = command, now + WEB_REPEAT_DELAY
+                        # Held D-pad repeats.
+                        if web_held and pad.buttons & win.BUTTON[web_held]:
+                            if now >= web_next:
+                                self._web_command(web_held)
+                                web_next = now + WEB_REPEAT_EVERY
+                        else:
+                            web_held = None
+                        # Left stick scrolls.
+                        if abs(pad.ly) > WEB_SCROLL_DEADZONE:
+                            strength = (abs(pad.ly) - WEB_SCROLL_DEADZONE) / (1 - WEB_SCROLL_DEADZONE)
+                            up = pad.ly > 0  # stick up scrolls the page up (negative y)
+                            self._web_command("scroll", round(strength * WEB_SCROLL_SPEED * (-1 if up else 1)))
                 time.sleep(INPUT_LOOP_FAST)
                 continue
 
@@ -582,9 +711,36 @@ class Api:
                 self._run_js("window.gn && window.gn.refresh()")
 
 
+class PageApi:
+    """The only methods the launcher page can call (pywebview exposes every public attribute
+    of the js_api object, recursively, so Api itself is never handed to pywebview)."""
+
+    def __init__(self, api: Api) -> None:
+        self._api = api
+
+    def state(self) -> dict:
+        return self._api.state()
+
+    def activate(self, item_id: str) -> dict:
+        return self._api.activate(item_id)
+
+    def add_tile(self, kind: str, target: str, name: str) -> dict:
+        return self._api.add_tile(kind, target, name)
+
+    def pick_exe(self) -> str:
+        return self._api.pick_exe()
+
+    def remove(self, tile_id: str) -> dict:
+        return self._api.remove(tile_id)
+
+    def move(self, tile_id: str, delta: int) -> dict:
+        return self._api.move(tile_id, delta)
+
+
 def main() -> None:
     import webview
 
+    log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
     win.set_dpi_aware()
     api = Api()
@@ -592,7 +748,7 @@ def main() -> None:
     # built-in HTTP server on every launch.
     api.index_url = INDEX_HTML.as_uri()
     window = webview.create_window(
-        "GameNow", url=api.index_url, js_api=api,
+        "GameNow", url=api.index_url, js_api=PageApi(api),
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window

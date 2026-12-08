@@ -15,3 +15,44 @@ def write(message: str) -> None:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
     except OSError:
         pass
+
+
+_fault_file = None  # kept open for faulthandler, which writes to it on a hard crash
+
+
+def install_crash_logging() -> None:
+    """Write crashes to the log: uncaught Python errors on any thread, pywebview's own
+    warnings and errors, and (via faulthandler) native crashes that kill the process."""
+    import faulthandler
+    import logging
+    import sys
+    import threading
+    import traceback
+
+    def excepthook(exc_type, exc, tb):
+        write("crash: " + "".join(traceback.format_exception(exc_type, exc, tb)).rstrip())
+
+    def thread_excepthook(args):
+        name = args.thread.name if args.thread else "?"
+        write(f"crash in thread {name}: " + "".join(
+            traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)).rstrip())
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
+
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s pywebview %(levelname)s: %(message)s",
+                                               "%Y-%m-%d %H:%M:%S"))
+        handler.setLevel(logging.WARNING)
+        logging.getLogger("pywebview").addHandler(handler)
+    except OSError:
+        pass
+
+    global _fault_file
+    try:
+        _fault_file = LOG_PATH.open("a", encoding="utf-8")
+        faulthandler.enable(file=_fault_file)
+    except (OSError, RuntimeError, ValueError):
+        pass
