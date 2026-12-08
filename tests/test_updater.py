@@ -119,3 +119,14 @@ class UpdaterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChildEnvTests(unittest.TestCase):
+    def test_started_gamenow_unpacks_its_own_copy(self):
+        from unittest import mock
+        from gamenow import win
+        fake = {"PATH": "C:\\Windows", "_PYI_APPLICATION_HOME_DIR": "C:\\Temp\\_MEI123",
+                "_PYI_ARCHIVE_FILE": "C:\\GameNow\\GameNow.exe", "_MEIPASS2": "C:\\Temp\\_MEI123"}
+        with mock.patch.dict(win.os.environ, fake, clear=True):
+            env = win.child_env()
+        self.assertEqual(env, {"PATH": "C:\\Windows", "PYINSTALLER_RESET_ENVIRONMENT": "1"})

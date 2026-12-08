@@ -208,7 +208,7 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"File not found: {path}")
         started_at = time.time()
-        proc = subprocess.Popen([path], cwd=os.path.dirname(path) or None)
+        proc = subprocess.Popen([path], cwd=os.path.dirname(path) or None, env=win.child_env())
         return program_probe(proc.pid, path, started_at), 20.0
 
     if tile.kind == config.STORE:
@@ -220,7 +220,7 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         if edge is None:
             raise FileNotFoundError("Microsoft Edge was not found on this PC")
         TV_PROFILE.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(tv_command(edge, tile.target))
+        subprocess.Popen(tv_command(edge, tile.target), env=win.child_env())
         return cmdline_probe(str(TV_PROFILE), "msedge.exe"), 30.0
 
     raise ValueError(f"unknown tile kind: {tile.kind!r}")

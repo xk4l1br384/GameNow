@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import NamedTuple
 
-from . import config, log
+from . import config, log, win
 
 REPO = "xk4l1br384/GameNow"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -215,7 +215,7 @@ def restart(target_exe: Path) -> None:
     """Start the new GameNow. It waits for this process to exit before showing its window
     (see wait_for_previous), so the two never hold the recall hotkey at the same time."""
     subprocess.Popen([str(target_exe), AFTER_UPDATE_ARG, str(os.getpid())],
-                     cwd=str(target_exe.parent), close_fds=True,
+                     cwd=str(target_exe.parent), close_fds=True, env=win.child_env(),
                      creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
 
 
@@ -274,6 +274,6 @@ def apply_update(new_exe: Path, target_exe: Path) -> None:
     """Start the helper. The caller should close GameNow straight after this returns."""
     script = config.APP_DIR / "apply_update.bat"
     script.write_text(build_swap_script(new_exe, target_exe, os.getpid()), encoding="utf-8")
-    subprocess.Popen(["cmd", "/c", str(script)], close_fds=True,
+    subprocess.Popen(["cmd", "/c", str(script)], close_fds=True, env=win.child_env(),
                      creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
     log.write(f"update helper started for {target_exe}")

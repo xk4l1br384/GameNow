@@ -344,7 +344,7 @@ def start_explorer() -> None:
     a File Explorer window."""
     if IS_WINDOWS:
         windir = os.environ.get("WINDIR", r"C:\Windows")
-        subprocess.Popen([str(Path(windir) / "explorer.exe")])
+        subprocess.Popen([str(Path(windir) / "explorer.exe")], env=win.child_env())
 
 
 def shell_value() -> str:

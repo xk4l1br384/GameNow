@@ -21,6 +21,21 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "GameNow"
 
 
+def child_env() -> dict:
+    """Environment for programs GameNow starts.
+
+    The one-file exe unpacks itself to a temporary folder and marks its environment so that
+    a copy of itself started as a child reuses that folder. When the child outlives GameNow
+    (the updated exe after an update, or anything started while GameNow is the shell), the
+    folder is deleted under it and it crashes (e.g. "No module named '_cffi_backend'").
+    PYINSTALLER_RESET_ENVIRONMENT makes a started GameNow unpack its own copy; the private
+    markers are removed so other programs never see them."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith("_PYI_") and k.upper() not in ("_MEIPASS2", "_PYI_ONEDIR_MODE")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def set_dpi_aware() -> None:
     """Stop Windows bitmap-scaling the window on high-DPI displays (call before Tk starts)."""
     if not IS_WINDOWS:
