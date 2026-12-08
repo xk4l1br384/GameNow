@@ -343,6 +343,7 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .hud .pad { position: relative; }
 .hud .pad sub { font-size: .7em; color: var(--muted); }
 .hud .warn { color: #ff6b6b; }
+.hud .ssid { font-size: .8em; color: var(--muted); max-width: 11vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
 .hud i { font-style: normal; }
 .hud .bat {
   display: inline-block; width: 1.5vw; min-width: 16px; height: .8vw; min-height: 8px;

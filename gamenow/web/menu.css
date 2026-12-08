@@ -38,3 +38,10 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .item .arrows { color: var(--muted); font-size: 18px; letter-spacing: 6px; }
 .item.focus .arrows { color: #fff; }
 footer { color: var(--muted); font-size: 14px; text-align: center; padding-top: 2vh; }
+.status em { font-style: normal; opacity: .75; }
+.item .value.muted { color: var(--danger); }
+.item .bar { height: 8px; margin-top: 10px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.item .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .15s; }
+.item .bar.muted i { background: var(--muted); }
+.item.danger .label { color: #ff8fa3; }
+.crumb { color: var(--muted); font-size: 15px; padding: 2px 6px 6px; cursor: pointer; letter-spacing: .02em; }

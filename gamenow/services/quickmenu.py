@@ -4,8 +4,8 @@ from __future__ import annotations
 import threading
 import time
 
-from .. import log, padmodes, system
-from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY
+from .. import audio, log, padmodes, system
+from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
 
@@ -97,8 +97,12 @@ class QuickMenuMixin:
         items = []
         if self.hidden or self.web_mode:
             items.append({"id": "home", "label": "Back to GameNow", "icon": "\u2302"})
-        items.append({"id": "volume", "label": "Volume", "icon": "\U0001F50A",
-                      "hint": "Left / right to change, A to mute", "slider": True})
+        volume = {"id": "volume", "label": "Volume", "icon": "\U0001F50A",
+                  "hint": "Left / right to change, A to mute", "slider": True}
+        level = audio.get()
+        if level is not None:
+            volume.update(level)
+        items.append(volume)
         if self.hidden and self.active_tile is not None:
             mode = self._pad_mode(self.active_tile)
             items.append({"id": "mode", "label": "Controller as", "icon": "\U0001F3AE",
@@ -108,13 +112,21 @@ class QuickMenuMixin:
         app = self._menu_app()
         if app:
             items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
+                          "hint": "Asks it to close; ends it if it has not after 4 seconds",
                           "confirm": f"Close {app}? Unsaved progress may be lost."})
+            items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
+                          "hint": "For a frozen app: ends it right away",
+                          "confirm": f"End {app} now? Unsaved progress will be lost."})
         items += [
             {"id": "hdr", "label": "Toggle HDR", "icon": "\u2600", "hint": "Same as Win+Alt+B"},
             {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"},
-            {"id": "sleep", "label": "Sleep", "icon": "\u263E", "confirm": "Put the PC to sleep?"},
-            {"id": "restart", "label": "Restart", "icon": "\u21BB", "confirm": "Restart the PC?"},
-            {"id": "shutdown", "label": "Shut down", "icon": "\u23FB", "confirm": "Shut down the PC?"},
+            {"id": "power", "label": "Power", "icon": "\u23FB", "hint": "Sleep, restart, shut down, lock",
+             "children": [
+                 {"id": "sleep", "label": "Sleep", "icon": "\u263E", "confirm": "Put the PC to sleep?"},
+                 {"id": "restart", "label": "Restart", "icon": "\u21BB", "confirm": "Restart the PC?"},
+                 {"id": "shutdown", "label": "Shut down", "icon": "\u23FB", "confirm": "Shut down the PC?"},
+                 {"id": "lock", "label": "Lock", "icon": "\U0001F512", "hint": "Show the Windows sign-in screen"},
+             ]},
             {"id": "dismiss", "label": "Close menu", "icon": "\u2190"},
         ]
         return {"items": items, "status": self.status()}
@@ -122,10 +134,14 @@ class QuickMenuMixin:
     def menu_action(self, action: str, arg: str = "") -> dict:
         log.write(f"menu: {action} {arg}".rstrip())
         if action == "volume":
-            if arg == "mute":
-                system.volume("mute")
-            elif arg in ("up", "down"):
-                system.volume(arg)
+            if arg not in ("mute", "up", "down"):
+                return {}
+            exact = audio.toggle_mute() if arg == "mute" else audio.change(1 if arg == "up" else -1)
+            if exact is not None:
+                return {"volume": exact}
+            # No Core Audio: the media keys still work (and show Windows' own volume flyout).
+            system.volume(arg)
+            if arg != "mute":
                 system.volume(arg)   # one press is only 2%
             return {}
         if action == "mode":
@@ -134,7 +150,8 @@ class QuickMenuMixin:
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
-        if action in ("dismiss", "home", "hdr", "desktop", "close", "sleep", "restart", "shutdown"):
+        if action in ("dismiss", "home", "hdr", "desktop", "close", "kill", "sleep", "restart", "shutdown",
+                      "lock"):
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
             threading.Timer(0.05, self._menu_do, args=(action,)).start()
@@ -169,9 +186,13 @@ class QuickMenuMixin:
             else:
                 system.start_explorer()
             return
-        if action == "close":
+        if action in ("close", "kill"):
             self._close_menu(refocus=False)
-            threading.Thread(target=self._close_app, daemon=True).start()
+            threading.Thread(target=self._close_app, args=(action == "kill",), daemon=True).start()
+            return
+        if action == "lock":
+            self._close_menu(refocus=False)
+            system.lock()
             return
         if action in ("sleep", "restart", "shutdown"):
             self._close_menu(refocus=False)
@@ -181,13 +202,20 @@ class QuickMenuMixin:
             except Exception as exc:
                 log.write(f"menu: {action} failed: {exc}")
 
-    def _close_app(self) -> None:
-        """Close the app that was in front: politely first, then by force."""
+    def _close_app(self, force: bool = False) -> None:
+        """Close the app that was in front: politely first, then by force (or by force
+        straight away for a frozen app)."""
         if self.web_mode:
             self._close_web()
             return
         hwnd, pid, title = self._menu_target
         if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
+            return
+        if force:
+            log.write(f"menu: force closing '{title}' (pid {pid})")
+            system.kill_tree(pid)
+            if self.hidden:
+                self._restore()
             return
         system.close_window(hwnd)
         deadline = time.monotonic() + 4
@@ -201,6 +229,14 @@ class QuickMenuMixin:
         if self.hidden:
             self._restore()
 
+    def _wifi(self) -> dict:
+        """Network name and signal, checked less often than the rest (it runs netsh)."""
+        at, cached = getattr(self, "_wifi_cache", (0.0, None))
+        if cached is None or time.monotonic() - at >= WIFI_EVERY:
+            cached = system.wifi() or {}
+            self._wifi_cache = (time.monotonic(), cached)
+        return {k: v for k, v in cached.items() if v is not None}
+
     def status(self) -> dict:
         """Controllers with battery level, and the network connection, for the status bar."""
         at, cached = self._status
@@ -212,5 +248,7 @@ class QuickMenuMixin:
             for pad in controller.read_all():
                 pads.append({"slot": pad.index + 1, "battery": controller.battery(pad.index)})
         result = {"pads": pads, "network": system.network()}
+        if result["network"] == "wifi":
+            result.update(self._wifi())
         self._status = (time.monotonic(), result)
         return result

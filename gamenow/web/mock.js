@@ -114,7 +114,7 @@
         setTimeout(() => { window.gn.splash(null); window.gn.restored(id); }, 2500);
         return ok({ splash: t ? t.name : 'Game', refresh: false });
       },
-      status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi' }),
+      status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82 }),
       item_action: (id, action) => {
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
         if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });

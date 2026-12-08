@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GameNow Menu (preview)</title>
+  <link rel="stylesheet" href="menu.css">
+  <style>body { width: 560px; height: 900px; margin: 0 auto; }</style>
+</head>
+<body>
+  <aside class="drawer">
+    <header>
+      <div class="clock" id="clock"></div>
+      <div class="status" id="status"></div>
+    </header>
+    <ul class="items" id="items"></ul>
+    <footer id="hint">A select · B close</footer>
+  </aside>
+  <script>
+    // Stand-in for the Python side so the quick menu can be opened in a normal browser.
+    // Arrow keys move, Enter selects, Escape goes back.
+    (function () {
+      let volume = { level: 35, muted: false };
+      const ok = (v) => Promise.resolve(v);
+      const state = () => ({
+        status: { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82 },
+        items: [
+          { id: 'home', label: 'Back to GameNow', icon: '⌂' },
+          Object.assign({ id: 'volume', label: 'Volume', icon: '\u{1F50A}', hint: 'Left / right to change, A to mute', slider: true }, volume),
+          { id: 'mode', label: 'Controller as', icon: '\u{1F3AE}', value: 'Controller', hint: 'Mouse: sticks move and scroll, RT clicks.' },
+          { id: 'close', label: 'Close Neon Drift', icon: '✕', hint: 'Asks it to close; ends it if it has not after 4 seconds', confirm: 'Close Neon Drift? Unsaved progress may be lost.' },
+          { id: 'kill', label: 'Force close Neon Drift', icon: '⚠', danger: true, hint: 'For a frozen app: ends it right away', confirm: 'End Neon Drift now? Unsaved progress will be lost.' },
+          { id: 'hdr', label: 'Toggle HDR', icon: '☀', hint: 'Same as Win+Alt+B' },
+          { id: 'desktop', label: 'Windows desktop', icon: '⊞' },
+          { id: 'power', label: 'Power', icon: '⏻', hint: 'Sleep, restart, shut down, lock', children: [
+            { id: 'sleep', label: 'Sleep', icon: '☾', confirm: 'Put the PC to sleep?' },
+            { id: 'restart', label: 'Restart', icon: '↻', confirm: 'Restart the PC?' },
+            { id: 'shutdown', label: 'Shut down', icon: '⏻', confirm: 'Shut down the PC?' },
+            { id: 'lock', label: 'Lock', icon: '\u{1F512}', hint: 'Show the Windows sign-in screen' },
+          ] },
+          { id: 'dismiss', label: 'Close menu', icon: '←' },
+        ],
+      });
+      window.pywebview = {
+        api: {
+          state: () => ok(state()),
+          action: (id, arg) => {
+            if (id === 'volume') {
+              if (arg === 'mute') volume.muted = !volume.muted;
+              else {
+                const step = 5;
+                volume.level = arg === 'up' ? Math.min(100, (Math.floor(volume.level / step) + 1) * step)
+                  : Math.max(0, (Math.ceil(volume.level / step) - 1) * step);
+                if (arg === 'up') volume.muted = false;
+              }
+              return ok({ volume: { ...volume } });
+            }
+            return ok({});
+          },
+        },
+      };
+    })();
+  </script>
+  <script src="menu.js"></script>
+</body>
+</html>

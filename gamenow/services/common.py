@@ -22,6 +22,7 @@ SPLASH_AFTER_SEEN = 2.5   # hide the launch screen this long after the app is se
 SPLASH_MAX = 25.0         # never keep the launch screen up longer than this
 RECENT_COUNT = 5
 STATUS_EVERY = 5.0        # seconds between controller battery / network checks
+WIFI_EVERY = 30.0         # seconds between Wi-Fi name / signal checks
 # Apps known to lack controller support start in a controller mode (changeable in the menu).
 # (Items whose provider marks them "mouse_fallback", such as Netflix, start in mouse mode too.)
 DEFAULT_PAD_MODES = {"desktop": padmodes.MOUSE}

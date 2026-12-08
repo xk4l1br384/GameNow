@@ -194,7 +194,8 @@
     }).join('');
     const net = status && status.network;
     $('hudNet').innerHTML = net === 'wifi'
-      ? '<svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>'
+      ? '<svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>' +
+        (status.ssid ? `<span class="ssid">${esc(status.ssid)}</span>` : '')
       : net === 'ethernet'
         ? '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="11" rx="2"/><path d="M9 15v4h6v-4M9 8v3M12 8v3M15 8v3"/></svg>'
         : net === 'offline' ? '<span class="warn">Offline</span>' : '';

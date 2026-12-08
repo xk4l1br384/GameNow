@@ -1,0 +1,155 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from gamenow import audio, system
+from gamenow.web_app import Api
+
+NETSH_EN = """
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi
+    Description            : Intel(R) Wi-Fi 6 AX201 160MHz
+    GUID                   : 0f2b3c4d-0000-1111-2222-333344445555
+    Physical address       : aa:bb:cc:dd:ee:ff
+    State                  : connected
+    SSID                   : Living Room 5G
+    BSSID                  : 11:22:33:44:55:66
+    Network type           : Infrastructure
+    Radio type             : 802.11ax
+    Authentication         : WPA2-Personal
+    Channel                : 44
+    Receive rate (Mbps)    : 1201
+    Signal                 : 82%
+    Profile                : Living Room 5G
+
+    Hosted network status  : Not available
+"""
+
+NETSH_DE = """
+Es ist 1 Schnittstelle auf dem System vorhanden:
+
+    Name                   : WLAN
+    Status                 : Verbunden
+    SSID                   : Küche: oben
+    BSSID                  : 11:22:33:44:55:66
+    Signal                 : 64 %
+    Profil                 : Küche: oben
+"""
+
+NETSH_DISCONNECTED = """
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi
+    State                  : disconnected
+    Radio status           : Hardware On
+"""
+
+
+class VolumeStepTests(unittest.TestCase):
+    def test_steps_snap_to_grid(self):
+        self.assertEqual(audio.stepped(35, 1), 40)
+        self.assertEqual(audio.stepped(37, 1), 40)
+        self.assertEqual(audio.stepped(37, -1), 35)
+        self.assertEqual(audio.stepped(35, -1), 30)
+        self.assertEqual(audio.stepped(0, -1), 0)
+        self.assertEqual(audio.stepped(98, 1), 100)
+        self.assertEqual(audio.stepped(100, 1), 100)
+        self.assertEqual(audio.stepped(3, -1), 0)
+
+    def test_unavailable_off_windows(self):
+        if system.IS_WINDOWS:
+            self.skipTest("Windows")
+        self.assertIsNone(audio.get())
+        self.assertIsNone(audio.change(1))
+        self.assertIsNone(audio.toggle_mute())
+
+
+class WifiTests(unittest.TestCase):
+    def test_english(self):
+        self.assertEqual(system.parse_wlan_interfaces(NETSH_EN), {"ssid": "Living Room 5G", "signal": 82})
+
+    def test_other_language_and_colon_in_name(self):
+        # "64 %" has a space before the sign on some languages; the SSID keeps its colon.
+        info = system.parse_wlan_interfaces(NETSH_DE)
+        self.assertEqual(info["ssid"], "Küche: oben")
+
+    def test_disconnected(self):
+        self.assertIsNone(system.parse_wlan_interfaces(NETSH_DISCONNECTED))
+        self.assertIsNone(system.parse_wlan_interfaces(""))
+
+
+class QuickMenuTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _items(self):
+        return {i["id"]: i for i in self.api.menu_state()["items"]}
+
+    def test_volume_shows_exact_level(self):
+        with mock.patch.object(audio, "get", return_value={"level": 35, "muted": False}):
+            vol = self._items()["volume"]
+        self.assertEqual((vol["level"], vol["muted"]), (35, False))
+        with mock.patch.object(audio, "get", return_value=None):
+            self.assertNotIn("level", self._items()["volume"])
+
+    def test_volume_uses_core_audio_then_media_keys(self):
+        with mock.patch.object(audio, "change", return_value={"level": 40, "muted": False}) as change, \
+                mock.patch.object(system, "volume") as keys:
+            r = self.api.menu_action("volume", "up")
+        change.assert_called_once_with(1)
+        keys.assert_not_called()
+        self.assertEqual(r, {"volume": {"level": 40, "muted": False}})
+        with mock.patch.object(audio, "change", return_value=None), \
+                mock.patch.object(system, "volume") as keys:
+            self.assertEqual(self.api.menu_action("volume", "down"), {})
+        self.assertEqual(keys.call_args_list, [mock.call("down"), mock.call("down")])
+        with mock.patch.object(audio, "toggle_mute", return_value=None), \
+                mock.patch.object(system, "volume") as keys:
+            self.api.menu_action("volume", "mute")
+        keys.assert_called_once_with("mute")
+
+    def test_power_is_a_submenu(self):
+        power = self._items()["power"]
+        self.assertEqual([c["id"] for c in power["children"]], ["sleep", "restart", "shutdown", "lock"])
+        self.assertTrue(all(c.get("confirm") for c in power["children"] if c["id"] != "lock"))
+        self.assertNotIn("shutdown", self._items())
+
+    def test_close_and_force_close_offered_for_a_safe_app(self):
+        self.api._menu_target = (77, 900, "Neon Drift")
+        with mock.patch.object(system, "is_protected", return_value=False), \
+                mock.patch.object(system, "process_name", return_value="neondrift.exe"):
+            items = self._items()
+        self.assertIn("close", items)
+        self.assertTrue(items["kill"]["confirm"])
+
+    def test_force_close_kills_without_asking(self):
+        self.api._menu_target = (77, 900, "Neon Drift")
+        with mock.patch.object(system, "is_protected", return_value=False), \
+                mock.patch.object(system, "process_name", return_value="neondrift.exe"), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=True)
+        close.assert_not_called()
+        kill.assert_called_once_with(900)
+
+    def test_status_includes_wifi_name(self):
+        with mock.patch.object(system, "network", return_value="wifi"), \
+                mock.patch.object(system, "wifi", return_value={"ssid": "Home", "signal": None}) as wifi:
+            status = self.api.status()
+            self.api._status = (0.0, None)
+            self.api.status()
+        self.assertEqual((status["ssid"], "signal" in status), ("Home", False))
+        wifi.assert_called_once()   # cached between status checks
+        with mock.patch.object(system, "network", return_value="ethernet"):
+            self.api._status = (0.0, None)
+            self.assertNotIn("ssid", self.api.status())
+
+
+if __name__ == "__main__":
+    unittest.main()

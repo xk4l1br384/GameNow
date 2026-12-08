@@ -337,6 +337,48 @@ def network() -> str:
         return "unknown"
 
 
+def parse_wlan_interfaces(text: str) -> dict | None:
+    """SSID and signal of the connected Wi-Fi network from `netsh wlan show interfaces`.
+
+    The labels are translated on non-English Windows, but "SSID" is not and the signal is
+    the only value ending in %, so both are found without knowing the language. Returns
+    None when no interface is connected (no SSID line)."""
+    ssid, signal = None, None
+    for line in text.splitlines():
+        key, sep, value = line.partition(" :")
+        if not sep:
+            key, sep, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if not sep:
+            continue
+        if key.upper() == "SSID" and ssid is None:
+            ssid = value
+        elif value.endswith("%") and value[:-1].strip().isdigit() and signal is None:
+            signal = int(value[:-1])
+    if not ssid:
+        return None
+    return {"ssid": ssid, "signal": signal}
+
+
+def wifi() -> dict | None:
+    """{'ssid', 'signal'} of the connected Wi-Fi network, or None. Windows 11 may hide the
+    name unless location access is on; then this returns None and the status shows Wi-Fi."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        out = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True,
+                             timeout=4, creationflags=win.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = out.stdout.decode("mbcs" if IS_WINDOWS else "utf-8", errors="replace")
+    return parse_wlan_interfaces(text)
+
+
+def lock() -> None:
+    if IS_WINDOWS:
+        _u32().LockWorkStation()
+
+
 # --- shell replacement ---------------------------------------------------------------------
 
 def explorer_running() -> bool:
