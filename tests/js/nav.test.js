@@ -23,8 +23,8 @@ test('rail up/down changes section and resets index', () => {
 
 test('lb/rb switch sections from either zone and clamp at the ends', () => {
   assert.equal(reduce(initial(), 'rb', ctx).state.section, 'apps');
-  assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'recent');
-  assert.equal(reduce({ ...initial(), section: 'recent' }, 'lb', ctx).state.section, 'recent');
+  assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'home');
+  assert.equal(reduce({ ...initial(), section: 'home' }, 'lb', ctx).state.section, 'home');
   assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
 });
 
@@ -124,7 +124,7 @@ test('focusOn follows a Recent shortcut after the list was reordered', () => {
 test('focusOn finds the tile in another section, and matches a tile to its Recent shortcut', () => {
   const items = { recent: [{ id: 'recent:p' }], games: [{ id: 'a' }], apps: [{ id: 'x' }, { id: 'p' }] };
   const s = nav.focusOn({ section: 'games', zone: 'rail', index: 0, moving: false }, items, 'recent:p');
-  assert.deepStrictEqual([s.section, s.zone, s.index], ['recent', 'row', 0]);
+  assert.deepStrictEqual([s.section, s.zone, s.index], ['apps', 'row', 1]);   // Recent is not in the rail
   const only = nav.focusOn({ section: 'games', zone: 'row', index: 0, moving: false }, { games: [{ id: 'a' }], apps: [{ id: 'p' }] }, 'recent:p');
   assert.deepStrictEqual([only.section, only.index], ['apps', 0]);
 });
@@ -175,4 +175,57 @@ test('the focus stack is bounded', () => {
   assert.equal(s.stack.length, 8);
   assert.equal(nav.pop(s).index, 19);
   assert.strictEqual(nav.pop(initial()).section, 'games');
+});
+
+const homeCtx = {
+  items: { home: [] },
+  shelves: [
+    { id: 'jump', title: 'Jump Back In', items: [{ id: 'recent:b', kind: 'tile', name: 'B', fixed: true }, { id: 'recent:a', kind: 'tile', name: 'A', fixed: true }] },
+    { id: 'game', title: 'Your Games', items: [0, 1, 2, 3].map((i) => ({ id: 'g' + i, kind: 'tile', name: 'G' + i, fixed: true })) },
+    { id: 'video', title: 'Movies & TV', items: [{ id: 'v0', kind: 'tile', name: 'V0', fixed: true }] },
+  ],
+};
+const home = { ...initial(), section: 'home' };
+
+test('home: up/down move between shelves, keeping the column where possible', () => {
+  let s = reduce({ ...home, index: 1 }, 'down', homeCtx).state;
+  assert.deepEqual([s.shelf, s.index], [1, 1]);
+  s = reduce({ ...s, index: 3 }, 'down', homeCtx).state;
+  assert.deepEqual([s.shelf, s.index], [2, 0]);          // shorter shelf: last tile
+  assert.equal(reduce(s, 'down', homeCtx).state.shelf, 2); // bottom: stays
+  s = reduce(s, 'up', homeCtx).state;
+  assert.equal(s.shelf, 1);
+  s = reduce(reduce(s, 'up', homeCtx).state, 'up', homeCtx).state;
+  assert.equal(s.zone, 'rail');                            // above the top shelf: the rail
+});
+
+test('home: A launches and X gives options for the shelf item; nothing moves on Home', () => {
+  const s = { ...home, shelf: 1, index: 2 };
+  assert.deepEqual(reduce(s, 'a', homeCtx).effects, [{ type: 'activate', id: 'g2', name: 'G2' }]);
+  assert.deepEqual(reduce(s, 'x', homeCtx).effects, [{ type: 'options', id: 'g2', name: 'G2', movable: false, removable: false }]);
+  assert.equal(reduce(s, 'startmove', homeCtx).state.moving, false);
+  assert.equal(reduce(s, 'rt', homeCtx).state.index, 3);
+});
+
+test('home: leaving and coming back starts at the top shelf; View returns to the same shelf', () => {
+  const s = { ...home, shelf: 2, index: 0 };
+  assert.equal(reduce(reduce(s, 'rb', homeCtx).state, 'lb', homeCtx).state.shelf, 0);
+  const back = reduce(reduce(s, 'view', homeCtx).state, 'view', homeCtx).state;
+  assert.deepEqual([back.section, back.shelf, back.index], ['home', 2, 0]);
+});
+
+test('home: focusOn finds the launched item on the same shelf first, then other shelves', () => {
+  const reordered = { ...homeCtx, shelves: [{ ...homeCtx.shelves[0], items: [...homeCtx.shelves[0].items].reverse() }, ...homeCtx.shelves.slice(1)] };
+  let s = nav.focusOn({ ...home, shelf: 0, index: 0 }, reordered.items, 'recent:b', reordered.shelves);
+  assert.deepEqual([s.shelf, s.index], [0, 1]);
+  s = nav.focusOn({ ...home, shelf: 0 }, homeCtx.items, 'v0', homeCtx.shelves);
+  assert.deepEqual([s.section, s.shelf, s.index], ['home', 2, 0]);
+  s = nav.focusOn({ ...home, shelf: 1, index: 2 }, homeCtx.items, 'gone', homeCtx.shelves);
+  assert.deepEqual([s.section, s.shelf, s.index], ['home', 1, 2]);
+});
+
+test('itemsFor gives the current shelf on Home and the section elsewhere', () => {
+  assert.equal(nav.itemsFor({ ...home, shelf: 2 }, homeCtx)[0].id, 'v0');
+  assert.deepEqual(nav.itemsFor({ ...home, shelf: 9 }, homeCtx), []);
+  assert.equal(nav.itemsFor(initial(), ctx)[0].id, 'g1');
 });

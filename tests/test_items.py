@@ -290,3 +290,54 @@ class ItemOptionsTests(unittest.TestCase):
     def test_page_bridge_forwards(self):
         from gamenow.web_app import PageApi
         self.assertTrue(PageApi(self.api).item_action("stock-plex", "favorite")["ok"])
+
+
+class HomeStateTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+        self.api._run_js = lambda script: None
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def shelves(self):
+        return {s["id"]: [i["id"] for i in s["items"]] for s in self.api.state()["shelves"]}
+
+    def test_home_is_first_and_built_from_the_library(self):
+        state = self.api.state()
+        self.assertEqual(state["sections"][0], {"id": "home", "title": "Home"})
+        self.assertNotIn("recent", [s["id"] for s in state["sections"]])
+        shelves = self.shelves()
+        self.assertNotIn("jump", shelves)                     # nothing played yet
+        self.assertIn("bigpicture", shelves["game"])
+        self.assertEqual(sorted(shelves["video"]), ["stock-netflix", "stock-plex", "stock-youtube"])
+        self.assertEqual(shelves["music"], ["stock-ytmusic"])
+
+    def test_play_history_orders_shelves_and_fills_jump_back_in(self):
+        self.api.add_tile("steam", "1245620", "Elden Ring")
+        elden = next(t for t in self.api.tiles if t.target == "1245620")
+        self.api._steam_played = {"1245620": 1_900_000_000}     # Steam's own history counts
+        self.api.item_state.mark_played("stock-ytmusic", 1_800_000_000)
+        self.api.item_state.mark_played("stock-youtube", 1_700_000_000)
+        shelves = self.shelves()
+        self.assertEqual(list(shelves)[:4], ["jump", "game", "music", "video"])
+        self.assertEqual(shelves["game"][0], elden.id)
+        self.assertEqual(shelves["video"][0], "stock-youtube")
+        self.assertEqual(shelves["jump"][:2], [f"recent:{elden.id}", "recent:stock-ytmusic"])
+
+    def test_favourite_and_shelf_choice_show_on_home(self):
+        self.api.item_action("stock-plex", "favorite")
+        self.api.item_action("stock-plex", "category")          # Movies & TV -> Music
+        shelves = self.shelves()
+        self.assertEqual(shelves["favorites"], ["stock-plex"])
+        self.assertIn("stock-plex", shelves["music"])
+        self.assertNotIn("stock-plex", shelves["video"])
+        self.assertTrue(all(i["fixed"] for s in self.api.state()["shelves"] for i in s["items"]))
+
+    def test_home_items_launch_like_their_tiles(self):
+        from gamenow import launcher
+        from unittest import mock
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate("stock-youtube")["splash"], "YouTube")

@@ -10,7 +10,11 @@
     { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe' },
     { id: 't5', kind: 'steam', name: 'Sky Harbor', target: '1003' },
     { id: 't6', kind: 'steam', name: 'Pixel Quest', target: '1004' },
+    { id: 't7', kind: 'program', name: 'Night Radio', target: 'C:\\Radio\\radio.exe', category: 'music' },
+    { id: 't8', kind: 'program', name: 'Cinema Box', target: 'C:\\Cinema\\cinema.exe' },
   ];
+  // Last played (Unix seconds) per tile, for Home's ordering.
+  const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
   const sectionOf = (t) => (t.kind === 'program' ? 'apps' : 'games');
 
@@ -30,8 +34,26 @@
     };
   }
 
+  // Same rules as sections.home_shelves in Python.
+  function shelves(items) {
+    const titles = { jump: 'Jump Back In', favorites: 'Favorites', game: 'Your Games', video: 'Movies & TV', music: 'Music', app: 'Apps' };
+    const cards = tiles.map((t, i) => [item(t, i), played[t.id] || 0]);
+    const fixed = (list) => list.map((c) => ({ ...c, fixed: true }));
+    const ranked = (entries) => fixed(entries.map((e, i) => [e, i]).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map((e) => e[0][0]));
+    const out = [];
+    if (items.recent.length) out.push({ id: 'jump', title: titles.jump, items: fixed(items.recent) });
+    const favs = cards.filter((c) => c[0].favorite);
+    if (favs.length) out.push({ id: 'favorites', title: titles.favorites, items: ranked(favs) });
+    const cats = ['game', 'video', 'music', 'app'].map((cat, rank) => {
+      const entries = cards.filter((c) => c[0].category === cat);
+      return { cat, rank, entries, latest: Math.max(0, ...entries.map((e) => e[1])) };
+    }).filter((c) => c.entries.length).sort((a, b) => b.latest - a.latest || a.rank - b.rank);
+    cats.forEach((c) => out.push({ id: c.cat, title: titles[c.cat], items: ranked(c.entries) }));
+    return out;
+  }
+
   function state() {
-    const items = { recent: [], games: [], apps: [], utilities: [], settings: [] };
+    const items = { home: [], recent: [], games: [], apps: [], utilities: [], settings: [] };
     tiles.forEach((t, i) => items[sectionOf(t)].push(item(t, i)));
     items.recent = [tiles[2], tiles[1], tiles[3]].filter(Boolean).map((t, i) => ({
       ...item(t, i + 1), id: 'recent:' + t.id, fixed: true, kicker: 'Recently played',
@@ -52,8 +74,9 @@
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
     return {
+      shelves: shelves(items),
       sections: [
-        { id: 'recent', title: 'Recent' }, { id: 'games', title: 'Games' }, { id: 'apps', title: 'Apps' },
+        { id: 'home', title: 'Home' }, { id: 'games', title: 'Games' }, { id: 'apps', title: 'Apps' },
         { id: 'utilities', title: 'Utilities' }, { id: 'settings', title: 'Settings' },
       ],
       items,

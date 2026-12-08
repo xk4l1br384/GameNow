@@ -140,6 +140,17 @@ body[data-theme="dark"] #bg {
   padding: 3.5vh 2vw; margin: -3.5vh -2vw;   /* room for the focus scale and ring */
 }
 .row::-webkit-scrollbar { display: none; }
+/* Home: the shelf names, current one lit; the row slides in when the shelf changes. */
+.shelf-nav { margin-left: auto; display: flex; gap: 1.4vw; font-size: 1vw; color: var(--muted); }
+.shelf-nav span { position: relative; padding-bottom: .5vh; transition: color .2s; }
+.shelf-nav span.on { color: var(--text); font-weight: 600; }
+.shelf-nav span.on::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px;
+  background: var(--accent);
+}
+.row.shelf-in { animation: shelfIn .28s cubic-bezier(.2, .8, .2, 1); }
+@keyframes shelfIn { from { opacity: 0; transform: translateY(2.5vh); } }
+@media (prefers-reduced-motion: reduce) { .row.shelf-in { animation: none; } }
 .empty { color: var(--muted); font-size: 1.5vw; padding: 2vh 0; }
 
 .card {

@@ -36,7 +36,7 @@ class ApiTests(unittest.TestCase):
         public = {n for n in dir(bridge) if not n.startswith("_")}
         self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "remove", "move", "item_action",
                                   "set_griddb_key", "status"})
-        self.assertEqual(bridge.state()["sections"][0]["id"], "recent")
+        self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)
         self.assertEqual({n for n in dir(menu) if not n.startswith("_")}, {"state", "action"})
 

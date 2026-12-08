@@ -1,6 +1,7 @@
 // Pure navigation logic for the GameNow front end. No DOM access, so it can be tested in Node.
 //
-// State: { section, zone: 'rail' | 'row', index, moving, stack }
+// State: { section, zone: 'rail' | 'row', index, moving, stack, shelf }
+//   shelf: on Home, which shelf (ctx.shelves[shelf]) the row is on; up/down change it
 //   stack: places to come back to (focus stack), newest last: [{ section, zone, index }]
 // Input names: up, down, left, right, a, b, x, y, lb, rb, lt, rt, view, startmove (from the options menu)
 //   A select · B back · X item options · Y search · LB/RB sections · LT/RT a page of tiles
@@ -9,10 +10,10 @@
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
 //   | { type: 'options', id, name } | { type: 'search' }
 (function (root) {
-  const SECTIONS = ['recent', 'games', 'apps', 'utilities', 'settings'];
+  const SECTIONS = ['home', 'games', 'apps', 'utilities', 'settings'];
 
   function initial() {
-    return { section: 'games', zone: 'row', index: 0, moving: false, stack: [] };
+    return { section: 'games', zone: 'row', index: 0, moving: false, stack: [], shelf: 0 };
   }
 
   const PAGE = 5;          // tiles per LT / RT jump
@@ -20,7 +21,7 @@
 
   // Focus stack: remember where we are before going somewhere temporary, and come back.
   function push(state) {
-    const place = { section: state.section, zone: state.zone, index: state.index };
+    const place = { section: state.section, zone: state.zone, index: state.index, shelf: state.shelf || 0 };
     return { ...state, stack: [...(state.stack || []), place].slice(-STACK_MAX) };
   }
 
@@ -39,20 +40,32 @@
   function changeSection(state, delta) {
     const i = clamp(SECTIONS.indexOf(state.section) + delta, SECTIONS.length);
     // Moving on by hand means the remembered places no longer apply.
-    return { ...state, section: SECTIONS[i], index: 0, moving: false, stack: [] };
+    return { ...state, section: SECTIONS[i], index: 0, moving: false, stack: [], shelf: 0 };
   }
 
   // Select the item with this id (as used to start an app), so coming back from the app lands
   // on the same tile even if lists were reordered meanwhile. Looks in the current section
   // first, then the others. A Recent shortcut ("recent:<id>") and its tile match each other.
-  function focusOn(state, itemsBySection, id) {
+  function focusOn(state, itemsBySection, id, shelves) {
     if (!id || !itemsBySection) return state;
     const bare = String(id).replace(/^recent:/, '');
-    const find = (section) => {
-      const list = itemsBySection[section] || [];
+    const findIn = (list) => {
+      list = list || [];
       const exact = list.findIndex((it) => it.id === id);
       return exact >= 0 ? exact : list.findIndex((it) => it.id === bare || it.id === 'recent:' + bare);
     };
+    const find = (section) => findIn(itemsBySection[section]);
+    // On Home: the same shelf first (lists reorder after playing), then the others.
+    if (state.section === 'home') {
+      const all = shelves || [];
+      const current = state.shelf || 0;
+      const order = [current, ...all.map((_, i) => i).filter((i) => i !== current)];
+      for (const k of order) {
+        const i = all[k] ? findIn(all[k].items) : -1;
+        if (i >= 0) return { ...state, zone: 'row', shelf: k, index: i, moving: false };
+      }
+      return state;   // stay on Home rather than jumping elsewhere
+    }
     const here = find(state.section);
     if (here >= 0) return { ...state, zone: 'row', index: here, moving: false };
     for (const section of SECTIONS) {
@@ -62,8 +75,25 @@
     return state;
   }
 
+  // The items the row shows: Home's current shelf, or the section's items.
+  function itemsFor(state, ctx) {
+    if (state.section === 'home') {
+      const shelf = ((ctx && ctx.shelves) || [])[state.shelf || 0];
+      return shelf ? shelf.items : [];
+    }
+    return (ctx && ctx.items && ctx.items[state.section]) || [];
+  }
+
+  // Home: up/down step between shelves, keeping the column where the new shelf allows.
+  function changeShelf(state, ctx, delta) {
+    const shelves = (ctx && ctx.shelves) || [];
+    const next = (state.shelf || 0) + delta;
+    if (next < 0 || next >= shelves.length) return null;
+    return { ...state, shelf: next, index: clamp(state.index, shelves[next].items.length), moving: false };
+  }
+
   function reduce(state, input, ctx) {
-    const items = (ctx && ctx.items && ctx.items[state.section]) || [];
+    const items = itemsFor(state, ctx);
     const n = items.length;
     const cur = items[clamp(state.index, n)];
     // Recent items are shortcuts (fixed): they launch, but cannot be moved or removed.
@@ -135,7 +165,18 @@
         return { state: s, effects };
 
       case 'up':
+        if (s.section === 'home' && !s.moving) {
+          const prev = changeShelf(s, ctx, -1);
+          if (prev) return { state: prev, effects };
+        }
         return { state: { ...s, zone: 'rail', moving: false }, effects };
+
+      case 'down':
+        if (s.section === 'home') {
+          const next = changeShelf(s, ctx, 1);
+          if (next) return { state: next, effects };
+        }
+        return { state: s, effects };
 
       case 'a':
         if (cur) effects.push({ type: 'activate', id: cur.id, name: cur.name });
@@ -160,7 +201,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, initial, reduce, clamp, focusOn, push, pop };
+  const api = { SECTIONS, PAGE, initial, reduce, clamp, focusOn, push, pop, itemsFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

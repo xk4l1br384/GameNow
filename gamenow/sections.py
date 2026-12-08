@@ -1,7 +1,9 @@
 """Sections shown in the left rail. Pure logic, no UI imports.
 
-Recent: the five most recently played games and apps (Steam's own history plus launches
-from GameNow). Built on the fly; nothing is stored as a tile.
+Home: the dashboard. Shelves (Jump Back In, Favorites, Your Games, Movies & TV, Music, Apps)
+built on the fly from the library and play history; nothing is stored for it.
+Recent: the most recently played games and apps (Steam's own history plus launches from
+GameNow). No longer in the rail; it feeds Home's Jump Back In shelf.
 Games: Steam Big Picture and game-centric tiles (Steam games).
 Apps: program tiles (.exe), e.g. Plex, YouTube Music, Pocket Casts later on.
 Utilities: actions that add things (import Steam games, add a game).
@@ -11,13 +13,14 @@ from __future__ import annotations
 
 from . import config
 
+HOME = "home"
 RECENT = "recent"
 GAMES = "games"
 APPS = "apps"
 UTILITIES = "utilities"
 SETTINGS = "settings"
-ORDER = (RECENT, GAMES, APPS, UTILITIES, SETTINGS)
-TITLES = {RECENT: "Recent", GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
+ORDER = (HOME, GAMES, APPS, UTILITIES, SETTINGS)
+TITLES = {HOME: "Home", RECENT: "Recent", GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
 
 UTILITY_ACTIONS = (("import", "Import Steam games"), ("add", "Add game"))
 SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("exit", "Exit GameNow"))
@@ -38,3 +41,39 @@ def next_section(current: str, delta: int) -> str:
     """Move through the rail, clamped at both ends (LB = -1, RB = +1)."""
     i = ORDER.index(current) + delta
     return ORDER[min(max(i, 0), len(ORDER) - 1)]
+
+
+# --- Home shelves ------------------------------------------------------------------------------
+
+JUMP_BACK_IN, FAVORITES = "jump", "favorites"
+# Category shelves, in their order when nothing has been played yet (items.CATEGORIES ids).
+CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", "Music"), ("app", "Apps"))
+SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", FAVORITES: "Favorites", **dict(CATEGORY_SHELVES)}
+
+
+def home_shelves(recent: list[dict], cards: list[tuple[dict, int]]) -> list[dict]:
+    """Home's shelves. `recent` are Jump Back In cards (newest first); `cards` are
+    (card, last played) for every tile, in library order, each card carrying its "category"
+    and "favorite". Within a shelf the most recently played come first (ties keep library
+    order); the category shelves are ordered by their most recent play. Empty shelves are
+    left out. Home cards are fixed: they launch and have options, but are not moved there."""
+    def shelf(shelf_id: str, entries: list[tuple[dict, int]]) -> dict:
+        ranked = sorted(enumerate(entries), key=lambda e: (-e[1][1], e[0]))
+        return {"id": shelf_id, "title": SHELF_TITLES[shelf_id],
+                "items": [{**card, "fixed": True} for _, (card, _) in ranked]}
+
+    shelves = []
+    if recent:
+        shelves.append({"id": JUMP_BACK_IN, "title": SHELF_TITLES[JUMP_BACK_IN],
+                        "items": [{**card, "fixed": True} for card in recent]})
+    favorites = [(c, t) for c, t in cards if c.get("favorite")]
+    if favorites:
+        shelves.append(shelf(FAVORITES, favorites))
+    by_category = []
+    for rank, (category, _) in enumerate(CATEGORY_SHELVES):
+        entries = [(c, t) for c, t in cards if c.get("category") == category]
+        if entries:
+            latest = max(t for _, t in entries)
+            by_category.append((-latest, rank, shelf(category, entries)))
+    shelves.extend(entry[2] for entry in sorted(by_category, key=lambda e: (e[0], e[1])))
+    return shelves

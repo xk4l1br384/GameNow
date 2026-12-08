@@ -3,6 +3,7 @@
   const NAV = window.GN_NAV;
 
   const ICONS = {
+    home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
     recent: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/></svg>',
     apps: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
@@ -53,7 +54,7 @@
   let st = NAV.initial();       // navigation state
   let modal = null;             // open modal, or null
   let toastTimer = null;
-  let firstLoad = true;         // open on Recent when it has something in it
+  let firstLoad = true;         // open on Home the first time the library arrives
   let splashName = null;        // "Launching ..." screen, while an app starts
   let lastInput = Date.now();   // for the screen dimmer
 
@@ -62,7 +63,8 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bridge = () => window.pywebview.api;
   const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
-  const currentItems = () => (data && data.items[st.section]) || [];
+  const navCtx = () => ({ items: data.items, shelves: data.shelves || [] });
+  const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
 
   // --- data ----------------------------------------------------------------------------
 
@@ -84,7 +86,7 @@
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
-        if ((data.items.recent || []).length) st = { ...st, section: 'recent', zone: 'row', index: 0 };
+        st = { ...st, section: 'home', zone: 'row', index: 0, shelf: 0 };
         bootReady();
         refreshStatus();
       }
@@ -92,6 +94,8 @@
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
       const n = currentItems().length;
       st.index = Math.min(st.index, Math.max(0, n - 1));
+      // Shelves come and go (a first favourite, a new category): stay on a real one.
+      if (st.section === 'home') st.shelf = Math.min(st.shelf || 0, Math.max(0, (data.shelves || []).length - 1));
       render();
     } catch (err) {
       // Show the failure on screen instead of a blank shell, so it can be reported.
@@ -128,7 +132,7 @@
       return handleModal(name);
     }
     const before = JSON.stringify(st);
-    const result = NAV.reduce(st, name, { items: data.items });
+    const result = NAV.reduce(st, name, navCtx());
     st = result.state;
     if (name === 'a' && result.effects.length) sound('select');
     else if (name === 'b') sound('back');
@@ -415,8 +419,20 @@
   function renderRow() {
     const items = currentItems();
     const row = $('row');
-    $('sectionTitle').textContent = sectionInfo(st.section).title;
+    const shelves = st.section === 'home' ? (data.shelves || []) : [];
+    const shelf = shelves[st.shelf || 0];
+    $('sectionTitle').textContent = shelf ? shelf.title : sectionInfo(st.section).title;
     $('sectionCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    // Home: every shelf's name, the current one lit, so up/down has somewhere visible to go.
+    $('shelfNav').innerHTML = shelves.length > 1 ? shelves.map((sh, i) =>
+      `<span class="${i === (st.shelf || 0) ? 'on' : ''}">${esc(sh.title)}</span>`).join('') : '';
+    const shelfKey = shelf ? shelf.id : st.section;
+    if (row.dataset.shelf !== shelfKey) {
+      row.dataset.shelf = shelfKey;
+      row.classList.remove('shelf-in');
+      void row.offsetWidth;   // restart the animation
+      row.classList.add('shelf-in');
+    }
     if (!items.length) {
       row.innerHTML = `<div class="empty">${esc(emptySub(st.section))}</div>`;
       return;
@@ -439,7 +455,8 @@
   function renderHint() {
     const parts = [];
     if (st.moving) parts.push('Left / right move', 'A done');
-    else if (st.section === 'games' || st.section === 'apps' || st.section === 'recent') parts.push('A launch', 'X options');
+    else if (st.section === 'home') parts.push('A launch', 'X options', 'Up / down shelves');
+    else if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X options');
     else parts.push('A select', 'X options');
     parts.push('LB/RB sections', 'LT/RT page', 'Menu quick settings');
     parts.push(st.section === 'settings' && (st.stack || []).length ? 'View back' : 'View settings');
@@ -452,11 +469,12 @@
   }
 
   function emptyTitle(section) {
-    return { recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
+    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
   }
 
   function emptySub(section) {
     return {
+      home: 'Import your Steam library or add a game from Utilities.',
       recent: 'Games and apps you play show up here.',
       games: 'Import your Steam library or add a game from Utilities.',
       apps: 'Add a program (.exe) from Utilities.',
@@ -513,7 +531,7 @@
   function restored(id) {
     return load().then(() => {
       if (!data || modal) return;
-      st = NAV.focusOn(st, data.items, id);
+      st = NAV.focusOn(st, data.items, id, data.shelves || []);
       render();
     });
   }
@@ -566,7 +584,7 @@
     if (!entry || entry.act === 'close') return closeModal();
     if (entry.act === 'move') {
       closeModal();
-      st = NAV.reduce(st, 'startmove', { items: data.items }).state;
+      st = NAV.reduce(st, 'startmove', navCtx()).state;
       return render();
     }
     if (entry.act === 'remove') {

@@ -128,8 +128,11 @@ inside GameNow with controller navigation.
 its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close it from the quick
 menu.
 
-**Recent.** The first rail section shows your five most recently played games and apps: Steam's own
-history (installed games only) plus launches from GameNow, with Steam's cover art.
+**Home.** The first rail section is a dashboard of shelves; up/down moves between them:
+**Jump Back In** (your five most recently played games and apps: Steam's own history plus launches
+from GameNow), **Favorites**, then **Your Games**, **Movies & TV**, **Music** and **Apps**. Within a
+shelf the most recently played come first, and the category shelves themselves follow what you
+played last. Empty shelves are hidden. Mark favourites and choose an item's shelf with X.
 
 **Status bar.** Shown top right: connected controllers with their battery level, Wi-Fi, Ethernet or
 offline, and the time.

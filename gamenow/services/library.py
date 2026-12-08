@@ -48,7 +48,8 @@ class LibraryMixin:
     def _state(self) -> dict:
         return {
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
-            "items": {s: self._items(s) for s in sections.ORDER},
+            "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
+            "shelves": self._home_shelves(),
             "tileSize": self.settings["tile_size"],
             "theme": self.settings["theme"],
             "recall": self.recall.registered,
@@ -82,7 +83,20 @@ class LibraryMixin:
         if item["id"] in ("action:sgdb", "action:art") and not griddb.read_key():
             item["badge"] = "Set up"
 
+    def _home_shelves(self) -> list[dict]:
+        """Home's shelves (see sections.home_shelves)."""
+        steam_played = self._steam_played
+        cards = []
+        for tile in self.tiles:
+            played = self.item_state.get(tile.id).last_played
+            if tile.kind == config.STEAM:
+                played = max(played, int(steam_played.get(tile.target, 0)))
+            cards.append((self._tile_item(tile), played))
+        return sections.home_shelves(self._recent_items(), cards)
+
     def _section_items(self, section: str) -> list[dict]:
+        if section == sections.HOME:
+            return []   # Home is drawn from "shelves"
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
