@@ -10,6 +10,7 @@ from .. import (
     griddb,
     hotkey,
     icons,
+    items,
     log,
     padmodes,
     sections,
@@ -189,7 +190,19 @@ class LibraryMixin:
             "fullArt": stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
             "hero": self._art_uri(tile, "hero") or self._steam_art(tile, "hero"),
             "color": tile.color, "glyph": None,
+            **self._item_fields(tile),
         }
+
+    def _item_fields(self, tile: config.Tile) -> dict:
+        """Registry fields the page can use (category shelves, favourites, controller hints)."""
+        item = self.registry.item(tile, self.item_state.get(tile.id))
+        return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
+                "controllerSupport": item.controller_support, "favorite": item.is_favorite,
+                "playCount": item.play_count}
+
+    def library(self) -> list[items.Item]:
+        """Every stored tile as a registry item (with artwork), for the dashboard and tests."""
+        return [self.registry.item(t, self.item_state.get(t.id), with_artwork=True) for t in self.tiles]
 
     def _steam_art(self, tile: config.Tile, kind: str) -> str | None:
         """Steam's own cached artwork for a Steam game, as a file URL (looked up once)."""
@@ -209,7 +222,7 @@ class LibraryMixin:
         """(time, tile) for the most recently played games and apps, newest first: launches
         from GameNow plus Steam's own history (installed games only)."""
         played: dict[str, tuple[int, config.Tile]] = {}
-        for tile_id, stamp in self.settings["recent"].items():
+        for tile_id, stamp in self.item_state.recent().items():
             tile = self._tile(tile_id)
             if tile is not None:
                 played[tile.id] = (stamp, tile)
@@ -246,10 +259,7 @@ class LibraryMixin:
     def _mark_recent(self, tile: config.Tile) -> None:
         if self._tile(tile.id) is None:
             return  # Steam games without a tile are already in Steam's history
-        recent = self.settings["recent"]
-        recent[tile.id] = int(time.time())
-        for old in sorted(recent, key=recent.get)[:-50]:   # keep the file small
-            del recent[old]
+        self.item_state.mark_played(tile.id, int(time.time()))
         self._save()
 
     def _load_steam_history(self) -> None:
@@ -309,7 +319,7 @@ class LibraryMixin:
         steam_root = win.steam_path()
         if steam_root is None:
             return "Steam was not found on this PC."
-        games = steam_library.installed_games(steam_root)
+        games = [(t.target, t.name) for t in self.registry.get("steam").discover()]
         known = {t.target for t in self.tiles if t.kind == config.STEAM}
         added = []
         for appid, name in games:
@@ -436,7 +446,10 @@ class LibraryMixin:
 
     def _save(self) -> None:
         try:
-            config.save(self.tiles, self.path, settings=self.settings)
+            # Keep the legacy mirrors current in memory too (config.save writes the same).
+            self.settings["recent"] = self.item_state.legacy_recent()
+            self.settings["pad_modes"] = self.item_state.legacy_pad_modes()
+            config.save(self.tiles, self.path, settings=self.settings, items=self.item_state)
         except OSError:
             pass  # the page keeps working; the change is not persisted
 

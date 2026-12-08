@@ -1,0 +1,242 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from gamenow import config, items, padmodes, providers, steam_library
+from gamenow.items import ItemState, ItemStore
+from gamenow.web_app import Api
+
+# A config as written by the build before the item registry (schema version 2).
+V2_CONFIG = {
+    "version": 2,
+    "settings": {
+        "tile_size": "small", "theme": "light", "hidden_stock": ["stock-plex"],
+        "sounds": False, "dim_minutes": 20, "boot_animation": False, "menu_buttons": 0x0320,
+        "pad_modes": {"stock-youtube": "mouse", "abc": "keys"},
+        "recent": {"abc": 1_700_000_000, "stock-netflix": 1_700_000_500},
+        "action_order": {"settings": ["exit", "size"]},
+    },
+    "tiles": [
+        {"kind": "bigpicture", "name": "Steam Big Picture", "target": "", "color": "#1a9fff", "id": "bigpicture"},
+        {"kind": "steam", "name": "Elden Ring", "target": "1245620", "color": "#e86a2c", "id": "abc"},
+        {"kind": "program", "name": "Kodi", "target": "C:\\Kodi\\kodi.exe", "color": "#4caf50", "id": "kodi"},
+        {"kind": "web", "name": "Twitch", "target": "https://www.twitch.tv/", "color": "#9c27b0", "id": "tw"},
+    ],
+}
+
+
+class ItemStateTests(unittest.TestCase):
+    def test_bad_values_fall_back_to_defaults(self):
+        s = ItemState.from_dict({"last_played": "x", "play_count": -2, "favorite": "yes",
+                                 "category": "nope", "pad_mode": "joystick"})
+        self.assertEqual(s, ItemState())
+        self.assertEqual(ItemState.from_dict(None), ItemState())
+
+    def test_only_non_defaults_are_stored(self):
+        self.assertEqual(ItemState(favorite=True).to_dict(), {"favorite": True})
+        self.assertEqual(ItemState().to_dict(), {})
+
+
+class ItemStoreTests(unittest.TestCase):
+    def test_mark_played_counts_and_stamps(self):
+        store = ItemStore()
+        store.mark_played("a", 100)
+        store.mark_played("a", 200)
+        self.assertEqual((store.get("a").last_played, store.get("a").play_count), (200, 2))
+        self.assertEqual(store.recent(), {"a": 200})
+
+    def test_unknown_item_reads_as_default_without_being_stored(self):
+        store = ItemStore()
+        self.assertEqual(store.get("zzz"), ItemState())
+        self.assertEqual(store.to_json(), {})
+
+    def test_validation(self):
+        store = ItemStore()
+        with self.assertRaises(ValueError):
+            store.set_pad_mode("a", "joystick")
+        with self.assertRaises(ValueError):
+            store.set_category("a", "podcasts")
+        store.set_category("a", items.MUSIC)
+        store.set_favorite("a", True)
+        self.assertEqual(store.to_json(), {"a": {"favorite": True, "category": "music"}})
+
+    def test_history_is_pruned_but_choices_are_kept(self):
+        store = ItemStore()
+        store.set_favorite("fav", True)
+        for i in range(items.KEEP_HISTORY + 10):
+            store.mark_played(f"g{i}", 1000 + i)
+        self.assertIn("fav", store.to_json())
+        self.assertNotIn("g0", store.to_json())                       # oldest history dropped
+        self.assertIn(f"g{items.KEEP_HISTORY + 9}", store.to_json())  # newest kept
+        self.assertEqual(len(store.legacy_recent()), items.LEGACY_RECENT)
+
+    def test_round_trip_and_legacy(self):
+        store = ItemStore.from_legacy({"a": 5, "b": 9}, {"a": "mouse", "c": "bad"})
+        self.assertEqual(store.get("a"), ItemState(last_played=5, play_count=1, pad_mode="mouse"))
+        self.assertEqual(store.legacy_pad_modes(), {"a": "mouse"})
+        self.assertEqual(list(store.legacy_recent()), ["b", "a"])     # newest first
+        again = ItemStore.from_json(json.loads(json.dumps(store.to_json())))
+        self.assertEqual(again.to_json(), store.to_json())
+
+
+class MigrationTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "config.json"
+        self.original = json.dumps(V2_CONFIG, indent=2)
+        self.path.write_text(self.original, encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_v2_config_migrates_without_losing_anything(self):
+        api = Api(config_path=self.path, start_threads=False)
+        self.assertEqual(api.item_state.get("abc"),
+                         ItemState(last_played=1_700_000_000, play_count=1, pad_mode="keys"))
+        self.assertEqual(api.item_state.pad_mode("stock-youtube"), "mouse")
+        api._save()
+
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], config.SCHEMA_VERSION)
+        # Every stored tile survives unchanged (stock tiles are re-added as before).
+        stored = {t["id"]: t for t in data["tiles"]}
+        for tile in V2_CONFIG["tiles"]:
+            self.assertEqual(stored[tile["id"]], tile)
+        # Every setting survives.
+        for key, value in V2_CONFIG["settings"].items():
+            self.assertEqual(data["settings"][key], value, key)
+        self.assertEqual(data["items"]["stock-netflix"], {"last_played": 1_700_000_500, "play_count": 1})
+
+    def test_backup_written_once_and_identical(self):
+        api = Api(config_path=self.path, start_threads=False)
+        api._save()
+        backup = config.backup_path(self.path, 2)
+        self.assertEqual(backup.read_text(encoding="utf-8"), self.original)
+        api.item_state.mark_played("kodi", 1_800_000_000)
+        api._save()
+        self.assertEqual(backup.read_text(encoding="utf-8"), self.original)   # not overwritten
+        self.assertEqual(config.backup_before_upgrade(self.path), None)       # already version 3
+
+    def test_unversioned_config_is_backed_up_as_v1(self):
+        old = {k: v for k, v in V2_CONFIG.items() if k != "version"}
+        self.path.write_text(json.dumps(old), encoding="utf-8")
+        self.assertEqual(config.backup_before_upgrade(self.path), config.backup_path(self.path, 1))
+
+    def test_older_gamenow_still_reads_history_after_upgrade(self):
+        api = Api(config_path=self.path, start_threads=False)
+        api.item_state.mark_played("kodi", 1_800_000_000)
+        api.item_state.set_pad_mode("kodi", padmodes.MOUSE)
+        api._save()
+        legacy = config.load_settings(self.path)   # what a version 2 build reads
+        self.assertEqual(legacy["recent"]["kodi"], 1_800_000_000)
+        self.assertEqual(legacy["pad_modes"]["kodi"], "mouse")
+        self.assertEqual(config.load(self.path)[1].name, "Elden Ring")
+
+    def test_save_without_items_keeps_stored_items(self):
+        api = Api(config_path=self.path, start_threads=False)
+        api.item_state.set_favorite("kodi", True)
+        api._save()
+        config.save(config.load(self.path), self.path, settings=config.load_settings(self.path))
+        self.assertTrue(config.load_items(self.path).get("kodi").favorite)
+
+    def test_new_install_has_empty_item_state(self):
+        missing = Path(self._tmp.name) / "none.json"
+        self.assertEqual(config.load_items(missing).to_json(), {})
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = providers.default_registry(lambda: None)
+
+    def item(self, tile, state=None):
+        return self.registry.item(tile, state)
+
+    def test_providers_and_categories(self):
+        cases = [
+            (config.Tile(config.BIG_PICTURE, "Steam Big Picture", id="bigpicture"), "steam", items.GAME, items.URI),
+            (config.Tile(config.STEAM, "Elden Ring", "1245620"), "steam", items.GAME, items.URI),
+            (config.Tile(config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", id="stock-netflix"),
+             "stock", items.VIDEO, items.URI),
+            (config.Tile(config.WEB, "YouTube Music", "https://music.youtube.com/", id="stock-ytmusic"),
+             "stock", items.MUSIC, items.BROWSER_APP),
+            (config.Tile(config.TV, "YouTube", "https://www.youtube.com/tv", id="stock-youtube"),
+             "stock", items.VIDEO, items.BROWSER_APP),
+            (config.Tile(config.PROGRAM, "Kodi", r"C:\Kodi\Kodi.exe"), "custom", items.APP, items.EXE),
+        ]
+        for tile, provider, category, method in cases:
+            with self.subTest(tile.name):
+                item = self.item(tile)
+                self.assertEqual((item.provider, item.category, item.launch_method), (provider, category, method))
+
+    def test_process_match(self):
+        self.assertEqual(self.item(config.Tile(config.PROGRAM, "Kodi", r"C:\Kodi\Kodi.exe")).process_match, "kodi.exe")
+        self.assertEqual(self.item(config.Tile(config.STEAM, "X", "570")).process_match, "570")
+        self.assertEqual(self.item(config.Tile(config.STORE, "N", "4DF9E0F8.Netflix_mcm4njqhnhss8!App")).process_match,
+                         "4DF9E0F8.Netflix")
+        self.assertEqual(self.item(config.Tile(config.WEB, "T", "https://www.twitch.tv/x")).process_match, "www.twitch.tv")
+
+    def test_player_state_applies(self):
+        tile = config.Tile(config.PROGRAM, "Kodi", r"C:\Kodi\Kodi.exe", id="kodi")
+        item = self.item(tile, ItemState(last_played=9, play_count=3, favorite=True, category=items.VIDEO))
+        self.assertEqual((item.category, item.last_played, item.play_count, item.is_favorite),
+                         (items.VIDEO, 9, 3, True))
+        self.assertEqual(item.to_dict()["id"], "kodi")
+
+    def test_netflix_needs_mouse_and_starts_in_mouse_mode(self):
+        tile = config.Tile(config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", id="stock-netflix")
+        self.assertEqual(self.item(tile).controller_support, items.MOUSE_FALLBACK)
+
+    def test_steam_discover_and_artwork(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = providers.default_registry(lambda: root)
+            steam = registry.get("steam")
+            with mock.patch.object(steam_library, "installed_games", return_value=[("570", "Dota 2")]):
+                found = steam.discover()
+            self.assertEqual([(t.target, t.name, t.id) for t in found], [("570", "Dota 2", "steam-570")])
+            cache = root / "appcache" / "librarycache"
+            cache.mkdir(parents=True)
+            (cache / "570_library_600x900.jpg").write_bytes(b"x")
+            art = registry.item(config.Tile(config.STEAM, "Dota 2", "570"), with_artwork=True).artwork
+            self.assertEqual(Path(art["poster"]).name, "570_library_600x900.jpg")
+
+    def test_custom_provider_is_always_last(self):
+        registry = providers.Registry([providers.StockProvider()])
+        self.assertIsInstance(registry.providers[-1], providers.CustomProvider)
+
+
+class ApiRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_page_items_carry_registry_fields(self):
+        apps = {i["id"]: i for i in self.api.state()["items"]["apps"]}
+        self.assertEqual(apps["stock-netflix"]["category"], items.VIDEO)
+        self.assertEqual(apps["stock-netflix"]["controllerSupport"], items.MOUSE_FALLBACK)
+        self.assertEqual(apps["stock-ytmusic"]["launchMethod"], items.BROWSER_APP)
+        self.assertFalse(apps["stock-ytmusic"]["favorite"])
+
+    def test_pad_mode_defaults_and_overrides(self):
+        tiles = {t.id: t for t in self.api.tiles}
+        self.assertEqual(self.api._pad_mode(tiles["stock-netflix"]), padmodes.MOUSE)
+        self.assertEqual(self.api._pad_mode(tiles["stock-youtube"]), padmodes.KEYS)
+        self.assertEqual(self.api._pad_mode(tiles["bigpicture"]), padmodes.OFF)
+        self.api.item_state.set_pad_mode("stock-netflix", padmodes.OFF)
+        self.assertEqual(self.api._pad_mode(tiles["stock-netflix"]), padmodes.OFF)
+
+    def test_launch_counts_plays(self):
+        tile = next(t for t in self.api.tiles if t.id == "stock-ytmusic")
+        self.api._mark_recent(tile)
+        self.api._mark_recent(tile)
+        self.assertEqual(self.api.item_state.get(tile.id).play_count, 2)
+        self.assertIn(tile.id, self.api.settings["recent"])   # legacy mirror kept current
+
+    def test_library_lists_every_tile(self):
+        lib = self.api.library()
+        self.assertEqual([i.id for i in lib], [t.id for t in self.api.tiles])

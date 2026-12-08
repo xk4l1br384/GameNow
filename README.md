@@ -165,7 +165,9 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/sections.py` | Rail sections: Games, Apps, Utilities, Settings |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
-| `gamenow/config.py` | Tile storage in `%APPDATA%\GameNow\config.json` |
+| `gamenow/config.py` | Tile, setting and per-item storage in `%APPDATA%\GameNow\config.json` (schema version 3; an older file is copied to `config.v2.json` once before it is upgraded) |
+| `gamenow/items.py` | The unified item model: `Item` (category, launch method, controller support, play history, favourite) and `ItemStore` (per-item state) |
+| `gamenow/providers/` | Where items come from: Steam, GameNow's built-in apps, and anything added by hand. New sources plug in here |
 | `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
 | `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
 | `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |

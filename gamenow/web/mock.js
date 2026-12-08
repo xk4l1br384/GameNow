@@ -22,6 +22,10 @@
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
       icon: null, color: colors[i % colors.length], glyph: null,
+      // Registry fields (gamenow/items.py), as the Python side sends them.
+      category: game ? 'game' : 'video', provider: game ? 'steam' : 'custom',
+      launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
+      favorite: t.id === 't2', playCount: [0, 4, 2, 7, 0, 1][i % 6],
     };
   }
 

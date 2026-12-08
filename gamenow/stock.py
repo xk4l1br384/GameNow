@@ -25,20 +25,25 @@ class Stock:
     candidates: tuple[str, ...] = ()   # PROGRAM only: install locations to try, env vars allowed
     install_store_id: str = ""         # Microsoft Store product to open when not installed
     install_url: str = ""              # web page to open (inside GameNow) when not installed
+    category: str = "app"              # items.CATEGORIES: the dashboard shelf it belongs on
+    controller_support: str = "native" # "mouse_fallback": starts with the controller as a mouse
 
 
 STOCK = (
-    Stock(config.BIG_PICTURE, config.BIG_PICTURE, "Steam Big Picture", "", "#1a9fff"),
+    Stock(config.BIG_PICTURE, config.BIG_PICTURE, "Steam Big Picture", "", "#1a9fff", category="game"),
     Stock("stock-plex", config.PROGRAM, "Plex", r"%ProgramFiles%\Plex\Plex HTPC\Plex HTPC.exe",
           "#e5a00d",
           candidates=(r"%ProgramFiles%\Plex\Plex HTPC\Plex HTPC.exe",
                       r"%ProgramFiles(x86)%\Plex\Plex HTPC\Plex HTPC.exe",
                       r"%LOCALAPPDATA%\Programs\Plex HTPC\Plex HTPC.exe"),
-          install_url="https://www.plex.tv/apps-devices/"),
-    Stock("stock-ytmusic", config.WEB, "YouTube Music", "https://music.youtube.com/", "#ff0033"),
-    Stock("stock-youtube", config.TV, "YouTube", "https://www.youtube.com/tv", "#ff0000"),
+          install_url="https://www.plex.tv/apps-devices/", category="video"),
+    Stock("stock-ytmusic", config.WEB, "YouTube Music", "https://music.youtube.com/", "#ff0033",
+          category="music"),
+    Stock("stock-youtube", config.TV, "YouTube", "https://www.youtube.com/tv", "#ff0000",
+          category="video"),
     Stock("stock-netflix", config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App",
-          "#e50914", install_store_id="9WZDNCRFJ3TJ"),
+          "#e50914", install_store_id="9WZDNCRFJ3TJ",
+          category="video", controller_support="mouse_fallback"),
 )
 BY_ID = {s.id: s for s in STOCK}
 

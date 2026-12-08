@@ -7,7 +7,7 @@ import queue
 import threading
 import time
 
-from .. import config, launcher, log, padmodes, stock, system, win
+from .. import config, items, launcher, log, padmodes, stock, system, win
 from .common import (
     DEFAULT_PAD_MODES,
     LAUNCHER_TITLE,
@@ -99,12 +99,16 @@ class SessionMixin:
     def _pad_mode(self, tile: config.Tile | None) -> str:
         if tile is None:
             return padmodes.OFF
-        mode = self.settings["pad_modes"].get(tile.id)
+        mode = self.item_state.pad_mode(tile.id)
         if mode:
             return mode
         if tile.kind == config.TV:
             return padmodes.KEYS
-        return DEFAULT_PAD_MODES.get(tile.id, padmodes.OFF)
+        if tile.id in DEFAULT_PAD_MODES:
+            return DEFAULT_PAD_MODES[tile.id]
+        if self.registry.item(tile).controller_support == items.MOUSE_FALLBACK:
+            return padmodes.MOUSE
+        return padmodes.OFF
 
     def _resolve_stock(self, tile: config.Tile) -> config.Tile | dict:
         """Point a stock tile at its installed app, or start installing it when missing.

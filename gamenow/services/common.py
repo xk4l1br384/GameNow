@@ -23,7 +23,8 @@ SPLASH_MAX = 25.0         # never keep the launch screen up longer than this
 RECENT_COUNT = 5
 STATUS_EVERY = 5.0        # seconds between controller battery / network checks
 # Apps known to lack controller support start in a controller mode (changeable in the menu).
-DEFAULT_PAD_MODES = {"stock-netflix": padmodes.MOUSE, "desktop": padmodes.MOUSE}
+# (Items whose provider marks them "mouse_fallback", such as Netflix, start in mouse mode too.)
+DEFAULT_PAD_MODES = {"desktop": padmodes.MOUSE}
 DESKTOP = config.Tile(config.PROGRAM, "Windows desktop", "explorer.exe", "#0078d4", id="desktop")
 
 INPUT_LOOP_FAST = 0.016   # seconds, while visible

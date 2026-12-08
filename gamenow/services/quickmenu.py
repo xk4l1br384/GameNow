@@ -131,7 +131,7 @@ class QuickMenuMixin:
         if action == "mode":
             tile = self.active_tile
             if tile is not None:
-                self.settings["pad_modes"][tile.id] = padmodes.next_mode(self._pad_mode(tile))
+                self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
         if action in ("dismiss", "home", "hdr", "desktop", "close", "sleep", "restart", "shutdown"):

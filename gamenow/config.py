@@ -10,6 +10,7 @@ from pathlib import Path
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow"
 CONFIG_PATH = APP_DIR / "config.json"
+SCHEMA_VERSION = 3  # 3: per-item state under "items" (was settings["recent"] / ["pad_modes"])
 ICON_DIR = APP_DIR / "icons512"  # 512 px; the old 128 px "icons" folder is no longer used
 
 BIG_PICTURE = "bigpicture"
@@ -87,6 +88,8 @@ DEFAULT_SETTINGS = {
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
+    # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
+    # they are still written, as a mirror, so an older GameNow keeps working after a rollback.
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
     "action_order": {},        # section -> action ids in the order the player arranged them
@@ -135,15 +138,76 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     return settings
 
 
-def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = None) -> None:
-    """Write atomically so a crash mid-save cannot corrupt the config."""
+def _read(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def stored_version(data) -> int:
+    """Schema version of a loaded config (files from before versioning count as 1)."""
+    if not isinstance(data, dict):
+        return 0
+    v = data.get("version", 1)
+    return v if isinstance(v, int) and not isinstance(v, bool) else 1
+
+
+def load_items(path: Path = CONFIG_PATH):
+    """Per-item state (items.ItemStore). Older configs are migrated from their settings."""
+    from . import items   # items imports config
+    data = _read(path)
+    if isinstance(data, dict) and isinstance(data.get("items"), dict):
+        return items.ItemStore.from_json(data["items"])
+    legacy = load_settings(path)
+    return items.ItemStore.from_legacy(legacy["recent"], legacy["pad_modes"])
+
+
+def backup_path(path: Path, version: int) -> Path:
+    return path.with_name(f"{path.stem}.v{version}{path.suffix}")
+
+
+def backup_before_upgrade(path: Path) -> Path | None:
+    """Copy a config written by an older GameNow (once per old version) before it is replaced
+    by a newer format. Returns the backup written, if any."""
+    data = _read(path)
+    version = stored_version(data)
+    if data is None or version >= SCHEMA_VERSION:
+        return None
+    backup = backup_path(path, version)
+    if backup.exists():
+        return None
+    try:
+        backup.write_bytes(path.read_bytes())
+    except OSError:
+        return None
+    return backup
+
+
+def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = None,
+         items=None) -> None:
+    """Write atomically so a crash mid-save cannot corrupt the config.
+
+    `items` is an items.ItemStore; when given, it is stored under "items" and mirrored into
+    the legacy settings keys. When omitted, existing item state in the file is kept.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    backup_before_upgrade(path)
+    settings = dict(settings or DEFAULT_SETTINGS)
+    if items is not None:
+        item_json = items.to_json()
+        settings["recent"] = items.legacy_recent()
+        settings["pad_modes"] = items.legacy_pad_modes()
+    else:
+        existing = _read(path)
+        item_json = existing.get("items", {}) if isinstance(existing, dict) else {}
     payload = {
-        "version": 2,
-        "settings": settings or dict(DEFAULT_SETTINGS),
+        "version": SCHEMA_VERSION,
+        "settings": settings,
         "tiles": [asdict(t) for t in tiles],
+        "items": item_json,
     }
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 

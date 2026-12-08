@@ -121,7 +121,7 @@ class ApiFlowTests(unittest.TestCase):
     def test_recent_merges_gamenow_launches_and_steam_history(self):
         self.api.add_tile("steam", "1245620", "Elden Ring")
         elden = next(t for t in self.api.tiles if t.target == "1245620")
-        self.api.settings["recent"]["stock-plex"] = 1_700_000_100
+        self.api.item_state.mark_played("stock-plex", 1_700_000_100)
         self.api._steam_played = {"1245620": 1_700_000_000, "570": 1_600_000_000, "730": 1_800_000_000}
         self.api._steam_names = {"1245620": "Elden Ring", "570": "Dota 2"}   # 730 not installed
         items = self.api.state()["items"]["recent"]

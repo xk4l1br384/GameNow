@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, hotkey, launcher, log, stock, updater, win
+from . import config, hotkey, launcher, log, providers, stock, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -27,6 +27,8 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin)
         self.tiles = config.load(config_path)
         self.settings = config.load_settings(config_path)
         self.tiles = stock.ensure(self.tiles, self.settings["hidden_stock"])
+        self.item_state = config.load_items(config_path)   # per-item history and choices
+        self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}
         self.startup_on = win.startup_enabled()
         self.watch: launcher.RunWatch | None = None
