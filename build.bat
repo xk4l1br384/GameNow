@@ -1,0 +1,20 @@
+@echo off
+rem Builds dist\GameNow.exe (single file, no console window).
+rem Run from the GameNow folder on a Windows PC with Python 3.10+ installed.
+
+py -m pip install --upgrade pyinstaller || goto :error
+
+py -m PyInstaller --noconsole --onefile --clean --noconfirm ^
+  --name GameNow ^
+  --add-data "gamenow\make_icon.ps1;gamenow" ^
+  GameNow.pyw || goto :error
+
+echo.
+echo Build finished: %CD%\dist\GameNow.exe
+echo Copy that file anywhere permanent, run it once, then turn on "Start with Windows".
+goto :eof
+
+:error
+echo.
+echo Build FAILED. See the messages above.
+exit /b 1

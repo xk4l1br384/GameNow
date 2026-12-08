@@ -21,6 +21,21 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 
 No third-party packages are required. Tests (Linux or Windows): `python -m unittest discover -s tests`.
 
+## Build a standalone .exe
+
+If you'd rather not install Python on the mini PC, build a single `GameNow.exe`:
+
+1. On your Windows PC, install Python 3.10+ (python.org, tcl/tk included) and clone this repo.
+2. Double-click `build.bat` (or run it from a terminal in the repo folder).
+3. The result is `dist\GameNow.exe`. Copy it to the mini PC, e.g. `C:\GameNow\GameNow.exe`.
+4. Run it once, then turn on **Start with Windows**. The startup entry points at the exe's current
+   location, so toggle it off and on again if you move the file.
+
+Notes:
+- The build uses PyInstaller, which bundles Python. Build on Windows (not Linux) so it produces a Windows exe.
+- The exe is unsigned, so Windows SmartScreen may warn on first run ("More info" → "Run anyway").
+- Your settings and icons still live in `%APPDATA%\GameNow`, so they survive rebuilding the exe.
+
 ## Steam Controller
 
 GameNow reads controllers through **XInput**. Steam Input presents a Steam Controller to Windows as
@@ -57,6 +72,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | Path | Purpose |
 |---|---|
 | `GameNow.pyw` | Entry point |
+| `build.bat` | Builds `dist\\GameNow.exe` with PyInstaller |
 | `gamenow/ui.py` | Fullscreen Tkinter UI, controller and keyboard input, hide/restore |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
