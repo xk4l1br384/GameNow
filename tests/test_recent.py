@@ -103,6 +103,10 @@ class ApiFlowTests(unittest.TestCase):
         self.api = Api(config_path=self.path, start_threads=False)
         self.js = []
         self.api._run_js = self.js.append
+        # Nothing else in front unless a test says so (the build machine has real windows).
+        patcher = mock.patch.object(web_app.system, "foreground", return_value=(0, 0, ""))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -143,6 +147,15 @@ class ApiFlowTests(unittest.TestCase):
         self.assertIsNotNone(self.api.launching)           # just seen: wait a moment
         self.api._launch_step(100.0 + web_app.SPLASH_AFTER_SEEN, cancel=False)
         self.assertIsNone(self.api.launching)
+        self.assertTrue(self.api.hidden)
+
+    def test_splash_hides_when_another_app_comes_to_the_front(self):
+        self.api.launching = self.api._tile("stock-youtube")
+        self.api._hide = lambda: setattr(self.api, "hidden", True)
+        self.api.watch = FakeWatch(age=1.0)
+        self.api._own_pids = (time.monotonic(), {1})
+        with mock.patch.object(web_app.system, "foreground", return_value=(5, 4242, "YouTube")):
+            self.api._launch_step(1.0, cancel=False)
         self.assertTrue(self.api.hidden)
 
     def test_splash_reports_app_that_never_started(self):
