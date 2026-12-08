@@ -86,7 +86,7 @@ DEFAULT_SETTINGS = {
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
-    "menu_buttons": 0x0310,    # XInput buttons that open the quick menu (LB+RB+Start)
+    "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
     "action_order": {},        # section -> action ids in the order the player arranged them

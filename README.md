@@ -76,9 +76,9 @@ an XInput pad, so:
 
 ## Console features
 
-**Quick menu.** Press **LB + RB + Menu** together at any time: in a game, an app, a website or the
+**Quick menu.** Press **View + LB + RB** together at any time: in a game, an app, a website or the
 launcher. To use other buttons, choose *Settings → Quick menu buttons*, hold the combination you
-want and let go. Pick one Steam and your games don't use, such as View + Menu or LS + RS (Guide on
+want and let go. Pick one Steam and your games don't use, such as LS + RS (Guide on
 its own works too, but Steam opens its own menu on it). A drawer slides in on the right with:
 
 - Back to GameNow, and Volume (left/right to change, A to mute).

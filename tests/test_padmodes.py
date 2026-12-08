@@ -8,7 +8,7 @@ def pad(buttons=0, lx=0.0, ly=0.0, rx=0.0, ry=0.0, lt=0.0, rt=0.0):
     return Pad(buttons, lx, ly, rx, ry, lt, rt)
 
 
-CHORD = BUTTON["lb"] | BUTTON["rb"] | BUTTON["start"]
+CHORD = BUTTON["back"] | BUTTON["lb"] | BUTTON["rb"]
 
 
 class QuickMenuTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class QuickMenuTests(unittest.TestCase):
         self.assertTrue(padmodes.quick_menu_pressed(0, BUTTON["guide"], BUTTON["guide"]))
 
     def test_combo_label_and_check(self):
-        self.assertEqual(padmodes.combo_label(CHORD), "Menu + LB + RB")
+        self.assertEqual(padmodes.combo_label(CHORD), "View + LB + RB")
         self.assertEqual(padmodes.combo_label(BUTTON["lthumb"] | BUTTON["rthumb"]), "LS + RS")
         self.assertIsNone(padmodes.check_combo(BUTTON["back"] | BUTTON["start"]))
         self.assertIsNone(padmodes.check_combo(BUTTON["guide"]))

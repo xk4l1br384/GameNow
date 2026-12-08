@@ -542,7 +542,7 @@
         `Steam and your games don't use, such as View + Menu or LS + RS. Press B on its own to cancel.</p>` +
         `<div class="combo${modal.live ? ' live' : ''}">${esc(modal.live || modal.current)}</div>` +
         `<p class="combo-note">${esc(modal.error || (modal.live ? 'Let go to save' : 'Now: ' + modal.current))}</p>` +
-        `<div class="modal-actions">${button('Reset to LB + RB + Menu', 1)}${button('Cancel', 0)}</div>`;
+        `<div class="modal-actions">${button('Reset to View + LB + RB', 1)}${button('Cancel', 0)}</div>`;
     } else if (modal.kind === 'confirm') {
       body = `<h3>${esc(modal.title)}</h3><p>${esc(modal.text)}</p>` +
         `<div class="modal-actions">${button('Cancel', 0)}${button(modal.yes, 1, true)}</div>`;

@@ -202,7 +202,7 @@ class ApiFlowTests(unittest.TestCase):
         reloaded = Api(config_path=self.path, start_threads=False)
         self.assertFalse(reloaded.settings["sounds"])
         self.assertEqual(reloaded.settings["dim_minutes"], 20)
-        self.assertEqual(reloaded.state()["menuLabel"], "Menu + LB + RB: quick menu")
+        self.assertEqual(reloaded.state()["menuLabel"], "View + LB + RB: quick menu")
 
     def test_recording_quick_menu_buttons(self):
         from gamenow.win import BUTTON
@@ -232,7 +232,7 @@ class ApiFlowTests(unittest.TestCase):
         step(BUTTON["b"], 1.3)
         step(0, 1.4)
         self.assertIsNone(self.api._capture)
-        self.assertEqual(self.api.settings["menu_buttons"], 0x0310)
+        self.assertEqual(self.api.settings["menu_buttons"], 0x0320)
 
     def test_recording_times_out(self):
         self.api.activate("action:menukey")

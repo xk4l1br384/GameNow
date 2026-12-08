@@ -40,7 +40,7 @@
       { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: 'Large', description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
-      { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'LB + RB + Menu', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
+      { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'View + LB + RB', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
       { id: 'action:sounds', kind: 'action', name: 'Sounds', subtitle: 'Off', toggle: false, description: 'Clicks.', kicker: 'Setting', glyph: 'S', color: '#f0b400' },
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
@@ -57,7 +57,7 @@
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,
       dimMinutes: 10,
-      menuLabel: 'LB + RB + Menu: quick menu',
+      menuLabel: 'View + LB + RB: quick menu',
     };
   }
 
@@ -69,7 +69,7 @@
         if (id === 'action:menukey') {
           setTimeout(() => window.gn.captured({ live: 'View' }), 600);
           setTimeout(() => window.gn.captured({ live: 'View + Menu' }), 900);
-          return ok({ open: 'capture', label: 'LB + RB + Menu', refresh: false });
+          return ok({ open: 'capture', label: 'View + LB + RB', refresh: false });
         }
         if (id.startsWith('action:')) return ok({ refresh: true });
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));

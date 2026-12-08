@@ -19,7 +19,7 @@ OFF, MOUSE, KEYS = "off", "mouse", "keys"
 MODES = (OFF, MOUSE, KEYS)
 MODE_LABELS = {OFF: "Off", MOUSE: "Mouse", KEYS: "Keyboard"}
 
-CHORD = BUTTON["lb"] | BUTTON["rb"] | BUTTON["start"]
+CHORD = BUTTON["back"] | BUTTON["lb"] | BUTTON["rb"]
 
 STICK_DEADZONE = 0.18
 CURSOR_MAX_SPEED = 1500.0   # pixels per second at full tilt
