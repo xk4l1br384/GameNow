@@ -1191,6 +1191,7 @@ class Api:
                 self.menu = menu
                 if not ready.wait(10):
                     log.write("menu: page did not load within 10s")
+            system.set_taskbar_visible(False)   # it would pop up over a full-screen app
             self.menu.show()
             hwnd = self._hwnd(MENU_TITLE)
             system.place_right(hwnd)
@@ -1200,6 +1201,8 @@ class Api:
             log.write(f"menu: opened over '{self._menu_target[2]}'")
         except Exception as exc:
             log.write(f"menu: could not open: {exc}")
+            self.menu_open = False
+            system.set_taskbar_visible(True)
         finally:
             self._menu_busy = False
 
@@ -1211,6 +1214,7 @@ class Api:
             self.menu.hide()
         except Exception as exc:
             log.write(f"menu: could not hide: {exc}")
+        system.set_taskbar_visible(True)
         if not refocus:
             return
         if not self.hidden and not self.web_mode:
@@ -1221,6 +1225,7 @@ class Api:
     def _on_menu_closed(self) -> None:
         self.menu = None
         self.menu_open = False
+        system.set_taskbar_visible(True)
 
     def _menu_app(self) -> str | None:
         """Name of the app the menu can close, or None when there is nothing safe to close."""
@@ -1491,6 +1496,9 @@ def main() -> None:
         updater.wait_for_previous(sys.argv)
         updater.cleanup_old(Path(sys.executable))
     win.set_dpi_aware()
+    system.repair_taskbar()
+    import atexit
+    atexit.register(system.repair_taskbar)
     api = Api()
     # A file:// URL loads the page directly. A plain path would make pywebview start its
     # built-in HTTP server on every launch.

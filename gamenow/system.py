@@ -394,3 +394,49 @@ def place_right(hwnd: int, fraction: float = 0.3, min_width: int = 460) -> None:
     HWND_TOPMOST, SWP_SHOWWINDOW = -1, 0x0040
     user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(HWND_TOPMOST), sw - width, 0, width, sh,
                         SWP_SHOWWINDOW)
+
+
+# --- taskbar ---------------------------------------------------------------------------------
+# Windows shows the taskbar over a full-screen app as soon as another window (the quick menu)
+# takes the foreground. It is hidden while the menu is open and shown again afterwards. A marker
+# file records that it is hidden, so a crash in between is repaired at the next start.
+
+TASKBAR_MARKER = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow" / "taskbar_hidden"
+
+
+def _taskbars() -> list[int]:
+    user32 = _u32()
+    found: list[int] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _cb(hwnd, _lparam):
+        buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, buf, 64)
+        if buf.value in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            found.append(int(hwnd))
+        return True
+
+    user32.EnumWindows(proto(_cb), 0)
+    return found
+
+
+def set_taskbar_visible(visible: bool) -> None:
+    if not IS_WINDOWS:
+        return
+    user32 = _u32()
+    for hwnd in _taskbars():
+        user32.ShowWindow(wintypes.HWND(hwnd), 8 if visible else 0)   # SW_SHOWNA / SW_HIDE
+    try:
+        if visible:
+            TASKBAR_MARKER.unlink(missing_ok=True)
+        else:
+            TASKBAR_MARKER.parent.mkdir(parents=True, exist_ok=True)
+            TASKBAR_MARKER.write_text("1", encoding="ascii")
+    except OSError:
+        pass
+
+
+def repair_taskbar() -> None:
+    """At startup: show the taskbar again if GameNow last exited while it was hidden."""
+    if TASKBAR_MARKER.exists():
+        set_taskbar_visible(True)

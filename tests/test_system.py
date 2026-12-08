@@ -53,3 +53,20 @@ class OffWindowsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskbarTests(unittest.TestCase):
+    def test_marker_tracks_hidden_taskbar(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "GameNow" / "taskbar_hidden"
+            with mock.patch.object(system, "TASKBAR_MARKER", marker), \
+                 mock.patch.object(system, "IS_WINDOWS", True), \
+                 mock.patch.object(system, "_taskbars", return_value=[]), \
+                 mock.patch.object(system, "_u32"):
+                system.set_taskbar_visible(False)
+                self.assertTrue(marker.exists())
+                system.repair_taskbar()
+                self.assertFalse(marker.exists())
