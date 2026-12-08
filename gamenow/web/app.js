@@ -353,6 +353,16 @@
     toast: (message) => toast(message),
   };
 
-  if (window.pywebview && window.pywebview.api) load();
-  else window.addEventListener('pywebviewready', load);
+  // If the library never arrives, say so on screen instead of leaving a blank splash.
+  const waitTimer = setTimeout(() => {
+    if (!data) {
+      $('heroTitle').textContent = 'GameNow is still starting';
+      $('heroSub').textContent = window.pywebview
+        ? 'The page loaded, but the launcher has not answered yet. Check gamenow.log.'
+        : 'The page loaded, but the launcher bridge is not connected. Check gamenow.log.';
+    }
+  }, 5000);
+  const start = () => { clearTimeout(waitTimer); load(); };
+  if (window.pywebview && window.pywebview.api) start();
+  else window.addEventListener('pywebviewready', start);
 })();

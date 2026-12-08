@@ -80,6 +80,13 @@ class Api:
     # --- state for the page --------------------------------------------------------------
 
     def state(self) -> dict:
+        log.write("page requested state")
+        result = self._state()
+        log.write(f"state sent: {len(result['items'][sections.GAMES])} games, "
+                  f"{len(result['items'][sections.APPS])} apps")
+        return result
+
+    def _state(self) -> dict:
         return {
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in sections.ORDER},
@@ -394,6 +401,7 @@ class Api:
 
     def on_started(self) -> None:
         """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
+        log.write(f"window started (build {BUILD_ID})")
         threading.Thread(target=self._input_loop, daemon=True).start()
         threading.Thread(target=self._check_and_update, args=(True,), daemon=True).start()
 
