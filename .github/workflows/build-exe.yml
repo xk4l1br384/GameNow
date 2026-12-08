@@ -30,8 +30,9 @@ jobs:
 
       - name: Build exe
         run: >
-          python -m PyInstaller --noconsole --onefile --clean --noconfirm
+          python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
           --name GameNow
+          --exclude-module tkinter
           --add-data "gamenow\make_icon.ps1;gamenow"
           --add-data "gamenow\web;gamenow\web"
           GameNow.pyw

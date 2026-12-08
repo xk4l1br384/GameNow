@@ -28,7 +28,19 @@
 
   // --- data ----------------------------------------------------------------------------
 
-  async function load() {
+  // Several refreshes can arrive at once (startup, update status, icons). Run one request at a
+  // time and, if more were asked for meanwhile, exactly one more afterwards.
+  let loading = null;
+  let loadAgain = false;
+  function load() {
+    if (loading) { loadAgain = true; return loading; }
+    loading = (async () => {
+      do { loadAgain = false; await loadOnce(); } while (loadAgain);
+    })().finally(() => { loading = null; });
+    return loading;
+  }
+
+  async function loadOnce() {
     try {
       data = await bridge().state();
       document.body.dataset.size = data.tileSize || 'large';
@@ -356,12 +368,11 @@
   // If the library never arrives, say so on screen instead of leaving a blank splash.
   const waitTimer = setTimeout(() => {
     if (!data) {
-      $('heroTitle').textContent = 'GameNow is still starting';
       $('heroSub').textContent = window.pywebview
-        ? 'The page loaded, but the launcher has not answered yet. Check gamenow.log.'
-        : 'The page loaded, but the launcher bridge is not connected. Check gamenow.log.';
+        ? 'Still starting. The launcher has not answered yet; see gamenow.log if this stays.'
+        : 'Still starting. The launcher bridge is not connected yet; see gamenow.log if this stays.';
     }
-  }, 5000);
+  }, 15000);
   const start = () => { clearTimeout(waitTimer); load(); };
   if (window.pywebview && window.pywebview.api) start();
   else window.addEventListener('pywebviewready', start);

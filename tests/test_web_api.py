@@ -15,6 +15,12 @@ class ApiTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def test_first_state_marks_page_ready(self):
+        # Deferred startup work (icons, update check) waits on this.
+        self.assertFalse(self.api._page_ready.is_set())
+        self.api.state()
+        self.assertTrue(self.api._page_ready.is_set())
+
     def test_state_shape(self):
         state = self.api.state()
         self.assertEqual([s["id"] for s in state["sections"]], list(sections.ORDER))

@@ -72,19 +72,25 @@ class Api:
         self._icon_jobs: list[config.Tile] = []
         self._icon_lock = threading.Lock()
         self._icon_attempted: set[str] = set()
-        if start_threads:
-            threading.Thread(target=self._icon_worker, daemon=True).start()
+        self._start_threads = start_threads
+        self._page_ready = threading.Event()   # set once the page has its first state
+        self._t0 = time.monotonic()
         for tile in self.tiles:
             self._queue_icon(tile)
 
     # --- state for the page --------------------------------------------------------------
 
     def state(self) -> dict:
-        log.write("page requested state")
         result = self._state()
-        log.write(f"state sent: {len(result['items'][sections.GAMES])} games, "
-                  f"{len(result['items'][sections.APPS])} apps")
+        if not self._page_ready.is_set():
+            self._page_ready.set()
+            log.write(f"startup: library on screen after {self._elapsed()} "
+                      f"({len(result['items'][sections.GAMES])} games, "
+                      f"{len(result['items'][sections.APPS])} apps)")
         return result
+
+    def _elapsed(self) -> str:
+        return f"{time.monotonic() - self._t0:.1f}s"
 
     def _state(self) -> dict:
         return {
@@ -401,9 +407,24 @@ class Api:
 
     def on_started(self) -> None:
         """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
-        log.write(f"window started (build {BUILD_ID})")
+        log.write(f"startup: window created after {self._elapsed()} (build {BUILD_ID[:7]})")
         threading.Thread(target=self._input_loop, daemon=True).start()
-        threading.Thread(target=self._check_and_update, args=(True,), daemon=True).start()
+        if self._start_threads:
+            threading.Thread(target=self._deferred_start, daemon=True).start()
+
+    def on_page_loaded(self) -> None:
+        """pywebview fires this after every navigation; only the first one is startup."""
+        if not getattr(self, "_logged_page_load", False):
+            self._logged_page_load = True
+            log.write(f"startup: page loaded after {self._elapsed()}")
+
+    def _deferred_start(self) -> None:
+        """Icon builds (PowerShell) and the update check (network) wait until the library is
+        on screen, so they do not compete with the web view while it starts."""
+        self._page_ready.wait(timeout=60)
+        time.sleep(3)
+        threading.Thread(target=self._icon_worker, daemon=True).start()
+        self._check_and_update(True)
 
     def _input_loop(self) -> None:
         controller = win.Controller()
@@ -485,12 +506,35 @@ class Api:
 def main() -> None:
     import webview
 
+    log.write(f"startup: Python running {_since_launch()} after the exe was launched")
     win.set_dpi_aware()
     api = Api()
+    # A file:// URL loads the page directly. A plain path would make pywebview start its
+    # built-in HTTP server on every launch.
+    api.index_url = INDEX_HTML.as_uri()
     window = webview.create_window(
-        "GameNow", url=str(INDEX_HTML), js_api=api,
+        "GameNow", url=api.index_url, js_api=api,
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window
-    api.index_url = INDEX_HTML.as_uri()  # used to return from a website
-    webview.start(api.on_started)
+    window.events.loaded += api.on_page_loaded
+    # A persistent profile lets WebView2 reuse its data between launches instead of building
+    # and deleting a private profile each time. Website sign-ins persist as a result.
+    storage = config.APP_DIR / "webview"
+    storage.mkdir(parents=True, exist_ok=True)
+    webview.start(api.on_started, private_mode=False, storage_path=str(storage))
+
+
+def _since_launch() -> str:
+    """Time between the user launching the exe and Python starting. A one-file build unpacks
+    itself first, in a parent process, so measure from that process when there is one."""
+    try:
+        import psutil
+        proc = psutil.Process()
+        start = proc.create_time()
+        parent = proc.parent()
+        if getattr(sys, "frozen", False) and parent is not None and parent.name() == proc.name():
+            start = parent.create_time()
+        return f"{time.time() - start:.1f}s"
+    except Exception:
+        return "unknown"

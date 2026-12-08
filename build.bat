@@ -4,8 +4,9 @@ rem Run from the GameNow folder on a Windows PC with Python 3.10+ installed.
 
 py -m pip install --upgrade pyinstaller -r requirements.txt || goto :error
 
-py -m PyInstaller --noconsole --onefile --clean --noconfirm ^
+py -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx ^
   --name GameNow ^
+  --exclude-module tkinter ^
   --add-data "gamenow\make_icon.ps1;gamenow" ^
   --add-data "gamenow\web;gamenow\web" ^
   GameNow.pyw || goto :error

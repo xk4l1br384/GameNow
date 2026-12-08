@@ -218,3 +218,6 @@ body[data-theme="light"] .kicker { color: var(--accent); }
 body[data-theme="light"] .hero-body, body[data-theme="light"] #heroTitle { color: var(--text); }
 body[data-theme="light"] .hero-sub { color: #2b3445; }
 body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35); }
+
+/* Keep the hidden attribute authoritative even where a class sets display. */
+[hidden] { display: none !important; }
