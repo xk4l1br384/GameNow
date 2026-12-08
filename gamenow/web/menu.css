@@ -8,7 +8,7 @@ body {
 }
 .drawer {
   height: 100%; display: flex; flex-direction: column;
-  padding: 5vh 28px 4vh; border-left: 1px solid rgba(255, 255, 255, .1);
+  padding: 5vh 36px 4vh 28px; border-left: 1px solid rgba(255, 255, 255, .1);
   animation: slide .22s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes slide { from { transform: translateX(40px); opacity: 0; } }
@@ -17,7 +17,8 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .status { display: flex; gap: 14px; align-items: center; color: var(--muted); font-size: 15px; }
 .status span { display: inline-flex; gap: 6px; align-items: center; }
 .status .warn { color: var(--danger); }
-.items { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; scrollbar-width: none; }
+/* Room on every side so the focused card's border and nudge are never clipped by the scroller. */
+.items { list-style: none; margin: 0 -10px; padding: 4px 10px; flex: 1; overflow-y: auto; scrollbar-width: none; }
 .items::-webkit-scrollbar { display: none; }
 .item {
   display: flex; align-items: center; gap: 16px;
@@ -31,7 +32,7 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .item .label { font-size: 20px; font-weight: 600; }
 .item .hint { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .item .value { color: var(--accent); font-size: 18px; font-weight: 600; }
-.item.focus { border-color: #fff; background: rgba(255, 255, 255, .12); transform: translateX(-4px); }
+.item.focus { border-color: #fff; background: rgba(255, 255, 255, .12); transform: scale(1.02); }
 .item.armed { border-color: var(--danger); background: rgba(255, 92, 122, .16); }
 .item.armed .hint { color: #ffc2cd; }
 .item .arrows { color: var(--muted); font-size: 18px; letter-spacing: 6px; }

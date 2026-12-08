@@ -1212,7 +1212,7 @@ class Api:
             system.set_taskbar_visible(False)   # it would pop up over a full-screen app
             self.menu.show()
             hwnd = self._hwnd(MENU_TITLE)
-            system.place_right(hwnd)
+            system.place_right(hwnd, over=self._menu_target[0])
             system.force_foreground(hwnd)
             self.menu_open = True
             self._menu_js("window.ov && window.ov.open()")

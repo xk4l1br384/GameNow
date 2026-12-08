@@ -70,3 +70,14 @@ class TaskbarTests(unittest.TestCase):
                 self.assertTrue(marker.exists())
                 system.repair_taskbar()
                 self.assertFalse(marker.exists())
+
+
+class DockRightTests(unittest.TestCase):
+    def test_panel_sits_flush_with_the_right_edge(self):
+        x, y, w, h = system.dock_right(3840, 2160)
+        self.assertEqual((x + w, y, h), (3840, 0, 2160))
+        self.assertEqual(w, 1152)
+
+    def test_minimum_width_never_exceeds_the_screen(self):
+        self.assertEqual(system.dock_right(400, 300), (0, 0, 400, 300))
+        self.assertEqual(system.dock_right(1280, 720)[2], 460)

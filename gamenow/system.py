@@ -384,15 +384,41 @@ def window_title(hwnd: int) -> str:
     return buf.value
 
 
-def place_right(hwnd: int, fraction: float = 0.3, min_width: int = 460) -> None:
-    """Dock a window to the right edge of the primary screen, full height, topmost."""
+def monitor_rect(hwnd: int = 0) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the monitor showing hwnd, or the primary one."""
+    user32 = _u32()
+
+    class _MonitorInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    MONITOR_DEFAULTTOPRIMARY = 1
+    info = _MonitorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    monitor = user32.MonitorFromWindow(wintypes.HWND(hwnd or 0), MONITOR_DEFAULTTOPRIMARY)
+    if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        r = info.rcMonitor
+        return r.left, r.top, r.right, r.bottom
+    return 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def dock_right(width: int, height: int, fraction: float = 0.3, min_width: int = 460) -> tuple[int, int, int, int]:
+    """(x, y, w, h) of a full-height panel on the right of a width x height screen."""
+    w = min(width, max(min_width, int(width * fraction)))
+    return width - w, 0, w, height
+
+
+def place_right(hwnd: int, over: int = 0, fraction: float = 0.3, min_width: int = 460) -> None:
+    """Dock a window to the right edge of the monitor showing `over`, full height, topmost."""
     if not IS_WINDOWS or not hwnd:
         return
     user32 = _u32()
-    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)   # SM_CXSCREEN, SM_CYSCREEN
-    width = max(min_width, int(sw * fraction))
+    left, top, right, bottom = monitor_rect(over)
+    x, y, w, h = dock_right(right - left, bottom - top, fraction, min_width)
     HWND_TOPMOST, SWP_SHOWWINDOW = -1, 0x0040
-    user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(HWND_TOPMOST), sw - width, 0, width, sh,
+    user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(HWND_TOPMOST), left + x, top + y, w, h,
                         SWP_SHOWWINDOW)
 
 
