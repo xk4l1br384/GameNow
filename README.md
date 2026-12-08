@@ -55,7 +55,7 @@ GameNow can update itself. Every push to the branch publishes a GitHub Release w
 - **Settings → Update GameNow** checks for a newer build, downloads it, checks its SHA-256, and restarts GameNow on the new version.
 - GameNow also checks once at startup and shows a notice if an update is available.
 
-**The repo is private, so the mini PC needs a GitHub access token.** Create a fine-grained personal access token with *Contents: Read-only* on `xk4l1br384/GameNow`, then save it as a single line in `%APPDATA%\GameNow\update_token.txt`. Without it, the update check reports that GitHub refused the request.
+**The repo is public, so updates need no token.** If you ever make the repo private again, create a fine-grained personal access token with *Contents: Read-only* on `xk4l1br384/GameNow` and save it as one line in `%APPDATA%\GameNow\update_token.txt`.
 
 Updates only install from the built `GameNow.exe`. Running from source just checks and reports.
 
