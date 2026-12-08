@@ -147,7 +147,7 @@ class Api:
 
     def _tile_item(self, tile: config.Tile) -> dict:
         if tile.kind == config.BIG_PICTURE:
-            subtitle, description, kicker = "Steam Big Picture", "Open Steam Big Picture mode.", "Steam"
+            subtitle, description, kicker = "Steam", "Open Steam Big Picture mode.", "Steam"
         elif tile.kind == config.STEAM:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
         elif tile.kind == config.WEB:

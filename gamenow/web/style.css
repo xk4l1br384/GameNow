@@ -50,6 +50,13 @@ button { font: inherit; color: inherit; }
     radial-gradient(circle at 85% 80%, var(--bg-glow-b) 0%, transparent 45%),
     linear-gradient(160deg, var(--bg), var(--bg));
 }
+/* Dark theme wallpaper, with a light wash so text and glass stay readable on top. */
+body[data-theme="dark"] #bg {
+  background:
+    linear-gradient(rgba(5, 7, 13, .25), rgba(5, 7, 13, .25)),
+    url("wallpaper.jpg") center / cover no-repeat,
+    var(--bg);
+}
 
 .glass {
   background: var(--glass);
