@@ -100,7 +100,10 @@ class MenuTests(unittest.TestCase):
         self.assertEqual((items["hdr"]["label"], items["hdr"]["value"]), ("HDR", "Off"))
 
     def test_fallbacks(self):
-        items = self._items()   # nothing answers off Windows
+        with mock.patch.object(audio, "devices", return_value=None), \
+                mock.patch.object(display, "refresh_info", return_value=None), \
+                mock.patch.object(display, "hdr", return_value=None):
+            items = self._items()   # nothing answers
         self.assertNotIn("output", items)
         self.assertNotIn("refresh", items)
         self.assertEqual(items["hdr"]["label"], "Toggle HDR")
@@ -127,10 +130,11 @@ class MenuTests(unittest.TestCase):
     def test_hdr_direct_or_shortcut(self):
         with mock.patch.object(display, "hdr", return_value={"supported": True, "enabled": True,
                                                              "force_disabled": False}), \
+                mock.patch.object(display, "monitor_device", return_value=None), \
                 mock.patch.object(display, "set_hdr", return_value=True) as set_hdr:
             self.assertEqual(self.api.menu_action("hdr"), {"refresh": True})
         set_hdr.assert_called_once_with(None, False)
-        with mock.patch("threading.Timer") as timer:
+        with mock.patch.object(display, "hdr", return_value=None), mock.patch("threading.Timer") as timer:
             self.api.menu_action("hdr")   # no DisplayConfig answer: Win+Alt+B after closing the menu
         timer.assert_called_once()
 
