@@ -328,13 +328,26 @@
   }
 
   function renderRail() {
-    $('rail').innerHTML = data.sections.map((sec) => {
+    const btn = (sec) => {
       const active = sec.id === st.section;
       const focus = st.zone === 'rail' && active;
       return `<button type="button" class="rail-btn${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}" title="${esc(sec.title)}">` +
         `${ICONS[sec.id] || ''}<span>${esc(sec.title)}</span></button>`;
-    }).join('');
+    };
+    // Home on top; the library sections grouped under it; Settings pinned to the bottom.
+    // LB above and RB below show which shoulder button steps which way.
+    const home = data.sections.filter((x) => x.id === 'home');
+    const bottom = data.sections.filter((x) => x.id === 'settings');
+    const middle = data.sections.filter((x) => x.id !== 'home' && x.id !== 'settings');
+    $('rail').innerHTML =
+      '<span class="rail-key lb">LB</span>' +
+      `<div class="rail-group">${home.map(btn).join('')}</div>` +
+      (home.length ? '<div class="rail-divider"></div>' : '') +
+      `<div class="rail-group">${middle.map(btn).join('')}</div>` +
+      `<div class="rail-group bottom"><div class="rail-divider"></div>${bottom.map(btn).join('')}</div>` +
+      '<span class="rail-key rb">RB</span>';
   }
+
 
   let heroKey = null;
   function renderHero() {
@@ -416,19 +429,28 @@
     alignHeroIcon();
   }
 
+  function cardHtml(it, i, focus) {
+    const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
+    const art = it.kind === 'action' ? actionArt(it)
+      : `<div class="art${it.fullArt ? ' full' : ''}">${it.icon
+        ? `<img src="${esc(it.icon)}" alt="">`
+        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}</div>`;
+    return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
+      `${art}<div class="label">${esc(it.name)}</div>` +
+      `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
+  }
+
   function renderRow() {
+    const home = st.section === 'home';
+    document.querySelector('.row-panel').classList.toggle('home', home);
+    $('shelves').classList.toggle('hidden', !home);
+    if (home) return renderShelves();
     const items = currentItems();
     const row = $('row');
-    const shelves = st.section === 'home' ? (data.shelves || []) : [];
-    const shelf = shelves[st.shelf || 0];
-    $('sectionTitle').textContent = shelf ? shelf.title : sectionInfo(st.section).title;
+    $('sectionTitle').textContent = sectionInfo(st.section).title;
     $('sectionCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
-    // Home: every shelf's name, the current one lit, so up/down has somewhere visible to go.
-    $('shelfNav').innerHTML = shelves.length > 1 ? shelves.map((sh, i) =>
-      `<span class="${i === (st.shelf || 0) ? 'on' : ''}">${esc(sh.title)}</span>`).join('') : '';
-    const shelfKey = shelf ? shelf.id : st.section;
-    if (row.dataset.shelf !== shelfKey) {
-      row.dataset.shelf = shelfKey;
+    if (row.dataset.shelf !== st.section) {
+      row.dataset.shelf = st.section;
       row.classList.remove('shelf-in');
       void row.offsetWidth;   // restart the animation
       row.classList.add('shelf-in');
@@ -437,32 +459,105 @@
       row.innerHTML = `<div class="empty">${esc(emptySub(st.section))}</div>`;
       return;
     }
-    row.innerHTML = items.map((it, i) => {
-      const focus = st.zone === 'row' && i === st.index;
-      const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
-      const art = it.kind === 'action' ? actionArt(it)
-        : `<div class="art${it.fullArt ? ' full' : ''}">${it.icon
-          ? `<img src="${esc(it.icon)}" alt="">`
-          : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}</div>`;
-      return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
-        `${art}<div class="label">${esc(it.name)}</div>` +
-        `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
-    }).join('');
+    row.innerHTML = items.map((it, i) => cardHtml(it, i, st.zone === 'row' && i === st.index)).join('');
     const focused = row.querySelector('.card.focus');
     if (focused) focused.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
 
-  function renderHint() {
-    const parts = [];
-    if (st.moving) parts.push('Left / right move', 'A done');
-    else if (st.section === 'home') parts.push('A launch', 'X options', 'Up / down shelves');
-    else if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X options');
-    else parts.push('A select', 'X options');
-    parts.push('LB/RB sections', 'LT/RT page', 'Menu quick settings');
-    parts.push(st.section === 'settings' && (st.stack || []).length ? 'View back' : 'View settings');
-    if (data.menuLabel) parts.push(data.menuLabel);
-    $('hint').textContent = parts.join('   ·   ');
+  // Home: every shelf stacked vertically. The current shelf is scrolled to the top of the
+  // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
+  // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
+  let shelvesKey = null;
+  function renderShelves() {
+    const shelves = data.shelves || [];
+    const box = $('shelves');
+    const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
+    if (!shelves.length) {
+      shelvesKey = null;
+      box.innerHTML = `<div class="shelves-view"><div class="shelf-track"><div class="empty">${esc(emptySub('home'))}</div></div></div>`;
+      return;
+    }
+    const key = JSON.stringify([document.body.dataset.size, shelves.map((sh) =>
+      [sh.id, sh.items.map((it) => [it.id, it.name, it.icon, it.subtitle, it.favorite])])]);
+    let fresh = false;
+    if (key !== shelvesKey) {
+      const scrolls = {};
+      box.querySelectorAll('.shelf').forEach((el) => { scrolls[el.dataset.id] = el.querySelector('.row').scrollLeft; });
+      shelvesKey = key;
+      fresh = true;
+      const dots = shelves.map((_, k) => `<i data-k="${k}"></i>`).join('');
+      box.innerHTML = '<div class="shelf-cue up"></div><div class="shelves-view"><div class="shelf-track">' +
+        shelves.map((sh, k) => `<section class="shelf" data-id="${esc(sh.id)}" data-k="${k}">` +
+          `<div class="shelf-head"><h3>${esc(sh.title)}</h3>` +
+          `<span class="count">${sh.items.length} item${sh.items.length === 1 ? '' : 's'}</span>` +
+          `<span class="shelf-pos"><span class="pos-text"></span><span class="dots">${dots}</span>` +
+          '<span class="pad wide">▲▼</span></span></div>' +
+          `<div class="row">${sh.items.map((it, i) => cardHtml(it, i, false)).join('')}</div></section>`).join('') +
+        '</div></div><div class="shelf-cue down"></div>';
+      box.querySelectorAll('.shelf').forEach((el) => {
+        if (scrolls[el.dataset.id] != null) el.querySelector('.row').scrollLeft = scrolls[el.dataset.id];
+      });
+    }
+    // Focus, active shelf, position and cues: updated in place.
+    box.querySelectorAll('.shelf').forEach((el) => {
+      const k = Number(el.dataset.k);
+      el.classList.toggle('active', k === cur);
+      el.querySelector('.pos-text').textContent = `${cur + 1} / ${shelves.length}`;
+      el.querySelectorAll('.dots i').forEach((d) => d.classList.toggle('on', Number(d.dataset.k) === cur));
+      el.querySelectorAll('.card').forEach((c) => {
+        const focus = k === cur && st.zone === 'row' && Number(c.dataset.i) === st.index;
+        c.classList.toggle('focus', focus);
+        c.classList.toggle('moving', focus && st.moving);
+      });
+    });
+    const up = box.querySelector('.shelf-cue.up');
+    const down = box.querySelector('.shelf-cue.down');
+    up.classList.toggle('off', cur === 0);
+    if (cur > 0) up.innerHTML = `<span class="pad wide">▲</span> ${esc(shelves[cur - 1].title)}`;
+    down.classList.toggle('off', cur >= shelves.length - 1);
+    if (cur < shelves.length - 1) down.innerHTML = `<span class="pad wide">▼</span> Next: ${esc(shelves[cur + 1].title)}`;
+    // Scroll the stack so the current shelf sits at the top.
+    const track = box.querySelector('.shelf-track');
+    const active = box.querySelector('.shelf.active');
+    track.classList.toggle('instant', fresh && box.dataset.shown !== '1');
+    track.style.transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
+    box.dataset.shown = '1';
+    const focused = active && active.querySelector('.card.focus');
+    if (focused) {
+      const row = active.querySelector('.row');
+      const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
+      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : 'smooth' });
+    }
   }
+
+  // Controller hints as button badges, only those that apply where the focus is.
+  const PAD_BADGES = {
+    a: '<span class="pad a">A</span>', b: '<span class="pad b">B</span>',
+    x: '<span class="pad x">X</span>', y: '<span class="pad y">Y</span>',
+    updown: '<span class="pad wide">▲▼</span>', leftright: '<span class="pad wide">◀▶</span>',
+    lbrb: '<span class="pad shoulder">LB</span><span class="pad shoulder">RB</span>',
+    ltrt: '<span class="pad shoulder">LT</span><span class="pad shoulder">RT</span>',
+    menu: '<span class="pad wide">Menu</span>', view: '<span class="pad wide">View</span>',
+  };
+  function hintParts() {
+    if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
+    if (st.zone === 'rail') return [['updown', 'Sections'], ['a', 'Open'], ['menu', 'Quick menu']];
+    const launch = st.section === 'home' || st.section === 'games' || st.section === 'apps';
+    const parts = [['a', launch ? 'Launch' : 'Select'], ['x', 'Options']];
+    if (st.section === 'home') parts.push(['updown', 'Shelves']);
+    else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
+    parts.push(['lbrb', 'Sections']);
+    if ((st.stack || []).length) parts.push(['b', 'Back']);
+    else if (st.section !== 'settings') parts.push(['view', 'Settings']);
+    parts.push(['menu', 'Quick menu']);
+    return parts;
+  }
+
+  function renderHint() {
+    $('hint').innerHTML = hintParts().map(([key, label]) =>
+      `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('');
+  }
+
 
   function initials(name) {
     return String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -494,6 +589,14 @@
     const card = ev.target.closest('.card');
     if (!card) return;
     st = { ...st, zone: 'row', index: Number(card.dataset.i), moving: false };
+    handle('a');
+  });
+
+  $('shelves').addEventListener('click', (ev) => {
+    const card = ev.target.closest('.card');
+    const shelf = ev.target.closest('.shelf');
+    if (!card || !shelf) return;
+    st = { ...st, section: 'home', zone: 'row', shelf: Number(shelf.dataset.k), index: Number(card.dataset.i), moving: false };
     handle('a');
   });
 
