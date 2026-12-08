@@ -1,0 +1,202 @@
+"""The controller loop: navigation, controller modes and recording menu buttons."""
+from __future__ import annotations
+
+import json
+import time
+
+from .. import log, padmodes, system, win
+from .common import (
+    BUTTON_NAMES,
+    INPUT_LOOP_FAST,
+    INPUT_LOOP_HIDDEN,
+    INPUT_LOOP_MOUSE,
+    MENU_BUTTONS,
+    WATCH_EVERY,
+    WEB_BUTTONS,
+    WEB_REPEAT_DELAY,
+    WEB_REPEAT_EVERY,
+    WEB_SCROLL_DEADZONE,
+    WEB_SCROLL_SPEED,
+    _stick_direction,
+)
+
+
+class InputMixin:
+    """The controller loop: navigation, controller modes and recording menu buttons."""
+
+    def _input_loop(self) -> None:
+        controller = win.Controller()
+        self.controller = controller
+        log.write(f"controller: XInput {'found' if controller.available else 'missing'}, "
+                  f"Guide button {'readable' if controller.guide else 'not readable'}")
+        prev_buttons = 0
+        stick_held = False
+        stick_next = 0.0
+        web_held: str | None = None
+        web_next = 0.0
+        mapper = None
+        mapper_mode = padmodes.OFF
+        next_watch = 0.0
+        last = time.monotonic()
+        while True:
+            now = time.monotonic()
+            dt, last = now - last, now
+            pad = controller.read()
+            buttons = pad.buttons if pad is not None else 0
+            pressed = buttons & ~prev_buttons
+            combo = self.settings["menu_buttons"]
+            menu_combo = (pad is not None and self._capture is None
+                          and padmodes.quick_menu_pressed(prev_buttons, buttons, combo))
+            prev_buttons = buttons
+
+            # Leave mouse/keyboard mode whenever the app is not the thing on screen.
+            want = (self._pad_mode(self.active_tile)
+                    if self.hidden and not self.menu_open and not self.web_mode else padmodes.OFF)
+            if want != mapper_mode:
+                if mapper is not None:
+                    self._apply_pad_actions(mapper.release())
+                mapper, mapper_mode = padmodes.mapper_for(want, combo), want
+                if want != padmodes.OFF:
+                    log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
+
+            if self.menu_open:
+                if menu_combo:
+                    self._close_menu()
+                elif pad is not None:
+                    name = next((n for n, m in MENU_BUTTONS if pressed & m), None)
+                    if name is None:
+                        name, stick_held, stick_next = _stick_direction(pad, now, stick_held, stick_next)
+                    if name:
+                        self._menu_js(f"window.ov && window.ov.onInput({json.dumps(name)})")
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
+            if menu_combo:
+                self._open_menu()
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
+            if self.web_mode:
+                # Website on screen: Back (View) or the recall hotkey returns to the launcher;
+                # everything else drives the page through the controller layer (pad.js).
+                if self.recall.consume():
+                    self._close_web()
+                if pad is None:
+                    web_held = None
+                elif pressed & win.BUTTON["back"]:
+                    self._close_web()
+                else:
+                    for button, command in WEB_BUTTONS:
+                        if pressed & win.BUTTON[button]:
+                            self._web_command(command)
+                            if command in ("up", "down", "left", "right"):
+                                web_held, web_next = command, now + WEB_REPEAT_DELAY
+                    # Held D-pad repeats.
+                    if web_held and pad.buttons & win.BUTTON[web_held]:
+                        if now >= web_next:
+                            self._web_command(web_held)
+                            web_next = now + WEB_REPEAT_EVERY
+                    else:
+                        web_held = None
+                    # Left stick scrolls.
+                    if abs(pad.ly) > WEB_SCROLL_DEADZONE:
+                        strength = (abs(pad.ly) - WEB_SCROLL_DEADZONE) / (1 - WEB_SCROLL_DEADZONE)
+                        up = pad.ly > 0  # stick up scrolls the page up (negative y)
+                        self._web_command("scroll", round(strength * WEB_SCROLL_SPEED * (-1 if up else 1)))
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
+            if self.hidden:
+                if self.recall.consume():
+                    self._restore()
+                elif now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    if self.watch is not None and self.watch.poll():
+                        self._restore()
+                if mapper is not None and pad is not None:
+                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
+                continue
+
+            self.recall.consume()  # discard presses while already visible
+            if self._capture is not None:
+                self._capture_step(buttons, now)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+            if self.launching is not None:
+                if now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    self._launch_step(now, cancel=False)
+                if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
+                    self._launch_step(now, cancel=True)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+            if pad is None:
+                stick_held = False
+            else:
+                for name, mask in BUTTON_NAMES.items():
+                    if pressed & mask:
+                        if mask & combo and padmodes._chording(buttons, combo):
+                            break  # reaching for the quick menu, not navigating
+                        self._emit(name)
+                        break  # one press per frame keeps navigation predictable
+                else:
+                    name, stick_held, stick_next = _stick_direction(pad, now, stick_held, stick_next)
+                    if name:
+                        self._emit(name)
+            time.sleep(INPUT_LOOP_FAST)
+
+    def _capture_step(self, buttons: int, now: float) -> None:
+        """Recording new quick menu buttons: wait for every button to be let go (the A press
+        that opened this), then take everything held together until all are released again."""
+        cap = self._capture
+        if cap is None:
+            return
+        if now > cap["until"]:
+            self._capture = None
+            self._run_js("window.gn && window.gn.captured({done: true, ok: false, "
+                         "message: 'Nothing was pressed, so the quick menu buttons did not change.'})")
+            return
+        if not cap["armed"]:
+            cap["armed"] = buttons == 0
+            return
+        if buttons:
+            cap["union"] |= buttons
+            self._run_js(f"window.gn && window.gn.captured({json.dumps({'live': padmodes.combo_label(cap['union'])})})")
+            return
+        combo, cap["union"] = cap["union"], 0
+        if not combo:
+            return
+        if combo == win.BUTTON["b"]:
+            self._capture = None
+            self._run_js("window.gn && window.gn.captured({done: true, ok: false, cancelled: true})")
+            return
+        problem = padmodes.check_combo(combo)
+        if problem:
+            self._run_js(f"window.gn && window.gn.captured({json.dumps({'ok': False, 'message': problem})})")
+            return
+        self._capture = None
+        self.settings["menu_buttons"] = combo
+        self._save()
+        label = padmodes.combo_label(combo)
+        log.write(f"quick menu buttons set to {label}")
+        self._run_js(f"window.gn && window.gn.captured({json.dumps({'done': True, 'ok': True, 'label': label})})")
+
+    def _apply_pad_actions(self, actions: list[tuple]) -> None:
+        for action in actions:
+            try:
+                kind = action[0]
+                if kind == "move":
+                    system.mouse_move(action[1], action[2])
+                elif kind == "wheel":
+                    system.mouse_wheel(action[1])
+                elif kind == "hwheel":
+                    system.mouse_wheel(action[1], horizontal=True)
+                elif kind == "button":
+                    system.mouse_button(action[1], action[2])
+                elif kind == "tap":
+                    system.tap(action[1])
+                elif kind == "key":
+                    system.key(action[1], action[2])
+            except Exception as exc:
+                log.write(f"controller: could not send {action}: {exc}")

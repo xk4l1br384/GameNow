@@ -153,7 +153,15 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 |---|---|
 | `GameNow.pyw` | Entry point |
 | `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
-| `gamenow/web_app.py` | pywebview window, `Api` the page calls, controller loop, launching |
+| `gamenow/web_app.py` | Entry point: creates the pywebview window |
+| `gamenow/api.py` | `Api`, the back end the pages call, built from the services below |
+| `gamenow/services/library.py` | Tiles, sections, recent items, artwork and icons |
+| `gamenow/services/session.py` | Launching, the launch screen, website windows, hiding and restoring GameNow |
+| `gamenow/services/settings_actions.py` | Utilities and Settings cards, startup entry, in-app updates |
+| `gamenow/services/inputloop.py` | Controller loop, controller modes, recording menu buttons |
+| `gamenow/services/quickmenu.py` | Quick menu drawer over other apps |
+| `gamenow/services/facades.py` | `PageApi` / `MenuApi`: the only methods each page can call |
+| `gamenow/services/common.py` | Shared constants and small helpers |
 | `gamenow/sections.py` | Rail sections: Games, Apps, Utilities, Settings |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |

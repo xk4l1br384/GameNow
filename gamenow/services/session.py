@@ -1,0 +1,273 @@
+"""Launching items, the launch screen, website windows, hiding and restoring GameNow."""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import threading
+import time
+
+from .. import config, launcher, log, padmodes, stock, system, win
+from .common import (
+    DEFAULT_PAD_MODES,
+    LAUNCHER_TITLE,
+    PAD_JS,
+    SPLASH_AFTER_SEEN,
+    SPLASH_MAX,
+)
+
+
+class SessionMixin:
+    """Launching items, the launch screen, website windows, hiding and restoring GameNow."""
+
+    # --- actions the page calls ----------------------------------------------------------
+
+    def activate(self, item_id: str) -> dict:
+        if item_id.startswith("action:"):
+            return self._run_action(item_id.split(":", 1)[1])
+        if item_id.startswith("recent:"):
+            tile = self._recent_tile(item_id.split(":", 1)[1])
+        else:
+            tile = self._tile(item_id)
+        if tile is None:
+            return {"message": "That item no longer exists.", "refresh": True}
+        if self.launching is not None or self.hidden:
+            return {"refresh": False}   # a launch is already under way
+        if tile.kind == config.WEB:
+            self._mark_recent(tile)
+            return self._open_web(tile)
+        if stock.is_stock(tile.id):
+            resolved = self._resolve_stock(tile)
+            if isinstance(resolved, dict):
+                return resolved
+            tile = resolved
+        # Let the app (or the game Steam starts) come to the front over GameNow.
+        system.allow_any_foreground()
+        try:
+            is_running, timeout = launcher.launch(tile)
+        except (OSError, ValueError) as exc:
+            log.write(f"launch failed for '{tile.name}': {exc}")
+            return {"message": f"Could not start {tile.name}: {exc}", "refresh": False}
+        log.write(f"launching '{tile.name}' ({tile.kind}), controller mode {self._pad_mode(tile)}")
+        self.watch = launcher.RunWatch(is_running, timeout)
+        self.active_tile = tile
+        self._mark_recent(tile)
+        # Keep the launcher up with a "Launching ..." screen until the app is really there,
+        # instead of showing the desktop while it loads (see _launch_step).
+        self._launch_seen_at = None
+        self.launching = tile
+        return {"splash": tile.name, "refresh": False}
+
+    def _launch_step(self, now: float, cancel: bool) -> None:
+        """While the launch screen is up: step aside once the app is in front."""
+        watch = self.watch
+        if watch is None:
+            self._end_splash()
+            return
+        if watch.poll() and not watch.seen:
+            name = self.launching.name if self.launching else "The app"
+            log.write(f"launch: '{name}' did not start within the time limit")
+            self.watch = None
+            self._end_splash()
+            self._toast(f"{name} did not start.")
+            return
+        if watch.seen and self._launch_seen_at is None:
+            self._launch_seen_at = now
+        _, fg_pid, _ = system.foreground()
+        other_in_front = bool(fg_pid) and fg_pid not in self._pids()
+        settled = self._launch_seen_at is not None and now - self._launch_seen_at >= SPLASH_AFTER_SEEN
+        if cancel or other_in_front or settled or watch.age >= SPLASH_MAX:
+            why = ("Back pressed" if cancel else "app in front" if other_in_front
+                   else "app running" if settled else "time limit")
+            log.write(f"launch: hiding launcher after {watch.age:.1f}s ({why})")
+            self.launching = None
+            self._hide()
+            self._run_js("window.gn && window.gn.splash(null)")
+
+    def _end_splash(self) -> None:
+        self.launching = None
+        self._run_js("window.gn && window.gn.splash(null)")
+
+    def _pids(self) -> set[int]:
+        """GameNow's own processes (cached; WebView2 starts helpers now and then)."""
+        at, pids = self._own_pids
+        if time.monotonic() - at > 5 or not pids:
+            pids = system.own_pids()
+            self._own_pids = (time.monotonic(), pids)
+        return pids
+
+    def _pad_mode(self, tile: config.Tile | None) -> str:
+        if tile is None:
+            return padmodes.OFF
+        mode = self.settings["pad_modes"].get(tile.id)
+        if mode:
+            return mode
+        if tile.kind == config.TV:
+            return padmodes.KEYS
+        return DEFAULT_PAD_MODES.get(tile.id, padmodes.OFF)
+
+    def _resolve_stock(self, tile: config.Tile) -> config.Tile | dict:
+        """Point a stock tile at its installed app, or start installing it when missing.
+        Returns the tile to launch, or the page response when it was not launched."""
+        spec = stock.BY_ID[tile.id]
+        if tile.kind == config.PROGRAM:
+            path = stock.program_path(spec)
+            if path:
+                return config.Tile(kind=tile.kind, name=tile.name, target=path,
+                                   color=tile.color, id=tile.id)
+            log.write(f"{tile.name} is not installed; opening {spec.install_url}")
+            page = config.Tile(kind=config.WEB, name=f"Get {tile.name}",
+                               target=spec.install_url, id=tile.id)
+            result = self._open_web(page)
+            result.setdefault("message", f"{tile.name} is not installed. Download it here, "
+                                         f"install it, then press Back.")
+            return result
+        if tile.kind == config.STORE:
+            family = tile.target.split("!", 1)[0]
+            if win.IS_WINDOWS and not win.store_package_installed(family):
+                log.write(f"{tile.name} is not installed; opening the Microsoft Store")
+                try:
+                    win.open_uri(f"ms-windows-store://pdp/?ProductId={spec.install_store_id}")
+                except OSError as exc:
+                    return {"message": f"Could not open the Microsoft Store: {exc}", "refresh": False}
+                # Stay hidden while the Store is open; come back when it closes.
+                self.watch = launcher.RunWatch(launcher.package_probe("Microsoft.WindowsStore"), 30.0)
+                self._hide()
+                return {"refresh": False}
+        return tile
+
+    def _open_web(self, tile: config.Tile) -> dict:
+        """Show a website full screen in its own window. Back (View) on the controller returns.
+
+        The site gets a separate window with no js_api: pywebview injects its bridge into
+        every page a window loads, and GameNow's API must never be reachable from a website.
+        It also means the launcher page stays loaded underneath and returns instantly.
+        """
+        if self.window is None:
+            return {"message": "The window is not ready yet.", "refresh": False}
+        if self.web_mode:
+            return {"refresh": False}
+        self.web_mode = True
+        # Create the window after this call has returned to the page, not while pywebview
+        # is still answering it.
+        threading.Timer(0.05, self._create_web_window, args=(tile,)).start()
+        return {"refresh": False}
+
+    def _create_web_window(self, tile: config.Tile) -> None:
+        import webview
+
+        jobs: queue.Queue = queue.Queue(maxsize=64)
+        self._web_jobs = jobs
+        threading.Thread(target=self._web_worker, args=(jobs,), daemon=True).start()
+        try:
+            web = webview.create_window(
+                tile.name, url=tile.target, fullscreen=True, on_top=True,
+                background_color="#000000",
+            )
+        except Exception as exc:
+            log.write(f"web open failed for '{tile.name}' ({tile.target}): {exc}")
+            self.web_mode = False
+            self._web_jobs = None
+            self._toast(f"Could not open {tile.name}: {exc}")
+            return
+        self._web = web
+        web.events.loaded += self._on_web_loaded
+        web.events.closed += self._on_web_closed
+        log.write(f"opened website '{tile.name}'")
+        try:
+            self.window.hide()
+        except Exception as exc:
+            log.write(f"could not hide launcher behind website: {exc}")
+
+    def _on_web_loaded(self) -> None:
+        """Every full page load in the website window: (re)install the controller layer."""
+        try:
+            script = PAD_JS.read_text(encoding="utf-8")
+        except OSError as exc:
+            log.write(f"controller layer missing: {exc}")
+            return
+        self._web_script(script)
+        self._web_script("window.__gnPad && window.__gnPad('help')")
+
+    def _web_script(self, script: str) -> None:
+        """Queue a script for the website window. Dropped if the window is backed up."""
+        jobs = self._web_jobs
+        if jobs is None:
+            return
+        try:
+            jobs.put_nowait(script)
+        except queue.Full:
+            pass
+
+    def _web_worker(self, jobs: queue.Queue) -> None:
+        """Runs scripts in the website window, one at a time, on its own thread so a stuck
+        page can never stall the controller loop (and with it the Back button)."""
+        while True:
+            script = jobs.get()
+            if script is None:
+                return
+            web = self._web
+            if web is None or getattr(web, "gui", None) is None:
+                continue
+            try:
+                # The backend call runs the script as-is (ExecuteScript). Window.evaluate_js
+                # wraps it in eval(), which strict sites such as YouTube block.
+                web.gui.evaluate_js(script, web.uid, False)
+            except Exception as exc:
+                log.write(f"website script failed: {exc}")
+
+    def _web_command(self, command: str, arg=None) -> None:
+        self._web_script(f"window.__gnPad && window.__gnPad({json.dumps(command)}, {json.dumps(arg)})")
+
+    def _close_web(self) -> None:
+        """Back to the launcher: show it first, then close the website window."""
+        if not self.web_mode:
+            return
+        self.web_mode = False
+        web, self._web = self._web, None
+        jobs, self._web_jobs = self._web_jobs, None
+        if jobs is not None:
+            try:
+                jobs.put_nowait(None)
+            except queue.Full:
+                pass
+        if self.window is not None:
+            try:
+                self.window.show()
+            except Exception as exc:
+                log.write(f"could not show launcher: {exc}")
+        if web is not None:
+            try:
+                web.destroy()
+            except Exception as exc:
+                log.write(f"could not close website window: {exc}")
+        log.write("closed website")
+
+    def _on_web_closed(self) -> None:
+        """The website window closed some other way (Alt+F4): bring the launcher back."""
+        if self.web_mode:
+            self._close_web()
+
+    def _hide(self) -> None:
+        self.hidden = True
+        if self.window is not None:
+            self.window.hide()
+
+    def _restore(self) -> None:
+        self.hidden = False
+        self.watch = None
+        self.launching = None
+        self.active_tile = None
+        if self.window is not None:
+            self.window.show()
+            # Windows keeps the last app in front unless GameNow insists.
+            system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+            self._run_js("window.gn && window.gn.splash(null); window.gn && window.gn.refresh()")
+        threading.Thread(target=self._load_steam_history, daemon=True).start()
+
+    def _hwnd(self, title: str) -> int:
+        """Native handle of one of GameNow's own windows, by title."""
+        for hwnd in system.windows_of(os.getpid()):
+            if system.window_title(hwnd) == title:
+                return hwnd
+        return 0

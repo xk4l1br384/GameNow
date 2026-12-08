@@ -1,0 +1,52 @@
+"""The objects pywebview exposes to each page. They only forward to `Api`."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..api import Api
+
+
+class PageApi:
+    """The only methods the launcher page can call (pywebview exposes every public attribute
+    of the js_api object, recursively, so Api itself is never handed to pywebview)."""
+
+    def __init__(self, api: Api) -> None:
+        self._api = api
+
+    def state(self) -> dict:
+        return self._api.state()
+
+    def activate(self, item_id: str) -> dict:
+        return self._api.activate(item_id)
+
+    def add_tile(self, kind: str, target: str, name: str) -> dict:
+        return self._api.add_tile(kind, target, name)
+
+    def pick_exe(self) -> str:
+        return self._api.pick_exe()
+
+    def remove(self, tile_id: str) -> dict:
+        return self._api.remove(tile_id)
+
+    def move(self, tile_id: str, delta: int) -> dict:
+        return self._api.move(tile_id, delta)
+
+    def set_griddb_key(self, key: str) -> dict:
+        return self._api.set_griddb_key(key)
+
+    def status(self) -> dict:
+        return self._api.status()
+
+
+class MenuApi:
+    """The only methods the quick menu page can call."""
+
+    def __init__(self, api: Api) -> None:
+        self._api = api
+
+    def state(self) -> dict:
+        return self._api.menu_state()
+
+    def action(self, action: str, arg: str = "") -> dict:
+        return self._api.menu_action(str(action), str(arg or ""))
