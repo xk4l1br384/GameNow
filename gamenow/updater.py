@@ -187,6 +187,89 @@ def build_swap_script(new_exe: Path, target_exe: Path, pid: int, log_path: Path 
     ])
 
 
+def swap_in_place(new_exe: Path, target_exe: Path) -> Path:
+    """Put the new exe in place of the running one, without a helper process.
+
+    Windows will not overwrite or delete a running exe, but it does allow renaming it. So
+    the running GameNow.exe becomes GameNow.old.exe and the download takes its name. On
+    failure the original name is restored. Returns the old exe's new path.
+    """
+    old = target_exe.with_name(target_exe.stem + ".old" + target_exe.suffix)
+    try:
+        old.unlink()  # left over from an earlier update
+    except FileNotFoundError:
+        pass
+    except OSError:
+        # Still in use (an old instance has not exited yet): use a unique name instead.
+        old = target_exe.with_name(f"{target_exe.stem}.old-{os.getpid()}{target_exe.suffix}")
+    os.replace(target_exe, old)
+    try:
+        os.replace(new_exe, target_exe)
+    except OSError:
+        os.replace(old, target_exe)
+        raise
+    return old
+
+
+def restart(target_exe: Path) -> None:
+    """Start the new GameNow. It waits for this process to exit before showing its window
+    (see wait_for_previous), so the two never hold the recall hotkey at the same time."""
+    subprocess.Popen([str(target_exe), AFTER_UPDATE_ARG, str(os.getpid())],
+                     cwd=str(target_exe.parent), close_fds=True,
+                     creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+
+
+AFTER_UPDATE_ARG = "--after-update"
+
+
+def install_and_restart(new_exe: Path, target_exe: Path) -> str:
+    """Install the downloaded exe and start it. Returns how ("in place" or "helper").
+
+    The in-place swap needs no extra process, which matters because antivirus tools tend to
+    stop a script that replaces and starts an exe. The batch helper remains as a fallback
+    (for example when the download had to go to a different drive).
+    """
+    try:
+        old = swap_in_place(new_exe, target_exe)
+    except OSError as exc:
+        log.write(f"update: in-place swap failed ({exc}); using the helper script")
+        apply_update(new_exe, target_exe)
+        return "helper"
+    log.write(f"update: new version installed, previous exe kept as {old.name}; restarting")
+    restart(target_exe)
+    return "in place"
+
+
+def wait_for_previous(argv: list[str], timeout: float = 20.0) -> None:
+    """In a freshly updated GameNow: wait for the instance that started it to exit."""
+    if AFTER_UPDATE_ARG not in argv:
+        return
+    try:
+        pid = int(argv[argv.index(AFTER_UPDATE_ARG) + 1])
+    except (IndexError, ValueError):
+        return
+    try:
+        import psutil
+    except ImportError:
+        return
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and psutil.pid_exists(pid):
+        time.sleep(0.2)
+    time.sleep(0.5)  # let the old one-file bootstrap finish cleaning up
+
+
+def cleanup_old(target_exe: Path) -> None:
+    """Delete GameNow.old*.exe left next to the exe by an earlier update."""
+    for old in target_exe.parent.glob(target_exe.stem + ".old*" + target_exe.suffix):
+        try:
+            old.unlink()
+            log.write(f"update: removed {old.name}")
+        except OSError:
+            pass  # still running or locked; try again next start
+
+
 def apply_update(new_exe: Path, target_exe: Path) -> None:
     """Start the helper. The caller should close GameNow straight after this returns."""
     script = config.APP_DIR / "apply_update.bat"

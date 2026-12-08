@@ -566,9 +566,9 @@ class Api:
         self._toast("Update downloaded. GameNow will restart.")
         time.sleep(1.5)  # give the toast a moment on screen
         try:
-            updater.apply_update(dest, Path(sys.executable))
+            updater.install_and_restart(dest, Path(sys.executable))
         except OSError as exc:
-            log.write(f"could not start update helper: {exc}")
+            log.write(f"update: could not install: {exc}")
             self._set_update_status("Install failed")
             self._toast(f"Could not install the update: {exc}")
             return
@@ -742,6 +742,9 @@ def main() -> None:
 
     log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
+    if updater.is_frozen():
+        updater.wait_for_previous(sys.argv)
+        updater.cleanup_old(Path(sys.executable))
     win.set_dpi_aware()
     api = Api()
     # A file:// URL loads the page directly. A plain path would make pywebview start its

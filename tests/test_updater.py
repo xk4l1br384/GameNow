@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from gamenow import updater
@@ -65,6 +66,56 @@ class UpdaterTests(unittest.TestCase):
     def test_download_path_falls_back_to_app_dir(self):
         target = Path("/nonexistent-folder-for-gamenow-test/GameNow.exe")
         self.assertEqual(updater.download_path(target), updater.config.APP_DIR / "GameNow.new.exe")
+
+    def test_swap_in_place_renames_running_exe_aside(self):
+        with tempfile.TemporaryDirectory() as d:
+            target, new = Path(d) / "GameNow.exe", Path(d) / "GameNow.new.exe"
+            target.write_bytes(b"old")
+            new.write_bytes(b"new")
+            old = updater.swap_in_place(new, target)
+            self.assertEqual(target.read_bytes(), b"new")
+            self.assertEqual(old.read_bytes(), b"old")
+            self.assertEqual(old.name, "GameNow.old.exe")
+            self.assertFalse(new.exists())
+
+    def test_swap_in_place_restores_name_on_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "GameNow.exe"
+            target.write_bytes(b"old")
+            with self.assertRaises(OSError):
+                updater.swap_in_place(Path(d) / "missing.exe", target)
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertFalse((Path(d) / "GameNow.old.exe").exists())
+
+    def test_install_falls_back_to_helper_when_swap_fails(self):
+        with mock.patch.object(updater, "swap_in_place", side_effect=OSError("nope")), \
+                mock.patch.object(updater, "apply_update") as helper, \
+                mock.patch.object(updater, "restart") as restart:
+            how = updater.install_and_restart(Path("n.exe"), Path("t.exe"))
+        self.assertEqual(how, "helper")
+        helper.assert_called_once()
+        restart.assert_not_called()
+
+    def test_install_in_place_restarts(self):
+        with mock.patch.object(updater, "swap_in_place", return_value=Path("GameNow.old.exe")), \
+                mock.patch.object(updater, "apply_update") as helper, \
+                mock.patch.object(updater, "restart") as restart:
+            how = updater.install_and_restart(Path("n.exe"), Path("t.exe"))
+        self.assertEqual(how, "in place")
+        restart.assert_called_once_with(Path("t.exe"))
+        helper.assert_not_called()
+
+    def test_cleanup_old_removes_leftovers_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "GameNow.exe"
+            for name in ("GameNow.exe", "GameNow.old.exe", "GameNow.old-123.exe", "Other.exe"):
+                (Path(d) / name).write_bytes(b"x")
+            updater.cleanup_old(target)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["GameNow.exe", "Other.exe"])
+
+    def test_wait_for_previous_ignores_normal_starts(self):
+        updater.wait_for_previous(["GameNow.exe"])            # returns at once
+        updater.wait_for_previous(["GameNow.exe", "--after-update", "notanumber"])
 
 if __name__ == "__main__":
     unittest.main()
