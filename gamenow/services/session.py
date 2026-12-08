@@ -168,7 +168,7 @@ class SessionMixin:
             path = stock.program_path(spec)
             if path:
                 return config.Tile(kind=tile.kind, name=tile.name, target=path,
-                                   color=tile.color, id=tile.id)
+                                   color=tile.color, id=tile.id, args=tile.args)
             log.write(f"{tile.name} is not installed; opening {spec.install_url}")
             page = config.Tile(kind=config.WEB, name=f"Get {tile.name}",
                                target=spec.install_url, id=tile.id)

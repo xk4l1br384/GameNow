@@ -31,6 +31,7 @@ class Tile:
     target: str = ""  # Steam App ID for STEAM, full .exe path for PROGRAM, unused for BIG_PICTURE
     color: str = PALETTE[0]
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    args: str = ""   # PROGRAM only: command-line arguments (from a Start-menu shortcut)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -54,7 +55,14 @@ class Tile:
             target=str(d.get("target", "")),
             color=str(d.get("color") or PALETTE[0]),
             id=str(d.get("id") or uuid.uuid4().hex),
+            args=str(d.get("args") or ""),
         )
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        if not d["args"]:
+            del d["args"]   # keeps configs readable by older builds unchanged
+        return d
 
 
 def default_tiles() -> list[Tile]:
@@ -205,7 +213,7 @@ def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = No
     payload = {
         "version": SCHEMA_VERSION,
         "settings": settings,
-        "tiles": [asdict(t) for t in tiles],
+        "tiles": [t.to_dict() for t in tiles],
         "items": item_json,
     }
     tmp = path.with_suffix(".tmp")

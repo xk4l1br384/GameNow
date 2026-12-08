@@ -319,7 +319,8 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"File not found: {path}")
         started_at = time.time()
-        proc = subprocess.Popen([path], cwd=os.path.dirname(path) or None, env=win.child_env())
+        command = [path] if not tile.args else f'"{path}" {tile.args}'
+        proc = subprocess.Popen(command, cwd=os.path.dirname(path) or None, env=win.child_env())
         return program_probe(proc.pid, path, started_at), 20.0
 
     if tile.kind == config.STORE:

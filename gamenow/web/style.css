@@ -533,3 +533,44 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 @media (prefers-reduced-motion: reduce) {
   .hero.enter *, .hero-icon * { animation: none !important; }
 }
+
+/* Forms: each text box is a focus stop; A opens the on-screen keyboard. */
+.modal-card.wide { min-width: 58vw; max-width: 72vw; }
+.modal-card .field { border-radius: 14px; padding: .4vh .8vw 1.2vh; margin: 0 -.8vw; border: 2px solid transparent; transition: border-color .15s, background .15s; }
+.modal-card .field.focus { border-color: var(--focus); background: rgba(255, 255, 255, .05); }
+.modal-card .field.editing input { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.modal-card .form-text { overflow-wrap: anywhere; }
+.modal-actions.active button.focus { box-shadow: 0 0 0 3px var(--focus), 0 8px 18px var(--shadow); }
+.modal-hint { margin-top: 2.6vh; padding-top: 1.6vh; border-top: 1px solid var(--glass-border); font-size: .95vw; }
+
+/* On-screen keyboard */
+.osk { display: flex; flex-direction: column; gap: .8vh; margin-top: 2.4vh; }
+.osk-row { display: flex; gap: .5vw; }
+.osk-key {
+  flex: 1 1 0; min-width: 0; height: 5.4vh; border-radius: 10px; border: 2px solid transparent;
+  background: var(--card); color: var(--text); font: inherit; font-size: 1.35vw; font-weight: 600; cursor: pointer;
+  transition: transform .1s, background .1s, border-color .1s;
+}
+.osk-key.lit { color: var(--accent); }
+.osk-key.primary { background: var(--accent); color: var(--on-accent); }
+.osk-key.focus { border-color: #fff; background: var(--card-focus); transform: scale(1.08); box-shadow: 0 0 0 3px var(--focus), 0 0 18px var(--focus); z-index: 1; }
+.osk-key.primary.focus { background: var(--accent); }
+
+/* Program picker */
+.picker-search {
+  display: flex; align-items: center; gap: .8vw; padding: 1.2vh 1vw; border-radius: 12px;
+  background: rgba(0, 0, 0, .35); border: 1px solid var(--glass-border); color: var(--muted); font-size: 1.2vw; margin-bottom: 1.6vh;
+}
+.picker-search.editing { border-color: var(--accent); color: var(--text); }
+.picker-list { display: flex; flex-direction: column; gap: .6vh; max-height: 46vh; overflow-y: auto; padding: .4vh .5vw; margin: 0 -.5vw; scrollbar-width: none; }
+.picker-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; flex: none;
+  padding: 1.3vh 1.2vw; border-radius: 12px; border: 2px solid transparent;
+  background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.picker-item.focus { border-color: var(--focus); background: var(--card-focus); }
+.picker-name { font-size: 1.3vw; font-weight: 600; }
+.picker-folder { font-size: 1vw; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-item.browse .picker-name { color: var(--accent); }
+.picker-empty { text-align: center; }
+.osk + .modal-hint, .picker-list + .osk { margin-top: 2vh; }

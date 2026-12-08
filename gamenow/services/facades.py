@@ -20,11 +20,14 @@ class PageApi:
     def activate(self, item_id: str) -> dict:
         return self._api.activate(item_id)
 
-    def add_tile(self, kind: str, target: str, name: str) -> dict:
-        return self._api.add_tile(kind, target, name)
+    def add_tile(self, kind: str, target: str, name: str, args: str = "") -> dict:
+        return self._api.add_tile(kind, target, name, str(args or ""))
 
     def pick_exe(self) -> str:
         return self._api.pick_exe()
+
+    def programs(self) -> dict:
+        return self._api.programs()
 
     def remove(self, tile_id: str) -> dict:
         return self._api.remove(tile_id)

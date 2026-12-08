@@ -14,6 +14,7 @@ from .. import (
     log,
     padmodes,
     sections,
+    shortcuts,
     steam_library,
     stock,
     win,
@@ -388,8 +389,9 @@ class LibraryMixin:
                 self._queue_art(tile)
         return f"Found {len(games)} installed game(s). Added {len(added)} new."
 
-    def add_tile(self, kind: str, target: str, name: str) -> dict:
+    def add_tile(self, kind: str, target: str, name: str, args: str = "") -> dict:
         name = (name or "").strip()
+        args = (args or "").strip()
         target = (target or "").strip()
         try:
             if kind == "steam":
@@ -401,7 +403,8 @@ class LibraryMixin:
                 if not target:
                     return {"ok": False, "message": "Choose a program first."}
                 default_name = ntpath.splitext(ntpath.basename(target))[0]
-                tile = config.Tile(config.PROGRAM, name or default_name, target, self._next_color())
+                tile = config.Tile(config.PROGRAM, name or default_name, target, self._next_color(),
+                                   args=args)
             elif kind == "web":
                 if not target.lower().startswith(("http://", "https://")):
                     return {"ok": False, "message": "The address must start with http:// or https://"}
@@ -415,6 +418,20 @@ class LibraryMixin:
         self._queue_icon(tile)
         self._queue_art(tile)
         return {"ok": True, "message": f"Added {tile.name}."}
+
+    def programs(self) -> dict:
+        """Start-menu programs for the controller picker. `added` marks ones already tiles."""
+        try:
+            found = shortcuts.scan()
+        except OSError as exc:
+            log.write(f"programs: Start menu scan failed: {exc}")
+            found = []
+        have = {(t.target.lower(), t.args.lower()) for t in self.tiles if t.kind == config.PROGRAM}
+        log.write(f"programs: {len(found)} Start-menu program(s)")
+        return {"programs": [
+            {"name": p.name, "target": p.target, "args": p.args, "folder": p.folder,
+             "added": (p.target.lower(), p.args.lower()) in have}
+            for p in found]}
 
     def pick_exe(self) -> str:
         """Native file picker for a program. Returns the chosen path, or '' if cancelled."""

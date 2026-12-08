@@ -100,6 +100,8 @@
           setTimeout(() => window.gn.captured({ live: 'View + Menu' }), 900);
           return ok({ open: 'capture', label: 'View + LB + RB', refresh: false });
         }
+        if (id === 'action:add') return ok({ open: 'add', refresh: false });
+        if (id === 'action:sgdb') return ok({ open: 'sgdb', refresh: false });
         if (id.startsWith('action:')) return ok({ refresh: true });
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
         // "Pixel Quest" never starts, to preview the Retry / Back prompt.
@@ -131,11 +133,22 @@
         if (j >= 0 && j < tiles.length) [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
         return ok({ ok: true });
       },
-      add_tile: (kind, target, name) => {
+      add_tile: (kind, target, name, args) => {
         tiles.push({ id: 'n' + tiles.length, kind: kind === 'steam' ? 'steam' : 'program', name: name || 'New game', target });
         return ok({ ok: true, message: 'Added ' + (name || 'New game') + '.' });
       },
       pick_exe: () => ok('C:\\Games\\Example\\Example.exe'),
+      programs: () => new Promise((resolve) => setTimeout(() => resolve({ programs: [
+        { name: 'Discord', target: 'C:\\Users\\me\\AppData\\Local\\Discord\\Update.exe', args: '--processStart Discord.exe', folder: 'Discord Inc' },
+        { name: 'Kodi', target: 'C:\\Program Files\\Kodi\\kodi.exe', args: '', folder: 'Kodi' },
+        { name: 'Notepad', target: 'C:\\Windows\\System32\\notepad.exe', args: '', folder: 'Accessories' },
+        { name: 'OBS Studio', target: 'C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe', args: '', folder: 'OBS Studio' },
+        { name: 'Playnite', target: 'C:\\Users\\me\\AppData\\Local\\Playnite\\Playnite.DesktopApp.exe', args: '', folder: '' },
+        { name: 'Plex HTPC', target: 'C:\\Program Files\\Plex\\Plex HTPC\\Plex HTPC.exe', args: '', folder: '', added: true },
+        { name: 'RetroArch', target: 'C:\\RetroArch-Win64\\retroarch.exe', args: '', folder: 'RetroArch' },
+        { name: 'Spotify', target: 'C:\\Users\\me\\AppData\\Roaming\\Spotify\\Spotify.exe', args: '', folder: '' },
+        { name: 'VLC media player', target: 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe', args: '', folder: 'VideoLAN' },
+      ] }), 200)),
     },
   };
   setTimeout(() => window.dispatchEvent(new Event('pywebviewready')), 0);

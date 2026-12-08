@@ -1,6 +1,7 @@
 // GameNow front end: renders state from the Python backend and turns keys/controller input into actions.
 (function () {
   const NAV = window.GN_NAV;
+  const OSK = window.GN_OSK;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -304,8 +305,18 @@
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
+      else if (ev.key === 'Enter' && modal && form()) { ev.preventDefault(); modal.osk = null; submitForm(); }
       else if (ev.key === 'Enter' && modal) { ev.preventDefault(); handleModal('a'); }
       return;
+    }
+    // A real keyboard types into the on-screen keyboard's box too.
+    if (modal && modal.osk && !ev.ctrlKey && !ev.altKey && (ev.key.length === 1 || ev.key === 'Backspace')) {
+      ev.preventDefault();
+      const ks = modal.osk.state;
+      if (ev.key === 'Backspace') return handleOsk('x');
+      modal.osk.state = { ...ks, value: (ks.value + ev.key).slice(0, ks.max), shift: ks.shift === 'once' ? 'off' : ks.shift };
+      setFieldValue(modal.osk.field, modal.osk.state.value);
+      return renderModal();
     }
     if (ev.key === 'Tab') {
       ev.preventDefault();
@@ -537,6 +548,7 @@
     updown: '<span class="pad wide">▲▼</span>', leftright: '<span class="pad wide">◀▶</span>',
     lbrb: '<span class="pad shoulder">LB</span><span class="pad shoulder">RB</span>',
     ltrt: '<span class="pad shoulder">LT</span><span class="pad shoulder">RT</span>',
+    lt: '<span class="pad shoulder">LT</span>', rt: '<span class="pad shoulder">RT</span>',
     menu: '<span class="pad wide">Menu</span>', view: '<span class="pad wide">View</span>',
   };
   function hintParts() {
@@ -640,7 +652,7 @@
   }
 
   function openAdd() {
-    modal = { kind: 'add', step: 'type', choice: 0, fields: { appid: '', name: '', path: '', url: '' } };
+    modal = { kind: 'add', step: 'type', choice: 0, fields: { appid: '', name: '', path: '', args: '', url: '' }, programs: undefined };
     renderModal();
   }
 
@@ -706,8 +718,8 @@
   }
 
   function openKey() {
-    modal = { kind: 'key', step: 'key', choice: 0, fields: { key: '' } };
-    renderModal();
+    modal = { kind: 'key', fields: { key: '' } };
+    startForm('key');
   }
 
   // Recording quick menu buttons. The controller goes to Python while this is open; the
@@ -739,6 +751,221 @@
     return `<button type="button" data-choice="${index}" class="${primary ? 'primary ' : ''}${modal.choice === index ? 'focus' : ''}">${esc(label)}</button>`;
   }
 
+  // --- forms: text boxes filled with the on-screen keyboard ----------------------------
+  // Up/down moves between the boxes and the button row; A on a box opens the keyboard.
+  const FORMS = {
+    web: {
+      title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
+      fields: [{ id: 'url', label: 'Web address', placeholder: 'https://example.com', prefill: 'https://' },
+        { id: 'name', label: 'Name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
+    steam: {
+      title: 'Add Steam game', text: 'Use the App ID from the store page, or paste a Steam link.', submit: 'Add',
+      fields: [{ id: 'appid', label: 'Steam App ID or link', placeholder: '1245620' },
+        { id: 'name', label: 'Name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
+    key: {
+      title: 'SteamGridDB', submit: 'Save',
+      text: 'GameNow downloads tile and banner artwork from SteamGridDB. Get a free API key at steamgriddb.com: ' +
+        'sign in, open Preferences, then API. Type or paste it here.',
+      fields: [{ id: 'key', label: 'API key', placeholder: 'Your SteamGridDB API key' }],
+    },
+    name: {
+      title: 'Name this program', submit: 'Add',
+      text: () => modal.fields.path + (modal.fields.args ? ' ' + modal.fields.args : ''),
+      fields: [{ id: 'name', label: 'Name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
+  };
+
+  function form() { return modal && modal.step && FORMS[modal.step]; }
+
+  // Open a form with the first empty box focused (or the button row when all are filled).
+  function startForm(step) {
+    modal.step = step;
+    const fields = FORMS[step].fields;
+    const empty = fields.findIndex((f) => !modal.fields[f.id]);
+    modal.row = empty < 0 ? fields.length : empty;
+    modal.choice = 1;
+    renderModal();
+  }
+
+  function fieldValue(id) { return id === 'filter' ? modal.filter : modal.fields[id]; }
+  function setFieldValue(id, value) {
+    if (id === 'filter') { modal.filter = value; modal.index = 0; } else modal.fields[id] = value;
+  }
+
+  function openOsk(id, opts) {
+    const o = opts || {};
+    const current = fieldValue(id) || '';
+    const value = current || o.prefill || '';
+    modal.osk = { field: id, original: current, state: OSK.create(value, { capitalize: o.capitalize }) };
+    setFieldValue(id, value);
+    renderModal();
+  }
+
+  function handleOsk(name) {
+    const osk = modal.osk;
+    const r = OSK.reduce(osk.state, name);
+    osk.state = r.state;
+    setFieldValue(osk.field, r.state.value);
+    if (r.result) {
+      modal.osk = null;
+      if (r.result.type === 'cancel') setFieldValue(osk.field, osk.original);
+      else if (form()) {   // done: on to the next box, or the button row
+        modal.row = Math.min(modal.row + 1, form().fields.length);
+        modal.choice = 1;
+      }
+    }
+    renderModal();
+  }
+
+  function handleForm(name) {
+    const count = form().fields.length;
+    if (name === 'up') modal.row = Math.max(0, modal.row - 1);
+    else if (name === 'down') modal.row = Math.min(count, modal.row + 1);
+    else if ((name === 'left' || name === 'right') && modal.row === count) modal.choice = name === 'left' ? 0 : 1;
+    else if (name === 'b') return modal.step === 'name' && modal.programs ? openPrograms() : closeModal();
+    else if (name === 'a') {
+      if (modal.row < count) return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+      return modal.choice === 0 ? closeModal() : submitForm();
+    } else return;
+    renderModal();
+  }
+
+  function submitForm() {
+    const f = modal.fields;
+    if (modal.step === 'key') {
+      return bridge().set_griddb_key(f.key).then((r) => {
+        toast(r.message);
+        if (r.ok) { closeModal(); load(); }
+      });
+    }
+    const submit = modal.step === 'steam' ? bridge().add_tile('steam', f.appid, f.name)
+      : modal.step === 'web' ? bridge().add_tile('web', f.url, f.name)
+        : bridge().add_tile('program', f.path, f.name, f.args || '');
+    return submit.then((r) => {
+      toast(r.message);
+      if (r.ok) { closeModal(); load(); }
+    });
+  }
+
+  function renderForm() {
+    const fm = form();
+    const text = typeof fm.text === 'function' ? fm.text() : fm.text;
+    const boxes = fm.fields.map((f, i) => {
+      const editing = modal.osk && modal.osk.field === f.id;
+      return `<div class="field${modal.row === i ? ' focus' : ''}${editing ? ' editing' : ''}" data-row="${i}">` +
+        `<label for="f-${f.id}">${esc(f.label)}</label>` +
+        `<input id="f-${f.id}" data-field="${f.id}" value="${esc(modal.fields[f.id] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></div>`;
+    }).join('');
+    const onActions = modal.row === fm.fields.length;
+    const saved = modal.choice;
+    if (!onActions) modal.choice = -1;   // no button looks focused while a box is
+    const actions = modal.osk ? renderKeyboard()
+      : `<div class="modal-actions${onActions ? ' active' : ''}">` +
+        `${button('Cancel', 0)}${button(fm.submit, 1, true)}</div>`;
+    modal.choice = saved;
+    return `<h3>${esc(fm.title)}</h3><p class="form-text">${esc(text)}</p>${boxes}${actions}`;
+  }
+
+  function renderKeyboard() {
+    const ks = modal.osk.state;
+    const rows = OSK.rows(ks).map((row, r) => `<div class="osk-row">` + row.map((key, c) => {
+      const on = r === ks.row && c === ks.col;
+      const lit = key.k === 'shift' && ks.shift !== 'off';
+      return `<button type="button" class="osk-key${on ? ' focus' : ''}${lit ? ' lit' : ''}${key.k === 'done' ? ' primary' : ''}" ` +
+        `style="flex-grow:${key.w}" data-key="${r},${c}">${esc(OSK.label(ks, key))}${key.k === 'shift' && ks.shift === 'lock' ? ' ⇪' : ''}</button>`;
+    }).join('') + `</div>`).join('');
+    return `<div class="osk">${rows}</div>`;
+  }
+
+  // --- program picker: Start-menu shortcuts instead of a file dialog -------------------
+
+  function openPrograms() {
+    modal.step = 'programs';
+    modal.index = modal.index || 0;
+    modal.filter = modal.filter || '';
+    if (modal.programs === undefined) {
+      modal.programs = null;   // loading
+      bridge().programs().then((r) => {
+        if (!modal || modal.step !== 'programs') return;
+        modal.programs = (r && r.programs) || [];
+        renderModal();
+      });
+    }
+    renderModal();
+  }
+
+  // Programs matching the search, then "Browse files" (the old file dialog) last.
+  function programEntries() {
+    const q = (modal.filter || '').trim().toLowerCase();
+    const list = (modal.programs || []).filter((p) =>
+      !q || p.name.toLowerCase().includes(q) || (p.folder || '').toLowerCase().includes(q));
+    return list.concat([{ browse: true, name: 'Browse files…', folder: 'Pick an .exe with the mouse' }]);
+  }
+
+  const PICKER_PAGE = 6;
+  function handlePrograms(name) {
+    const count = programEntries().length;
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(count - 1, modal.index + 1);
+    else if (name === 'lt') modal.index = Math.max(0, modal.index - PICKER_PAGE);
+    else if (name === 'rt') modal.index = Math.min(count - 1, modal.index + PICKER_PAGE);
+    else if (name === 'y') return openOsk('filter', {});
+    else if (name === 'b') {
+      if (modal.filter) { modal.filter = ''; modal.index = 0; } else { modal.step = 'type'; modal.choice = 1; }
+    } else if (name === 'a') return choosePrograms(programEntries()[modal.index]);
+    else return;
+    renderModal();
+  }
+
+  function choosePrograms(entry) {
+    if (!entry || modal.programs === null) return;
+    if (entry.browse) {
+      return bridge().pick_exe().then((path) => {
+        if (!path || !modal) return;
+        modal.fields.path = path;
+        modal.fields.args = '';
+        modal.fields.name = path.split(/[\\/]/).pop().replace(/\.exe$/i, '');
+        startForm('name');
+      });
+    }
+    modal.fields.path = entry.target;
+    modal.fields.args = entry.args || '';
+    modal.fields.name = entry.name;
+    startForm('name');
+  }
+
+  function renderPrograms() {
+    const search = `<div class="picker-search${modal.osk ? ' editing' : ''}">` +
+      `<span class="pad y">Y</span><span>${modal.filter ? esc(modal.filter) : 'Search'}</span></div>`;
+    let list;
+    if (modal.programs === null) list = `<p class="picker-empty">Reading the Start menu…</p>`;
+    else {
+      const entries = programEntries();
+      list = `<div class="picker-list">` + entries.map((p, i) =>
+        `<button type="button" class="picker-item${i === modal.index ? ' focus' : ''}${p.browse ? ' browse' : ''}" data-index="${i}">` +
+        `<span class="picker-name">${esc(p.name)}</span>` +
+        `<span class="picker-folder">${esc(p.added ? 'Already added' : (p.folder || ''))}</span></button>`).join('') + `</div>`;
+      if (entries.length === 1) list = `<p class="picker-empty">${modal.filter ? 'No programs match.' : 'No programs found in the Start menu.'}</p>` + list;
+    }
+    return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
+  }
+
+  // --- hints inside the dialog ---------------------------------------------------------
+
+  function modalHints() {
+    if (modal.osk) return [['a', 'Type'], ['x', 'Delete'], ['y', 'Space'], ['lt', 'Shift'], ['rt', 'Done'], ['b', 'Cancel']];
+    if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
+    if (form()) {
+      const onBox = modal.row < form().fields.length;
+      return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
+    }
+    if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.kind === 'capture') return [];
+    return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
+  }
+
   function renderModal() {
     const card = $('modalCard');
     let body = '';
@@ -761,47 +988,58 @@
         `<div class="modal-actions">${button(modal.no, 0)}${button(modal.yes, 1, true)}</div>`;
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
-        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
-    } else if (modal.step === 'web') {
-      body = `<h3>Add website</h3><p>Opens full screen inside GameNow. Press Back on your controller to return.</p>` +
-        `<label for="fUrl">Web address</label><input id="fUrl" value="${esc(modal.fields.url)}" placeholder="https://example.com">` +
-        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}" placeholder="Shown on the tile">` +
-        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
-    } else if (modal.step === 'steam') {
-      body = `<h3>Add Steam game</h3><p>Use the App ID from the store page, or paste a Steam link.</p>` +
-        `<label for="fAppid">Steam App ID or link</label><input id="fAppid" value="${esc(modal.fields.appid)}" placeholder="1245620">` +
-        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}" placeholder="Shown on the tile">` +
-        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
-    } else if (modal.step === 'key') {
-      body = `<h3>SteamGridDB</h3><p>GameNow downloads tile and banner artwork from SteamGridDB. ` +
-        `Get a free API key at steamgriddb.com: sign in, open Preferences, then API. Paste it here.</p>` +
-        `<label for="fKey">API key</label><input id="fKey" value="${esc(modal.fields.key)}" placeholder="Your SteamGridDB API key">` +
-        `<div class="modal-actions">${button('Cancel', 1)}${button('Save', 0, true)}</div>`;
-    } else if (modal.step === 'name') {
-      body = `<h3>Name this program</h3><p>${esc(modal.fields.path)}</p>` +
-        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}">` +
-        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
+        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
+    } else if (modal.step === 'programs') {
+      body = renderPrograms();
+    } else if (form()) {
+      body = renderForm();
+    }
+    const hints = modalHints();
+    if (hints.length) {
+      body += `<div class="hint modal-hint">` + hints.map(([key, label]) =>
+        `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs');
     $('modal').classList.remove('hidden');
+    const focused = card.querySelector('.picker-item.focus');
+    if (focused) focused.scrollIntoView({ block: 'nearest' });
     // Keep typed values in state so re-rendering does not lose them.
-    card.querySelectorAll('input').forEach((input) => {
+    card.querySelectorAll('input[data-field]').forEach((input) => {
       input.addEventListener('input', () => {
-        if (input.id === 'fAppid') modal.fields.appid = input.value;
-        if (input.id === 'fName') modal.fields.name = input.value;
-        if (input.id === 'fUrl') modal.fields.url = input.value;
-        if (input.id === 'fKey') modal.fields.key = input.value;
+        modal.fields[input.dataset.field] = input.value;
+        if (modal.osk && modal.osk.field === input.dataset.field) modal.osk.state = { ...modal.osk.state, value: input.value };
       });
+    });
+    card.querySelectorAll('.field[data-row]').forEach((box) => {
+      box.addEventListener('mousedown', () => { modal.row = Number(box.dataset.row); });
     });
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         modal.choice = Number(btn.dataset.choice);
+        if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         activateModal();
+      });
+    });
+    card.querySelectorAll('button[data-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [row, col] = btn.dataset.key.split(',').map(Number);
+        modal.osk.state = { ...modal.osk.state, row, col };
+        handleOsk('a');
+      });
+    });
+    card.querySelectorAll('button[data-index]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modal.index = Number(btn.dataset.index);
+        choosePrograms(programEntries()[modal.index]);
       });
     });
   }
 
   function handleModal(name) {
+    if (modal.osk) return handleOsk(name);
+    if (modal.step === 'programs') return handlePrograms(name);
+    if (form()) return handleForm(name);
     const count = modalButtonCount();
     const vertical = modal.kind === 'options';
     if (name === (vertical ? 'up' : 'left') || name === 'lt') modal.choice = Math.max(0, modal.choice - 1);
@@ -836,51 +1074,13 @@
       if (yes) yes();
       return;
     }
-
     if (modal.step === 'type') {
       if (modal.choice === 3) return closeModal();
-      if (modal.choice === 0) {
-        modal.step = 'steam';
-        modal.choice = 0;
-        return renderModal();
-      }
-      if (modal.choice === 2) {
-        modal.step = 'web';
-        modal.choice = 0;
-        return renderModal();
-      }
-      // Program: open the file picker in Python, then ask for a name.
-      return bridge().pick_exe().then((path) => {
-        if (!path) return;
-        modal.fields.path = path;
-        modal.fields.name = path.split(/[\\/]/).pop().replace(/\.exe$/i, '');
-        modal.step = 'name';
-        modal.choice = 0;
-        renderModal();
-      });
+      modal.fields = { appid: '', name: '', path: '', args: '', url: '' };   // nothing left over from a previous choice
+      if (modal.choice === 0) return startForm('steam');
+      if (modal.choice === 2) return startForm('web');
+      return openPrograms();
     }
-
-    if (modal.choice === 1) return closeModal();
-    if (modal.step === 'key') {
-      return bridge().set_griddb_key(modal.fields.key).then((r) => {
-        toast(r.message);
-        if (r.ok) { closeModal(); load(); }
-      });
-    }
-    const submit = modal.step === 'steam'
-      ? bridge().add_tile('steam', modal.fields.appid, modal.fields.name)
-      : modal.step === 'web'
-        ? bridge().add_tile('web', modal.fields.url, modal.fields.name)
-        : bridge().add_tile('program', modal.fields.path, modal.fields.name);
-    submit.then((r) => {
-      if (r.ok) {
-        closeModal();
-        toast(r.message);
-        load();
-      } else {
-        toast(r.message);
-      }
-    });
   }
 
   // --- startup -------------------------------------------------------------------------
