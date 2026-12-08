@@ -33,6 +33,17 @@
   <div class="toast" id="toast" role="status"></div>
   <div class="modal hidden" id="modal"><div class="modal-card glass" id="modalCard"></div></div>
 
+  <script>
+    // Show any script failure on the splash instead of leaving a silent blank screen.
+    window.addEventListener('error', function (e) {
+      var title = document.getElementById('heroTitle');
+      var sub = document.getElementById('heroSub');
+      if (!title || !sub) return;
+      title.textContent = 'GameNow could not start';
+      var where = e.filename ? e.filename.split('/').pop() + ':' + e.lineno : (e.target && e.target.src) || '';
+      sub.textContent = (e.message || 'Script error') + (where ? ' (' + where + ')' : '');
+    }, true);
+  </script>
   <script src="nav.js"></script>
   <script src="app.js"></script>
 </body>
