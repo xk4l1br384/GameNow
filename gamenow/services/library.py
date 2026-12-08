@@ -69,7 +69,7 @@ class LibraryMixin:
 
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
-               "action:shell": "shell"}
+               "action:shell": "shell", "action:edgeweb": "edgeweb"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -149,6 +149,13 @@ class LibraryMixin:
              "description": "Plays an intro when GameNow starts. To use your own video, save it as "
                             f"{BOOT_VIDEO}.",
              "color": "#e91e63"},
+            {"id": "action:edgeweb", "kind": "action", "name": "Websites in Edge",
+             "subtitle": "On" if self.settings["web_in_edge"] else "Off", "kicker": "Setting",
+             "glyph": "e",
+             "description": "Opens website tiles in Microsoft Edge, each with its own sign-in, "
+                            "with the controller as a mouse. Off: they open inside GameNow with "
+                            "controller navigation.",
+             "color": "#0078d4"},
             {"id": "action:menukey", "kind": "action", "name": "Quick menu buttons",
              "subtitle": padmodes.combo_label(self.settings["menu_buttons"]),
              "kicker": "Setting", "glyph": "\u2302",

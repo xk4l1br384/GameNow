@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { initial, reduce } = require('../../gamenow/web/nav.js');
+const nav = require('../../gamenow/web/nav.js');
+const { initial, reduce } = nav;
 
 const ctx = {
   items: {
@@ -96,4 +97,31 @@ test('settings and utility cards can be moved with X but not removed', () => {
   const r = reduce(s, 'right', c);
   assert.deepEqual(r.effects, [{ type: 'move', id: 'action:size', delta: 1 }]);
   assert.deepEqual(reduce({ ...initial(), section: 'settings' }, 'y', c).effects, []);
+});
+
+test('focusOn selects the launched tile in the current section', () => {
+  const items = { recent: [{ id: 'recent:b' }, { id: 'recent:a' }], games: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], apps: [{ id: 'p' }] };
+  const from = { section: 'games', zone: 'row', index: 0, moving: true };
+  assert.deepStrictEqual(nav.focusOn(from, items, 'c'), { section: 'games', zone: 'row', index: 2, moving: false });
+});
+
+test('focusOn follows a Recent shortcut after the list was reordered', () => {
+  const items = { recent: [{ id: 'recent:b' }, { id: 'recent:a' }], games: [{ id: 'a' }, { id: 'b' }] };
+  const s = nav.focusOn({ section: 'recent', zone: 'row', index: 1, moving: false }, items, 'recent:b');
+  assert.strictEqual(s.section, 'recent');
+  assert.strictEqual(s.index, 0);
+});
+
+test('focusOn finds the tile in another section, and matches a tile to its Recent shortcut', () => {
+  const items = { recent: [{ id: 'recent:p' }], games: [{ id: 'a' }], apps: [{ id: 'x' }, { id: 'p' }] };
+  const s = nav.focusOn({ section: 'games', zone: 'rail', index: 0, moving: false }, items, 'recent:p');
+  assert.deepStrictEqual([s.section, s.zone, s.index], ['recent', 'row', 0]);
+  const only = nav.focusOn({ section: 'games', zone: 'row', index: 0, moving: false }, { games: [{ id: 'a' }], apps: [{ id: 'p' }] }, 'recent:p');
+  assert.deepStrictEqual([only.section, only.index], ['apps', 0]);
+});
+
+test('focusOn leaves the selection alone when the item is gone', () => {
+  const from = { section: 'games', zone: 'row', index: 1, moving: false };
+  assert.strictEqual(nav.focusOn(from, { games: [{ id: 'a' }] }, 'zzz'), from);
+  assert.strictEqual(nav.focusOn(from, { games: [{ id: 'a' }] }, null), from);
 });

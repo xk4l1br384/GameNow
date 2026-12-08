@@ -21,6 +21,26 @@
     return { ...state, section: SECTIONS[i], index: 0, moving: false };
   }
 
+  // Select the item with this id (as used to start an app), so coming back from the app lands
+  // on the same tile even if lists were reordered meanwhile. Looks in the current section
+  // first, then the others. A Recent shortcut ("recent:<id>") and its tile match each other.
+  function focusOn(state, itemsBySection, id) {
+    if (!id || !itemsBySection) return state;
+    const bare = String(id).replace(/^recent:/, '');
+    const find = (section) => {
+      const list = itemsBySection[section] || [];
+      const exact = list.findIndex((it) => it.id === id);
+      return exact >= 0 ? exact : list.findIndex((it) => it.id === bare || it.id === 'recent:' + bare);
+    };
+    const here = find(state.section);
+    if (here >= 0) return { ...state, zone: 'row', index: here, moving: false };
+    for (const section of SECTIONS) {
+      const i = find(section);
+      if (i >= 0) return { ...state, section, zone: 'row', index: i, moving: false };
+    }
+    return state;
+  }
+
   function reduce(state, input, ctx) {
     const items = (ctx && ctx.items && ctx.items[state.section]) || [];
     const n = items.length;
@@ -93,7 +113,7 @@
     }
   }
 
-  const api = { SECTIONS, initial, reduce, clamp };
+  const api = { SECTIONS, initial, reduce, clamp, focusOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

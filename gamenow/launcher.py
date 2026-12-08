@@ -5,9 +5,10 @@ import ntpath
 import os
 import subprocess
 import time
+from pathlib import Path
 from typing import Callable, Iterable
 
-from . import config, win
+from . import config, steam_library, win
 
 BIG_PICTURE_URI = "steam://open/bigpicture"
 GRACE_SECONDS = 4.0          # game must stay gone this long before GameNow returns (covers launcher hand-offs)
@@ -145,7 +146,7 @@ def cmdline_probe(marker: str, exe_name: str,
         if cache["at"] is not None and now - cache["at"] < interval:
             return cache["value"]
         value = any((info.get("name") or "").lower() == exe_name
-                    and marker in " ".join(info.get("cmdline") or ()).lower()
+                    and marker in (" ".join(info.get("cmdline") or ()) + " ").lower()
                     for info in source())
         cache["at"] = now
         cache["value"] = value
@@ -163,6 +164,29 @@ EDGE_CANDIDATES = (
     r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe",
 )
 TV_PROFILE = config.APP_DIR / "edge-tv"
+WEB_PROFILES = config.APP_DIR / "edge-apps"   # one Edge profile per website item
+
+
+def web_profile(tile: config.Tile) -> Path:
+    """A website opened in Edge gets its own profile folder: Edge hands a second window with
+    the same profile to the process already running it, so a shared profile could not be
+    told apart (and closing one site would look like closing all of them)."""
+    safe = "".join(c for c in tile.id if c.isalnum() or c in "-_") or "site"
+    return WEB_PROFILES / safe
+
+
+def profile_marker(profile: Path) -> str:
+    """Text in Edge's command line that identifies one profile (the trailing space keeps
+    "edge-apps\\ab" from matching "edge-apps\\abc")."""
+    return f"--user-data-dir={profile} "
+
+
+def edge_profile(tile: config.Tile) -> Path | None:
+    if tile.kind == config.TV:
+        return TV_PROFILE
+    if tile.kind == config.WEB:
+        return web_profile(tile)
+    return None
 
 
 def edge_path(exists: Callable[[str], bool] = os.path.isfile) -> str | None:
@@ -179,6 +203,92 @@ def tv_command(edge: str, url: str, profile: str = str(TV_PROFILE)) -> list[str]
     return [edge, f"--app={url}", "--start-fullscreen", f"--user-data-dir={profile}",
             f"--user-agent={TV_USER_AGENT}", "--no-first-run", "--no-default-browser-check",
             "--disable-features=msEdgeSidebarV2,msHubApps"]
+
+
+def web_command(edge: str, url: str, profile: str) -> list[str]:
+    """Edge as a full-screen app window with the item's own profile (normal browser identity)."""
+    return [edge, f"--app={url}", "--start-fullscreen", f"--user-data-dir={profile}",
+            "--no-first-run", "--no-default-browser-check",
+            "--disable-features=msEdgeSidebarV2,msHubApps"]
+
+
+def steam_folder(appid: str) -> Path | None:
+    root = win.steam_path()
+    return steam_library.install_dir(root, appid) if root else None
+
+
+def folder_probe(folder: str, processes: Callable[[], Iterable[dict]] = _psutil_processes,
+                 clock: Callable[[], float] = time.time,
+                 interval: float = PROGRAM_SCAN_INTERVAL) -> Callable[[], bool]:
+    """Running while any process runs from inside `folder` (a Steam game's install folder)."""
+    prefix = _norm(folder) + "\\"
+    cache: dict = {"at": None, "value": False}
+
+    def probe() -> bool:
+        now = clock()
+        if cache["at"] is not None and now - cache["at"] < interval:
+            return cache["value"]
+        value = any(_norm(info.get("exe") or "").startswith(prefix) for info in processes())
+        cache["at"], cache["value"] = now, value
+        return value
+
+    return probe
+
+
+def steam_probe(appid: int, folder: str | None,
+                running_app_id: Callable[[], int] = win.running_app_id,
+                processes: Callable[[], Iterable[dict]] = _psutil_processes,
+                clock: Callable[[], float] = time.time) -> Callable[[], bool]:
+    """A Steam game is running while Steam reports it (RunningAppID) or, for games that never
+    set that, while a process runs from its install folder."""
+    in_folder = folder_probe(folder, processes, clock) if folder else (lambda: False)
+    return lambda: running_app_id() == appid or in_folder()
+
+
+def running_pids(tile: config.Tile, processes: Iterable[dict] | None = None,
+                 steam_dir: Callable[[str], Path | None] = steam_folder) -> list[int]:
+    """Processes of an item that is already running (for switching to it instead of starting
+    a second copy). `processes` items have pid, exe and, for Edge, name and cmdline."""
+    match = _matcher(tile, steam_dir)
+    if match is None:
+        return []
+    if processes is None:
+        processes = _all_processes(with_cmdline=edge_profile(tile) is not None)
+    return [info["pid"] for info in processes if match(info)]
+
+
+def _matcher(tile: config.Tile, steam_dir: Callable[[str], Path | None]) -> Callable[[dict], bool] | None:
+    if tile.kind == config.PROGRAM:
+        target = _norm(os.path.expandvars(tile.target))
+        return lambda info: bool(info.get("exe")) and _norm(info["exe"]) == target
+    if tile.kind == config.STORE:
+        marker = "\\windowsapps\\" + store_package_name(tile.target).lower() + "_"
+        return lambda info: marker in _norm(info.get("exe") or "x")
+    if tile.kind == config.STEAM:
+        folder = steam_dir(tile.target)
+        if folder is None:
+            return None
+        prefix = _norm(str(folder)) + "\\"
+        return lambda info: _norm(info.get("exe") or "").startswith(prefix)
+    profile = edge_profile(tile)
+    if profile is not None:
+        marker = profile_marker(profile).lower()
+        return lambda info: ((info.get("name") or "").lower() == "msedge.exe"
+                             and marker in (" ".join(info.get("cmdline") or ()) + " ").lower())
+    return None   # Big Picture: opening it again just brings it to the front
+
+
+def _all_processes(with_cmdline: bool) -> Iterable[dict]:
+    import psutil
+
+    for proc in psutil.process_iter(["pid", "exe", "name"]):
+        info = dict(proc.info)
+        if with_cmdline and (info.get("name") or "").lower() == "msedge.exe":
+            try:
+                info["cmdline"] = proc.cmdline()
+            except Exception:
+                info["cmdline"] = []
+        yield info
 
 
 def store_package_name(app_id: str) -> str:
@@ -201,7 +311,8 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         appid = int(tile.target)
         win.open_uri(f"steam://rungameid/{appid}")
         # Steam may need to start first, and may show an update or launch dialog.
-        return (lambda: win.running_app_id() == appid), 120.0
+        folder = steam_folder(tile.target)
+        return steam_probe(appid, str(folder) if folder else None), 120.0
 
     if tile.kind == config.PROGRAM:
         path = os.path.expandvars(tile.target)
@@ -221,6 +332,15 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
             raise FileNotFoundError("Microsoft Edge was not found on this PC")
         TV_PROFILE.mkdir(parents=True, exist_ok=True)
         subprocess.Popen(tv_command(edge, tile.target), env=win.child_env())
-        return cmdline_probe(str(TV_PROFILE), "msedge.exe"), 30.0
+        return cmdline_probe(profile_marker(TV_PROFILE), "msedge.exe"), 30.0
+
+    if tile.kind == config.WEB:   # only when websites open in Edge (see the Settings card)
+        edge = edge_path()
+        if edge is None:
+            raise FileNotFoundError("Microsoft Edge was not found on this PC")
+        profile = web_profile(tile)
+        profile.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(web_command(edge, tile.target, str(profile)), env=win.child_env())
+        return cmdline_probe(profile_marker(profile), "msedge.exe"), 30.0
 
     raise ValueError(f"unknown tile kind: {tile.kind!r}")

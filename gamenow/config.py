@@ -87,6 +87,7 @@ DEFAULT_SETTINGS = {
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
+    "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
     # they are still written, as a mirror, so an older GameNow keeps working after a rollback.
@@ -119,7 +120,7 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons
-    for flag in ("sounds", "boot_animation"):
+    for flag in ("sounds", "boot_animation", "web_in_edge"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if stored.get("dim_minutes") in DIM_CHOICES:

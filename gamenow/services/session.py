@@ -10,6 +10,7 @@ import time
 from .. import config, items, launcher, log, padmodes, stock, system, win
 from .common import (
     DEFAULT_PAD_MODES,
+    DESKTOP,
     LAUNCHER_TITLE,
     PAD_JS,
     SPLASH_AFTER_SEEN,
@@ -33,7 +34,8 @@ class SessionMixin:
             return {"message": "That item no longer exists.", "refresh": True}
         if self.launching is not None or self.hidden:
             return {"refresh": False}   # a launch is already under way
-        if tile.kind == config.WEB:
+        self._focus_after = item_id     # the tile to select again when the app ends
+        if tile.kind == config.WEB and not self.settings["web_in_edge"]:
             self._mark_recent(tile)
             return self._open_web(tile)
         if stock.is_stock(tile.id):
@@ -41,13 +43,16 @@ class SessionMixin:
             if isinstance(resolved, dict):
                 return resolved
             tile = resolved
+        if self._switch_to_running(tile):
+            return {"refresh": False}
         # Let the app (or the game Steam starts) come to the front over GameNow.
         system.allow_any_foreground()
         try:
             is_running, timeout = launcher.launch(tile)
         except (OSError, ValueError) as exc:
             log.write(f"launch failed for '{tile.name}': {exc}")
-            return {"message": f"Could not start {tile.name}: {exc}", "refresh": False}
+            return {"failed": self._failure(item_id, tile, str(exc)),
+                    "refresh": False}
         log.write(f"launching '{tile.name}' ({tile.kind}), controller mode {self._pad_mode(tile)}")
         self.watch = launcher.RunWatch(is_running, timeout)
         self.active_tile = tile
@@ -58,6 +63,44 @@ class SessionMixin:
         self.launching = tile
         return {"splash": tile.name, "refresh": False}
 
+    @property
+    def session_state(self) -> str:
+        """"starting" (launch screen up), "running" (an app or website is in front) or "idle"."""
+        if self.launching is not None:
+            return "starting"
+        if self.hidden or self.web_mode:
+            return "running"
+        return "idle"
+
+    def _failure(self, item_id: str, tile: config.Tile, message: str) -> dict:
+        """What the page needs for its Retry / Back prompt."""
+        return {"id": item_id, "name": tile.name, "message": message}
+
+    def _switch_to_running(self, tile: config.Tile) -> bool:
+        """If the item is already running, bring its window to the front instead of starting a
+        second copy. Returns True when it did."""
+        try:
+            pids = launcher.running_pids(tile)
+            hwnd = system.main_window(pids) if pids else 0
+        except Exception as exc:   # AccessDenied and friends: just launch normally
+            log.write(f"launch: could not check whether '{tile.name}' is running: {exc}")
+            return False
+        if not hwnd:
+            return False
+        log.write(f"launch: '{tile.name}' is already running; switching to it")
+        known = tuple(pids)
+        self.watch = launcher.RunWatch(lambda: any(system.pid_alive(p) for p in known), 5.0)
+        self.active_tile = tile
+        self._mark_recent(tile)
+        system.allow_any_foreground()
+        # Never hide windows from inside a call the page is waiting on; do it just after.
+        threading.Timer(0.05, self._enter_running, args=(hwnd,)).start()
+        return True
+
+    def _enter_running(self, hwnd: int) -> None:
+        self._hide()
+        system.force_foreground(hwnd)
+
     def _launch_step(self, now: float, cancel: bool) -> None:
         """While the launch screen is up: step aside once the app is in front."""
         watch = self.watch
@@ -65,11 +108,16 @@ class SessionMixin:
             self._end_splash()
             return
         if watch.poll() and not watch.seen:
-            name = self.launching.name if self.launching else "The app"
+            tile = self.launching
+            name = tile.name if tile else "The app"
             log.write(f"launch: '{name}' did not start within the time limit")
             self.watch = None
+            self.active_tile = None
             self._end_splash()
-            self._toast(f"{name} did not start.")
+            failure = self._failure(self._focus_after or (tile.id if tile else ""), tile or DESKTOP,
+                                    "It did not start within the time limit. Check that it is installed, "
+                                    "then try again.")
+            self._run_js(f"window.gn && window.gn.launchFailed({json.dumps(failure)})")
             return
         if watch.seen and self._launch_seen_at is None:
             self._launch_seen_at = now
@@ -104,6 +152,8 @@ class SessionMixin:
             return mode
         if tile.kind == config.TV:
             return padmodes.KEYS
+        if tile.kind == config.WEB:   # a website in Edge: most sites are made for a mouse
+            return padmodes.MOUSE
         if tile.id in DEFAULT_PAD_MODES:
             return DEFAULT_PAD_MODES[tile.id]
         if self.registry.item(tile).controller_support == items.MOUSE_FALLBACK:
@@ -258,6 +308,7 @@ class SessionMixin:
             self.window.hide()
 
     def _restore(self) -> None:
+        focus, self._focus_after = self._focus_after, None
         self.hidden = False
         self.watch = None
         self.launching = None
@@ -266,7 +317,9 @@ class SessionMixin:
             self.window.show()
             # Windows keeps the last app in front unless GameNow insists.
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
-            self._run_js("window.gn && window.gn.splash(null); window.gn && window.gn.refresh()")
+            # Reload, then select the tile the app was started from.
+            self._run_js("window.gn && window.gn.splash(null); "
+                         f"window.gn && window.gn.restored({json.dumps(focus)})")
         threading.Thread(target=self._load_steam_history, daemon=True).start()
 
     def _hwnd(self, title: str) -> int:

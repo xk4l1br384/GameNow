@@ -25,6 +25,7 @@
     dim: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
     boot: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     menukey: '<rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/><path d="M9 3.5h6"/>',
+    edgeweb: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5s1.3-6.1 3.9-8.5z"/>',
     shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     exit: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
   };
@@ -267,6 +268,7 @@
     if (e.type === 'activate') {
       bridge().activate(e.id).then((r) => {
         if (r.splash) return splash(r.splash);
+        if (r.failed) return launchFailed(r.failed);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'capture') return openCapture(r.label);
@@ -490,8 +492,25 @@
   // --- modals --------------------------------------------------------------------------
 
   function openConfirm(opts, onYes) {
-    modal = { kind: 'confirm', title: opts.title, text: opts.text, yes: opts.yes || 'OK', onYes, choice: 0 };
+    modal = { kind: 'confirm', title: opts.title, text: opts.text, yes: opts.yes || 'OK',
+      no: opts.no || 'Cancel', onYes, choice: opts.choice || 0 };
     renderModal();
+  }
+
+  // An app did not start: offer to try again. Retry is selected, so A retries and B goes back.
+  function launchFailed(f) {
+    splash(null);
+    openConfirm({ title: `${f.name} did not start`, text: f.message, yes: 'Retry', no: 'Back', choice: 1 },
+      () => runEffect({ type: 'activate', id: f.id }));
+  }
+
+  // Back from an app: reload, then select the tile it was started from.
+  function restored(id) {
+    return load().then(() => {
+      if (!data || modal) return;
+      st = NAV.focusOn(st, data.items, id);
+      render();
+    });
   }
 
   function openAdd() {
@@ -545,7 +564,7 @@
         `<div class="modal-actions">${button('Reset to View + LB + RB', 1)}${button('Cancel', 0)}</div>`;
     } else if (modal.kind === 'confirm') {
       body = `<h3>${esc(modal.title)}</h3><p>${esc(modal.text)}</p>` +
-        `<div class="modal-actions">${button('Cancel', 0)}${button(modal.yes, 1, true)}</div>`;
+        `<div class="modal-actions">${button(modal.no, 0)}${button(modal.yes, 1, true)}</div>`;
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
         `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
@@ -674,6 +693,8 @@
     toast: (message) => toast(message),
     splash,
     captured,
+    launchFailed,
+    restored,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

@@ -62,8 +62,8 @@ class SettingsMixin:
             self.settings["menu_buttons"] = padmodes.CHORD
             self._save()
             return {"message": f"Quick menu: {padmodes.combo_label(padmodes.CHORD)}."}
-        if action in ("sounds", "boot"):
-            key = {"sounds": "sounds", "boot": "boot_animation"}[action]
+        if action in ("sounds", "boot", "edgeweb"):
+            key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge"}[action]
             self.settings[key] = not self.settings[key]
             self._save()
             return {}

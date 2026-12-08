@@ -98,7 +98,16 @@ Escape, X is Space, LB/RB are Page Up/Down and Start is play/pause.
 
 **Launch screen.** "Launching *name*..." covers the launcher until the game or app is on screen,
 instead of flashing the desktop. Press B to dismiss it early. When the app exits, GameNow comes back
-to the front.
+to the front with the tile you started it from selected.
+
+**Sessions.** GameNow knows a game is running from Steam itself or, for games Steam does not report,
+from any program running in the game's install folder. If you pick something that is already running
+(after returning with *Back to GameNow*, for example), GameNow switches to it instead of starting a
+second copy. If something does not start, a prompt offers **Retry** (A) or **Back** (B).
+
+**Websites in Edge** (Settings, off by default) opens website tiles in Microsoft Edge as full-screen
+apps, each with its own profile and sign-in, with the controller as a mouse. When off, websites open
+inside GameNow with controller navigation.
 
 **YouTube (TV).** The YouTube tile opens YouTube's TV interface in Microsoft Edge, full screen, with
 its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close it from the quick

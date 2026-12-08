@@ -44,6 +44,7 @@
       { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: 'Large', description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
+      { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
       { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'View + LB + RB', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
       { id: 'action:sounds', kind: 'action', name: 'Sounds', subtitle: 'Off', toggle: false, description: 'Clicks.', kicker: 'Setting', glyph: 'S', color: '#f0b400' },
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
@@ -77,7 +78,14 @@
         }
         if (id.startsWith('action:')) return ok({ refresh: true });
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
-        setTimeout(() => window.gn.splash(null), 2500);
+        // "Pixel Quest" never starts, to preview the Retry / Back prompt.
+        if (t && t.id === 't6') {
+          setTimeout(() => window.gn.launchFailed({ id, name: t.name,
+            message: 'It did not start within the time limit. Check that it is installed, then try again.' }), 2500);
+          return ok({ splash: t.name, refresh: false });
+        }
+        // Everything else "runs" briefly, then GameNow comes back to the same tile.
+        setTimeout(() => { window.gn.splash(null); window.gn.restored(id); }, 2500);
         return ok({ splash: t ? t.name : 'Game', refresh: false });
       },
       status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi' }),

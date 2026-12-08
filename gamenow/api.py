@@ -53,6 +53,7 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin)
         self.launching: config.Tile | None = None
         self._launch_seen_at: float | None = None
         self.active_tile: config.Tile | None = None   # the app GameNow last started
+        self._focus_after: str | None = None   # item id to select again when the app ends
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False

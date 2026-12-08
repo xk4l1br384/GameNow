@@ -55,6 +55,20 @@ def installed_games(steam_root: Path) -> list[tuple[str, str]]:
     return sorted(found.items(), key=lambda kv: kv[1].lower())
 
 
+def install_dir(steam_root: Path, appid: str) -> Path | None:
+    """Folder a Steam game is installed in (steamapps/common/<installdir>), if installed."""
+    for library in library_folders(steam_root):
+        acf = library / "steamapps" / f"appmanifest_{appid}.acf"
+        try:
+            state = vdf.parse(_read(acf)).get("AppState", {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        folder = str(state.get("installdir", "")).strip() if isinstance(state, dict) else ""
+        if folder:
+            return library / "steamapps" / "common" / folder
+    return None
+
+
 # --- recently played -----------------------------------------------------------------------
 
 def _get(d, *keys):

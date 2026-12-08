@@ -242,6 +242,15 @@ def windows_of(pid: int) -> list[int]:
     return found
 
 
+def main_window(pids: list[int]) -> int:
+    """The first visible, titled top-level window of any of these processes, or 0."""
+    for pid in pids:
+        for hwnd in windows_of(pid):
+            if window_title(hwnd).strip():
+                return hwnd
+    return 0
+
+
 def allow_any_foreground() -> None:
     """Let whatever GameNow starts next take the foreground (Windows otherwise refuses
     processes that were not started by the foreground app, such as games started by Steam)."""
