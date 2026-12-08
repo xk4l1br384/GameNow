@@ -5,6 +5,9 @@ on:
   push:
     branches: [ccr-116640f8-8ttxpi, main]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -15,11 +18,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyInstaller
+      - name: Install dependencies
         run: python -m pip install --upgrade pyinstaller -r requirements.txt
 
       - name: Run unit tests
         run: python -m unittest discover -s tests
+
+      - name: Stamp build id
+        shell: pwsh
+        run: Set-Content -Path gamenow\build_info.py -Value "BUILD_ID = '$env:GITHUB_SHA'" -Encoding ascii
 
       - name: Build exe
         run: >
@@ -34,3 +41,15 @@ jobs:
         with:
           name: GameNow
           path: dist/GameNow.exe
+
+      - name: Publish release for in-app updates
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = $env:GITHUB_SHA
+          $tag = "build-$($sha.Substring(0,7))"
+          $hash = (Get-FileHash dist\GameNow.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path notes.md -Value "Automated build from $sha`n`nSHA256: $hash"
+          gh release create $tag dist\GameNow.exe --repo ${{ github.repository }} --target $sha --title "GameNow $tag" --notes-file notes.md

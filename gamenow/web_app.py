@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import config, hotkey, icons, launcher, log, sections, steam_library, win
+from . import config, hotkey, icons, launcher, log, sections, steam_library, updater, win
+from .build_info import BUILD_ID
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX_HTML = WEB_DIR / "index.html"
@@ -64,6 +65,8 @@ class Api:
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
         self.web_mode = False          # True while a website is shown full screen
+        self.update: updater.UpdateInfo | None = None
+        self.update_status = "Not checked"
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
@@ -106,6 +109,10 @@ class Api:
             {"id": "action:startup", "kind": "action", "name": "Start with Windows",
              "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
              "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
+            {"id": "action:update", "kind": "action", "name": "Update GameNow",
+             "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
+             "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
+             "color": "#4caf50"},
             {"id": "action:exit", "kind": "action", "name": "Exit GameNow",
              "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
              "description": "Closes GameNow.", "color": "#ff4d6d"},
@@ -179,6 +186,9 @@ class Api:
             return {}
         if action == "startup":
             return {"message": self._toggle_startup()}
+        if action == "update":
+            threading.Thread(target=self._check_and_update, args=(False,), daemon=True).start()
+            return {"refresh": False}
         if action == "exit":
             if self.window is not None:
                 self.window.destroy()
@@ -302,6 +312,64 @@ class Api:
             self.window.show()
             self._run_js("window.gn && window.gn.refresh()")
 
+    def _toast(self, message: str) -> None:
+        self._run_js(f"window.gn && window.gn.toast({json.dumps(message)})")
+
+    def _set_update_status(self, status: str) -> None:
+        self.update_status = status
+        self._run_js("window.gn && window.gn.refresh()")
+
+    def _check_and_update(self, auto: bool) -> None:
+        """auto=True: startup check, only reports. auto=False: from Settings, installs when found."""
+        token = updater.read_token()
+        self._set_update_status("Checking...")
+        try:
+            info = updater.fetch_latest(token)
+        except updater.UpdateError as exc:
+            self._set_update_status("Check failed")
+            self._toast(str(exc))
+            return
+        if info is None:
+            self._set_update_status("No build published yet")
+            if not auto:
+                self._toast("No published build was found on GitHub.")
+            return
+        if not updater.is_newer(BUILD_ID, info.tag):
+            self._set_update_status("Up to date")
+            if not auto:
+                self._toast("GameNow is up to date.")
+            return
+
+        self.update = info
+        if auto:
+            self._set_update_status("Update available")
+            self._toast("An update is available. Open Settings and choose Update GameNow.")
+            return
+        if not updater.is_frozen():
+            self._set_update_status("Update available")
+            self._toast("This is a source run. Build the exe to install updates.")
+            return
+
+        self._set_update_status("Downloading...")
+        dest = config.APP_DIR / "GameNow.new.exe"
+        try:
+            updater.download(info, token, dest)
+        except updater.UpdateError as exc:
+            self._set_update_status("Download failed")
+            self._toast(str(exc))
+            return
+        self._toast("Update downloaded. GameNow will restart.")
+        time.sleep(1.5)  # give the toast a moment on screen
+        try:
+            updater.apply_update(dest, Path(sys.executable))
+        except OSError as exc:
+            log.write(f"could not start update helper: {exc}")
+            self._set_update_status("Install failed")
+            self._toast(f"Could not install the update: {exc}")
+            return
+        if self.window is not None:
+            self.window.destroy()
+
     def _run_js(self, script: str) -> None:
         if self.window is None:
             return
@@ -316,8 +384,9 @@ class Api:
     # --- background work -----------------------------------------------------------------
 
     def on_started(self) -> None:
-        """Runs once the window exists: starts the controller and recall loop."""
+        """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
         threading.Thread(target=self._input_loop, daemon=True).start()
+        threading.Thread(target=self._check_and_update, args=(True,), daemon=True).start()
 
     def _input_loop(self) -> None:
         controller = win.Controller()

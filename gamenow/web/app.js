@@ -343,6 +343,7 @@
   window.gn = {
     onInput,
     refresh: () => load(),
+    toast: (message) => toast(message),
   };
 
   if (window.pywebview && window.pywebview.api) load();

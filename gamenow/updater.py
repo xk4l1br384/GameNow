@@ -1,0 +1,160 @@
+"""In-app updates.
+
+Each push to the branch publishes a GitHub Release tagged build-<sha7> with GameNow.exe and its
+SHA-256 in the release notes. The app compares that tag with its own build stamp, downloads the
+new exe, verifies the checksum, then a small helper script swaps the file after GameNow exits.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import NamedTuple
+
+from . import config, log
+
+REPO = "xk4l1br384/GameNow"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+ASSET_NAME = "GameNow.exe"
+TOKEN_PATH = config.APP_DIR / "update_token.txt"
+
+DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+class UpdateError(Exception):
+    pass
+
+
+class UpdateInfo(NamedTuple):
+    tag: str
+    asset_url: str   # API url for the asset (works with a token for private repos)
+    sha256: str      # expected checksum, '' if the release did not list one
+
+
+def is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def read_token() -> str:
+    try:
+        return TOKEN_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def parse_release(data: dict) -> UpdateInfo | None:
+    tag = str(data.get("tag_name") or "")
+    assets = [a for a in data.get("assets") or [] if a.get("name") == ASSET_NAME]
+    if not tag.startswith("build-") or not assets:
+        return None
+    match = re.search(r"SHA256:\s*([0-9a-fA-F]{64})", str(data.get("body") or ""))
+    return UpdateInfo(tag, str(assets[0].get("url") or ""), match.group(1).lower() if match else "")
+
+
+def is_newer(build_id: str, tag: str) -> bool:
+    """True when the published build is not the one this copy was built from."""
+    return tag != f"build-{build_id[:7]}"
+
+
+def _headers(token: str, accept: str) -> dict:
+    headers = {"Accept": accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "GameNow-updater"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _http_error(exc: urllib.error.HTTPError) -> UpdateError:
+    if exc.code in (401, 403, 404):
+        return UpdateError("GitHub refused the request. For a private repo, add an access token "
+                           f"to {TOKEN_PATH} (see README).")
+    return UpdateError(f"GitHub returned an error ({exc.code}).")
+
+
+def fetch_latest(token: str, timeout: float = 15) -> UpdateInfo | None:
+    req = urllib.request.Request(LATEST_URL, headers=_headers(token, "application/vnd.github+json"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.load(resp)
+    except urllib.error.HTTPError as exc:
+        raise _http_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        raise UpdateError("Could not reach GitHub. Check the internet connection.") from exc
+    return parse_release(data)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Stop at the first redirect so the token is never sent to the file host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_no_redirect = urllib.request.build_opener(_NoRedirect)
+
+
+def download(info: UpdateInfo, token: str, dest: Path, timeout: float = 60) -> None:
+    """Download the release exe to dest and check its SHA-256. Raises UpdateError on failure."""
+    req = urllib.request.Request(info.asset_url, headers=_headers(token, "application/octet-stream"))
+    try:
+        try:
+            resp = _no_redirect.open(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (301, 302, 303, 307, 308):
+                raise _http_error(exc) from exc
+            location = exc.headers.get("Location")
+            if not location:
+                raise UpdateError("GitHub sent a redirect without a location.") from exc
+            # The file host uses its own signed URL: fetch it without the GitHub token.
+            resp = urllib.request.urlopen(
+                urllib.request.Request(location, headers={"User-Agent": "GameNow-updater"}), timeout=timeout)
+        digest = hashlib.sha256()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with resp, dest.open("wb") as out:
+            while True:
+                chunk = resp.read(1 << 16)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+    except (OSError, ValueError) as exc:
+        dest.unlink(missing_ok=True)
+        raise UpdateError(f"Download failed: {exc}") from exc
+
+    actual = digest.hexdigest()
+    if info.sha256 and actual != info.sha256:
+        dest.unlink(missing_ok=True)
+        log.write(f"update checksum mismatch: expected {info.sha256}, got {actual}")
+        raise UpdateError("The download did not match the published checksum. Nothing was installed.")
+    log.write(f"downloaded {info.tag} to {dest} (sha256 {actual})")
+
+
+def build_swap_script(new_exe: Path, target_exe: Path, pid: int) -> str:
+    """Batch file: wait for GameNow to exit, replace the exe, start it again, delete itself."""
+    return (
+        "@echo off\r\n"
+        ":wait\r\n"
+        f'tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL\r\n'
+        "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
+        ":move\r\n"
+        f'move /Y "{new_exe}" "{target_exe}" >NUL 2>&1\r\n'
+        "if errorlevel 1 (timeout /t 1 /nobreak >NUL & goto move)\r\n"
+        f'start "" "{target_exe}"\r\n'
+        'del "%~f0"\r\n'
+    )
+
+
+def apply_update(new_exe: Path, target_exe: Path) -> None:
+    """Start the helper. The caller should close GameNow straight after this returns."""
+    script = config.APP_DIR / "apply_update.bat"
+    script.write_text(build_swap_script(new_exe, target_exe, os.getpid()), encoding="utf-8")
+    subprocess.Popen(["cmd", "/c", str(script)], close_fds=True,
+                     creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+    log.write(f"update helper started for {target_exe}")

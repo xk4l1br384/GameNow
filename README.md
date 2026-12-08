@@ -48,6 +48,17 @@ Notes:
 - The exe is unsigned, so Windows SmartScreen may warn on first run ("More info" → "Run anyway").
 - Your settings and icons still live in `%APPDATA%\GameNow`, so they survive rebuilding the exe.
 
+## Updating GameNow
+
+GameNow can update itself. Every push to the branch publishes a GitHub Release with the new `GameNow.exe`.
+
+- **Settings → Update GameNow** checks for a newer build, downloads it, checks its SHA-256, and restarts GameNow on the new version.
+- GameNow also checks once at startup and shows a notice if an update is available.
+
+**The repo is private, so the mini PC needs a GitHub access token.** Create a fine-grained personal access token with *Contents: Read-only* on `xk4l1br384/GameNow`, then save it as a single line in `%APPDATA%\GameNow\update_token.txt`. Without it, the update check reports that GitHub refused the request.
+
+Updates only install from the built `GameNow.exe`. Running from source just checks and reports.
+
 ## Steam Controller
 
 GameNow reads controllers through **XInput**. Steam Input presents a Steam Controller to Windows as
@@ -91,6 +102,8 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
 | `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
 | `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
+| `gamenow/updater.py` | In-app updates from GitHub Releases |
+| `gamenow/build_info.py` | Build stamp (CI sets it to the commit SHA) |
 | `gamenow/web/index.html`, `gamenow/web/style.css`, `gamenow/web/app.js` | The screen |
 | `gamenow/web/nav.js` | Navigation logic (pure, tested in Node) |
 | `gamenow/web/preview.html`, `gamenow/web/mock.js` | Browser-only preview with sample data (not used by the app) |
