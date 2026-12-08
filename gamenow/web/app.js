@@ -413,7 +413,7 @@
     const parts = [];
     if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X move', 'Y remove');
     else if (st.section === 'recent') parts.push('A launch');
-    else parts.push('A select');
+    else parts.push('A select', 'X move');
     parts.push('LB / RB sections');
     if (data.menuLabel) parts.push(data.menuLabel);
     if (data.recall) parts.push(data.recallLabel);

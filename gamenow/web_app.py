@@ -181,6 +181,7 @@ class Api:
     def _items(self, section: str) -> list[dict]:
         items = self._section_items(section)
         if section in (sections.UTILITIES, sections.SETTINGS):
+            items = arrange(items, self.settings["action_order"].get(section, []))
             for item in items:
                 self._decorate_action(item)
         return items
@@ -835,7 +836,10 @@ class Api:
         return {"ok": True, "message": f"Key saved. Fetching artwork for {count} tile(s)..."}
 
     def move(self, tile_id: str, delta: int) -> dict:
-        """Swap a tile with its nearest neighbour in the same section (X + left/right)."""
+        """Swap a tile with its nearest neighbour in the same section (X + left/right).
+        Utilities and Settings cards are rearranged the same way, by remembered order."""
+        if tile_id.startswith("action:"):
+            return self._move_action(tile_id, delta)
         idx = next((i for i, t in enumerate(self.tiles) if t.id == tile_id), None)
         if idx is None:
             return {"ok": False}
@@ -848,6 +852,20 @@ class Api:
             self.tiles[idx], self.tiles[j] = self.tiles[j], self.tiles[idx]
             self._save()
         return {"ok": True}
+
+    def _move_action(self, action_id: str, delta: int) -> dict:
+        for section in (sections.UTILITIES, sections.SETTINGS):
+            ids = [item["id"] for item in self._items(section)]
+            if action_id not in ids:
+                continue
+            i = ids.index(action_id)
+            j = i + (1 if delta > 0 else -1)
+            if 0 <= j < len(ids):
+                ids[i], ids[j] = ids[j], ids[i]
+                self.settings["action_order"][section] = ids
+                self._save()
+            return {"ok": True}
+        return {"ok": False}
 
     # --- internals -----------------------------------------------------------------------
 
@@ -1530,6 +1548,13 @@ def _since_launch() -> str:
         return f"{time.time() - start:.1f}s"
     except Exception:
         return "unknown"
+
+
+def arrange(items: list[dict], order: list[str]) -> list[dict]:
+    """Items in the player's saved order; ones not in it (new settings) keep their place at
+    the end, in their default order."""
+    rank = {item_id: i for i, item_id in enumerate(order)}
+    return sorted(items, key=lambda item: (item["id"] not in rank, rank.get(item["id"], 0)))
 
 
 def boot_info(enabled: bool, video: Path) -> dict:

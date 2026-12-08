@@ -290,3 +290,22 @@ class SettingsLoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActionOrderTests(unittest.TestCase):
+    def test_settings_cards_move_and_order_persists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            api = Api(config_path=path, start_threads=False)
+            ids = [i["id"] for i in api.state()["items"]["settings"]]
+            api.move(ids[0], 1)
+            reloaded = Api(config_path=path, start_threads=False)
+            moved = [i["id"] for i in reloaded.state()["items"]["settings"]]
+            self.assertEqual(moved[:2], [ids[1], ids[0]])
+            self.assertEqual(sorted(moved), sorted(ids))
+            reloaded.move(moved[0], -1)   # already first: nothing changes
+            self.assertEqual([i["id"] for i in reloaded.state()["items"]["settings"]], moved)
+
+    def test_arrange_keeps_new_items_at_the_end(self):
+        items = [{"id": "a"}, {"id": "b"}, {"id": "new"}, {"id": "c"}]
+        self.assertEqual([i["id"] for i in web_app.arrange(items, ["c", "a", "b"])], ["c", "a", "b", "new"])

@@ -27,6 +27,8 @@
     const cur = items[clamp(state.index, n)];
     // Recent items are shortcuts (fixed): they launch, but cannot be moved or removed.
     const isTile = !!cur && cur.kind === 'tile' && !cur.fixed;
+    // Utilities and Settings cards can be rearranged too, but not removed.
+    const movable = isTile || (!!cur && cur.kind === 'action' && !cur.fixed);
     const effects = [];
     const s = { ...state };
 
@@ -47,7 +49,7 @@
     switch (input) {
       case 'left':
         if (s.moving) {
-          if (isTile && s.index > 0) {
+          if (movable && s.index > 0) {
             effects.push({ type: 'move', id: cur.id, delta: -1 });
             s.index -= 1;
           }
@@ -59,7 +61,7 @@
 
       case 'right':
         if (s.moving) {
-          if (isTile && s.index < n - 1) {
+          if (movable && s.index < n - 1) {
             effects.push({ type: 'move', id: cur.id, delta: 1 });
             s.index += 1;
           }
@@ -83,7 +85,7 @@
         return { state: s, effects };
 
       case 'x':
-        if (isTile) s.moving = !s.moving;
+        if (movable) s.moving = !s.moving;
         return { state: s, effects };
 
       default:

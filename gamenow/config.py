@@ -89,6 +89,7 @@ DEFAULT_SETTINGS = {
     "menu_buttons": 0x0310,    # XInput buttons that open the quick menu (LB+RB+Start)
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
+    "action_order": {},        # section -> action ids in the order the player arranged them
 }
 TILE_SIZES = ("small", "large")
 THEMES = ("dark", "light")
@@ -123,6 +124,10 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     modes = stored.get("pad_modes")
     if isinstance(modes, dict):
         settings["pad_modes"] = {str(k): v for k, v in modes.items() if v in PAD_MODES}
+    order = stored.get("action_order")
+    if isinstance(order, dict):
+        settings["action_order"] = {str(k): [str(i) for i in v] for k, v in order.items()
+                                    if isinstance(v, list)}
     recent = stored.get("recent")
     if isinstance(recent, dict):
         settings["recent"] = {str(k): int(v) for k, v in recent.items()

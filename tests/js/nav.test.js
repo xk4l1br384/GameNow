@@ -84,3 +84,16 @@ test('recent shortcuts launch but cannot be removed or moved', () => {
   assert.deepEqual(reduce(s, 'y', ctx).effects, []);
   assert.equal(reduce(s, 'x', ctx).state.moving, false);
 });
+
+test('settings and utility cards can be moved with X but not removed', () => {
+  const c = { items: { ...ctx.items, settings: [
+    { id: 'action:size', kind: 'action', name: 'Size' },
+    { id: 'action:theme', kind: 'action', name: 'Theme' },
+  ] } };
+  let s = { ...initial(), section: 'settings' };
+  s = reduce(s, 'x', c).state;
+  assert.equal(s.moving, true);
+  const r = reduce(s, 'right', c);
+  assert.deepEqual(r.effects, [{ type: 'move', id: 'action:size', delta: 1 }]);
+  assert.deepEqual(reduce({ ...initial(), section: 'settings' }, 'y', c).effects, []);
+});
