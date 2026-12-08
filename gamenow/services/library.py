@@ -205,7 +205,38 @@ class LibraryMixin:
         item = self.registry.item(tile, self.item_state.get(tile.id))
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
-                "playCount": item.play_count}
+                "playCount": item.play_count, "padMode": self._pad_mode(tile)}
+
+    # Categories the player can pick from the options menu (System is GameNow's own).
+    PICKABLE_CATEGORIES = (items.GAME, items.VIDEO, items.MUSIC, items.APP)
+
+    def item_action(self, item_id: str, action: str) -> dict:
+        """The X options menu: "favorite" toggles, "category" and "padmode" step to the next
+        choice. Works for Recent shortcuts too (they share the tile's state)."""
+        tile_id = item_id.split(":", 1)[1] if item_id.startswith("recent:") else item_id
+        tile = self._tile(tile_id) or self._recent_tile(tile_id)
+        if tile is None:
+            return {"ok": False, "message": "That item no longer exists.", "refresh": True}
+        state = self.item_state
+        if action == "favorite":
+            favorite = not state.get(tile.id).favorite
+            state.set_favorite(tile.id, favorite)
+            message = f"{tile.name} {'added to' if favorite else 'removed from'} favourites."
+        elif action == "category":
+            current = self.registry.item(tile, state.get(tile.id)).category
+            choices = self.PICKABLE_CATEGORIES
+            nxt = choices[(choices.index(current) + 1) % len(choices)] if current in choices else choices[0]
+            # Back to the provider's own choice when the cycle reaches it, so it stays automatic.
+            default = self.registry.item(tile).category
+            state.set_category(tile.id, "" if nxt == default else nxt)
+            message = ""
+        elif action == "padmode":
+            state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
+            message = ""
+        else:
+            return {"ok": False, "message": "Unknown option."}
+        self._save()
+        return {"ok": True, "message": message, "refresh": True}
 
     def library(self) -> list[items.Item]:
         """Every stored tile as a registry item (with artwork), for the dashboard and tests."""

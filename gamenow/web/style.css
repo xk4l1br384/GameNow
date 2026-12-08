@@ -221,6 +221,16 @@ body[data-size="small"] .card .label { font-size: 1vw; }
 .modal-actions button.focus { border-color: var(--focus); background: var(--card-focus); }
 .modal-actions button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .modal-actions button.primary.focus { border-color: #fff; }
+.options { display: flex; flex-direction: column; gap: 1vh; min-width: 30vw; }
+.options .option {
+  display: flex; align-items: center; justify-content: space-between; gap: 2vw;
+  padding: 1.6vh 1.4vw; border-radius: 14px; border: 2px solid transparent;
+  background: var(--card); color: var(--text); font: inherit; font-size: 1.3vw; text-align: left; cursor: pointer;
+  transition: background .15s, border-color .15s, transform .15s;
+}
+.options .option em { font-style: normal; color: var(--accent); font-weight: 600; }
+.options .option.focus { border-color: var(--focus); background: var(--card-focus); transform: translateX(.4vw); }
+.options .option.danger span { color: #ff6b81; }
 
 body[data-theme="light"] .hero-art { filter: blur(22px) brightness(1.5) saturate(.7); opacity: .4; }
 body[data-theme="light"] .hero { background: var(--glass); }

@@ -1,14 +1,34 @@
 // Pure navigation logic for the GameNow front end. No DOM access, so it can be tested in Node.
 //
-// State: { section, zone: 'rail' | 'row', index, moving }
-// Input names: up, down, left, right, a, b, x, y, lb, rb
+// State: { section, zone: 'rail' | 'row', index, moving, stack }
+//   stack: places to come back to (focus stack), newest last: [{ section, zone, index }]
+// Input names: up, down, left, right, a, b, x, y, lb, rb, lt, rt, view, startmove (from the options menu)
+//   A select · B back · X item options · Y search · LB/RB sections · LT/RT a page of tiles
+//   View: Settings, and View or B again returns to exactly where you were
 // Returns { state, effects }. Effects are requests for the app to carry out:
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
+//   | { type: 'options', id, name } | { type: 'search' }
 (function (root) {
   const SECTIONS = ['recent', 'games', 'apps', 'utilities', 'settings'];
 
   function initial() {
-    return { section: 'games', zone: 'row', index: 0, moving: false };
+    return { section: 'games', zone: 'row', index: 0, moving: false, stack: [] };
+  }
+
+  const PAGE = 5;          // tiles per LT / RT jump
+  const STACK_MAX = 8;
+
+  // Focus stack: remember where we are before going somewhere temporary, and come back.
+  function push(state) {
+    const place = { section: state.section, zone: state.zone, index: state.index };
+    return { ...state, stack: [...(state.stack || []), place].slice(-STACK_MAX) };
+  }
+
+  function pop(state) {
+    const stack = state.stack || [];
+    if (!stack.length) return state;
+    const place = stack[stack.length - 1];
+    return { ...state, ...place, moving: false, stack: stack.slice(0, -1) };
   }
 
   function clamp(i, n) {
@@ -18,7 +38,8 @@
 
   function changeSection(state, delta) {
     const i = clamp(SECTIONS.indexOf(state.section) + delta, SECTIONS.length);
-    return { ...state, section: SECTIONS[i], index: 0, moving: false };
+    // Moving on by hand means the remembered places no longer apply.
+    return { ...state, section: SECTIONS[i], index: 0, moving: false, stack: [] };
   }
 
   // Select the item with this id (as used to start an app), so coming back from the app lands
@@ -52,9 +73,32 @@
     const effects = [];
     const s = { ...state };
 
+    // While moving a tile, A, B and X put it down (left/right keep moving it).
+    if (s.moving && (input === 'a' || input === 'b' || input === 'x')) {
+      return { state: { ...s, moving: false }, effects };
+    }
+
     // Section switching works from either zone.
     if (input === 'lb') return { state: changeSection(s, -1), effects };
     if (input === 'rb') return { state: changeSection(s, 1), effects };
+
+    // View: Settings, then View again (or B) returns to the exact tile you left.
+    if (input === 'view') {
+      if (s.section === 'settings' && (s.stack || []).length) return { state: pop(s), effects };
+      if (s.section === 'settings') return { state: s, effects };
+      return { state: { ...push(s), section: 'settings', zone: 'row', index: 0, moving: false }, effects };
+    }
+
+    if (input === 'y') {
+      effects.push({ type: 'search' });
+      return { state: s, effects };
+    }
+
+    // "Move" chosen in the options menu: left/right now move the tile.
+    if (input === 'startmove') {
+      if (s.zone === 'row' && movable) s.moving = true;
+      return { state: s, effects };
+    }
 
     if (s.zone === 'rail') {
       if (input === 'up') return { state: changeSection(s, -1), effects };
@@ -98,14 +142,17 @@
         return { state: s, effects };
 
       case 'b':
+        if ((s.stack || []).length) return { state: pop(s), effects };
         return { state: { ...s, zone: 'rail', moving: false }, effects };
 
-      case 'y':
-        if (isTile) effects.push({ type: 'remove', id: cur.id, name: cur.name });
+      case 'lt':
+      case 'rt':
+        if (s.moving || !n) return { state: s, effects };
+        s.index = clamp(s.index + (input === 'rt' ? PAGE : -PAGE), n);
         return { state: s, effects };
 
       case 'x':
-        if (movable) s.moving = !s.moving;
+        if (cur) effects.push({ type: 'options', id: cur.id, name: cur.name, movable, removable: isTile });
         return { state: s, effects };
 
       default:
@@ -113,7 +160,7 @@
     }
   }
 
-  const api = { SECTIONS, initial, reduce, clamp, focusOn };
+  const api = { SECTIONS, PAGE, initial, reduce, clamp, focusOn, push, pop };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

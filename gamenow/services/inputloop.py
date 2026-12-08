@@ -4,9 +4,8 @@ from __future__ import annotations
 import json
 import time
 
-from .. import log, padmodes, system, win
+from .. import log, navinput, padmodes, system, win
 from .common import (
-    BUTTON_NAMES,
     INPUT_LOOP_FAST,
     INPUT_LOOP_HIDDEN,
     INPUT_LOOP_MOUSE,
@@ -36,6 +35,7 @@ class InputMixin:
         web_next = 0.0
         mapper = None
         mapper_mode = padmodes.OFF
+        nav = navinput.NavInput(self.settings["menu_buttons"])
         next_watch = 0.0
         last = time.monotonic()
         while True:
@@ -48,6 +48,9 @@ class InputMixin:
             menu_combo = (pad is not None and self._capture is None
                           and padmodes.quick_menu_pressed(prev_buttons, buttons, combo))
             prev_buttons = buttons
+            # Always fed, so button state stays in step while hidden or in the menu.
+            nav.combo = combo
+            nav_input = nav.step(pad, now)
 
             # Leave mouse/keyboard mode whenever the app is not the thing on screen.
             want = (self._pad_mode(self.active_tile)
@@ -131,19 +134,10 @@ class InputMixin:
                     self._launch_step(now, cancel=True)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
-            if pad is None:
-                stick_held = False
-            else:
-                for name, mask in BUTTON_NAMES.items():
-                    if pressed & mask:
-                        if mask & combo and padmodes._chording(buttons, combo):
-                            break  # reaching for the quick menu, not navigating
-                        self._emit(name)
-                        break  # one press per frame keeps navigation predictable
-                else:
-                    name, stick_held, stick_next = _stick_direction(pad, now, stick_held, stick_next)
-                    if name:
-                        self._emit(name)
+            if nav_input == "start":
+                self._open_menu()            # quick settings over GameNow itself
+            elif nav_input:
+                self._emit(nav_input)
             time.sleep(INPUT_LOOP_FAST)
 
     def _capture_step(self, buttons: int, now: float) -> None:

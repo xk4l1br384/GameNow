@@ -11,9 +11,24 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Import Steam games**: reads your installed Steam games from every library folder. Already-added games are skipped.
 - **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
 - **Sections on the left rail**: Games (Steam games and Big Picture), Apps (programs), Utilities (import Steam games, add a game) and Settings (startup, tile size, exit). Switch with LB/RB, D-pad up/down on the rail, or Tab.
-- **Organise**: press X on a tile, then left/right to move it. Remove with Y. Switch tile size in Settings.
+- **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
-- **Controller**: D-pad or left stick to browse, A = launch, Y = remove. Works with any XInput pad, including a Steam Controller running through Steam Input.
+- **Controller**: works with any XInput pad, including a Steam Controller running through Steam Input.
+
+  | Button | In GameNow |
+  |---|---|
+  | D-pad / left stick | Browse |
+  | A | Launch / select |
+  | B | Back (returns to the exact tile you came from) |
+  | X | Options for the selected item |
+  | Y | Search (coming in a later update) |
+  | LB / RB | Previous / next section |
+  | LT / RT | Jump a page of tiles |
+  | Menu (Start) | Quick settings |
+  | View | Settings; press again (or B) to go back |
+
+  Buttons that are part of the quick menu combination (View + LB + RB by default) act when you
+  let go, so reaching for the quick menu never also switches sections.
 - **Websites full screen:** add a website under Apps (Add game → Website). It opens full screen in GameNow. Press **Back** on your controller to return to the launcher. Logins and cookies are kept between visits.
 - **Controller on websites:** D-pad moves a highlight between buttons and links, **A** selects, **B** goes back a page, **Start** plays/pauses, **LB/RB** skip to the previous/next track, the left stick scrolls, and **View** returns to GameNow. Websites open in their own window, which has no access to GameNow.
 - **Stock tiles:** Steam Big Picture (Games), Plex, YouTube Music and Netflix (Apps) are always added. Plex opens the Plex HTPC app and Netflix opens the Netflix app from the Microsoft Store; if either is not installed, GameNow opens its download page or Store page instead. YouTube Music opens full screen in GameNow. Removed stock tiles come back with **Settings → Restore stock tiles**. Their artwork lives in `gamenow/web/stock/<tile id>.png`.

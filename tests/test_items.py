@@ -240,3 +240,53 @@ class ApiRegistryTests(unittest.TestCase):
     def test_library_lists_every_tile(self):
         lib = self.api.library()
         self.assertEqual([i.id for i in lib], [t.id for t in self.api.tiles])
+
+
+class ItemOptionsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "config.json"
+        self.api = Api(config_path=self.path, start_threads=False)
+        self.api._run_js = lambda script: None
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def card(self, item_id, section="apps"):
+        return next(i for i in self.api.state()["items"][section] if i["id"] == item_id)
+
+    def test_favourite_toggles_and_persists(self):
+        r = self.api.item_action("stock-plex", "favorite")
+        self.assertTrue(r["ok"])
+        self.assertIn("added to favourites", r["message"])
+        self.assertTrue(self.card("stock-plex")["favorite"])
+        self.assertTrue(config.load_items(self.path).get("stock-plex").favorite)
+        self.api.item_action("stock-plex", "favorite")
+        self.assertFalse(self.card("stock-plex")["favorite"])
+
+    def test_shelf_cycles_and_returns_to_automatic(self):
+        seen = [self.card("stock-plex")["category"]]
+        for _ in range(4):
+            self.api.item_action("stock-plex", "category")
+            seen.append(self.card("stock-plex")["category"])
+        self.assertEqual(seen, ["video", "music", "app", "game", "video"])
+        self.assertEqual(self.api.item_state.get("stock-plex").category, "")   # automatic again
+
+    def test_controller_mode_cycles_from_the_items_default(self):
+        self.assertEqual(self.card("stock-netflix")["padMode"], padmodes.MOUSE)
+        self.api.item_action("stock-netflix", "padmode")
+        self.assertEqual(self.card("stock-netflix")["padMode"], padmodes.KEYS)
+
+    def test_recent_shortcut_shares_the_tiles_state(self):
+        self.api.item_state.mark_played("stock-plex", 1_700_000_000)
+        self.api.item_action("recent:stock-plex", "favorite")
+        self.assertTrue(self.card("stock-plex")["favorite"])
+        self.assertTrue(self.card("recent:stock-plex", "recent")["favorite"])
+
+    def test_unknown_item_or_option(self):
+        self.assertFalse(self.api.item_action("nope", "favorite")["ok"])
+        self.assertFalse(self.api.item_action("stock-plex", "explode")["ok"])
+
+    def test_page_bridge_forwards(self):
+        from gamenow.web_app import PageApi
+        self.assertTrue(PageApi(self.api).item_action("stock-plex", "favorite")["ok"])

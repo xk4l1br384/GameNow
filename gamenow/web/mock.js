@@ -23,9 +23,10 @@
       kicker: game ? 'Steam' : 'Program',
       icon: null, color: colors[i % colors.length], glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
-      category: game ? 'game' : 'video', provider: game ? 'steam' : 'custom',
+      category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
-      favorite: t.id === 't2', playCount: [0, 4, 2, 7, 0, 1][i % 6],
+      favorite: t.favorite === undefined ? t.id === 't2' : t.favorite, playCount: [0, 4, 2, 7, 0, 1][i % 6],
+      padMode: t.padMode || 'off',
     };
   }
 
@@ -89,6 +90,15 @@
         return ok({ splash: t ? t.name : 'Game', refresh: false });
       },
       status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi' }),
+      item_action: (id, action) => {
+        const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
+        if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });
+        const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+        if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
+        if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
+        if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
+        return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
+      },
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
         const i = tiles.findIndex((t) => t.id === id);

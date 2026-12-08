@@ -32,6 +32,9 @@ class PageApi:
     def move(self, tile_id: str, delta: int) -> dict:
         return self._api.move(tile_id, delta)
 
+    def item_action(self, item_id: str, action: str) -> dict:
+        return self._api.item_action(str(item_id), str(action))
+
     def set_griddb_key(self, key: str) -> dict:
         return self._api.set_griddb_key(key)
 

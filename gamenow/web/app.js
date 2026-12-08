@@ -45,7 +45,8 @@
 
   const KEY_MAP = {
     ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-    Enter: 'a', Escape: 'b', Backspace: 'b', Delete: 'y', x: 'x', X: 'x',
+    Enter: 'a', Escape: 'b', Backspace: 'b', x: 'x', X: 'x', y: 'y', Y: 'y',
+    PageUp: 'lt', PageDown: 'rt', Home: 'view', ContextMenu: 'x',
   };
 
   let data = null;              // last state from the backend
@@ -286,6 +287,10 @@
       () => bridge().remove(e.id).then(load));
     } else if (e.type === 'move') {
       bridge().move(e.id, e.delta).then(load);
+    } else if (e.type === 'options') {
+      openOptions(e);
+    } else if (e.type === 'search') {
+      toast('Search is coming in a later update.');
     }
   }
 
@@ -433,12 +438,12 @@
 
   function renderHint() {
     const parts = [];
-    if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X move', 'Y remove');
-    else if (st.section === 'recent') parts.push('A launch');
-    else parts.push('A select', 'X move');
-    parts.push('LB / RB sections');
+    if (st.moving) parts.push('Left / right move', 'A done');
+    else if (st.section === 'games' || st.section === 'apps' || st.section === 'recent') parts.push('A launch', 'X options');
+    else parts.push('A select', 'X options');
+    parts.push('LB/RB sections', 'LT/RT page', 'Menu quick settings');
+    parts.push(st.section === 'settings' && (st.stack || []).length ? 'View back' : 'View settings');
     if (data.menuLabel) parts.push(data.menuLabel);
-    if (data.recall) parts.push(data.recallLabel);
     $('hint').textContent = parts.join('   ·   ');
   }
 
@@ -518,6 +523,67 @@
     renderModal();
   }
 
+  // X: options for the focused item. The list is rebuilt from the latest state each time, so
+  // values update in place after each change.
+  const CATEGORY_LABELS = { game: 'Game', video: 'Movies & TV', music: 'Music', app: 'App', system: 'System' };
+  const PAD_LABELS = { off: 'Controller', mouse: 'Mouse', keys: 'Keyboard' };
+
+  function findItem(id) {
+    for (const list of Object.values((data && data.items) || {})) {
+      const hit = (list || []).find((it) => it.id === id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function optionEntries() {
+    const it = findItem(modal.id);
+    const entries = [];
+    if (it && it.kind === 'tile') {
+      entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
+      entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
+      entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+    }
+    if (modal.movable) entries.push({ act: 'move', label: 'Move' });
+    if (modal.removable) entries.push({ act: 'remove', label: 'Remove', danger: true });
+    entries.push({ act: 'close', label: 'Close' });
+    return entries;
+  }
+
+  function openOptions(e) {
+    modal = { kind: 'options', id: e.id, name: e.name, movable: e.movable, removable: e.removable, choice: 0 };
+    renderModal();
+  }
+
+  function optionDetail(it) {
+    if (!it || it.kind !== 'tile') return it ? it.description || '' : '';
+    const plays = it.playCount ? `Played ${it.playCount} time${it.playCount === 1 ? '' : 's'} from GameNow` : 'Not played from GameNow yet';
+    return [it.kicker, plays].filter(Boolean).join(' · ');
+  }
+
+  function activateOption() {
+    const entry = optionEntries()[modal.choice];
+    if (!entry || entry.act === 'close') return closeModal();
+    if (entry.act === 'move') {
+      closeModal();
+      st = NAV.reduce(st, 'startmove', { items: data.items }).state;
+      return render();
+    }
+    if (entry.act === 'remove') {
+      const name = modal.name;
+      const id = modal.id;
+      closeModal();
+      return runEffect({ type: 'remove', id, name });
+    }
+    const id = modal.id;
+    return bridge().item_action(id, entry.act).then((r) => {
+      if (r && r.message) toast(r.message);
+      return load().then(() => {
+        if (modal && modal.kind === 'options' && modal.id === id) renderModal();
+      });
+    });
+  }
+
   function openKey() {
     modal = { kind: 'key', step: 'key', choice: 0, fields: { key: '' } };
     renderModal();
@@ -555,7 +621,14 @@
   function renderModal() {
     const card = $('modalCard');
     let body = '';
-    if (modal.kind === 'capture') {
+    if (modal.kind === 'options') {
+      const it = findItem(modal.id);
+      const rows = optionEntries().map((en, i) =>
+        `<button type="button" data-choice="${i}" class="option${en.danger ? ' danger' : ''}${modal.choice === i ? ' focus' : ''}">` +
+        `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`).join('');
+      body = `<h3>${esc(it ? it.name : modal.name)}</h3><p>${esc(optionDetail(it))}</p>` +
+        `<div class="options">${rows}</div>`;
+    } else if (modal.kind === 'capture') {
       body = `<h3>Quick menu buttons</h3>` +
         `<p>Hold the controller buttons you want together, then let go. Pick a combination ` +
         `Steam and your games don't use, such as View + Menu or LS + RS. Press B on its own to cancel.</p>` +
@@ -609,8 +682,10 @@
 
   function handleModal(name) {
     const count = modalButtonCount();
-    if (name === 'left') modal.choice = Math.max(0, modal.choice - 1);
-    else if (name === 'right') modal.choice = Math.min(count - 1, modal.choice + 1);
+    const vertical = modal.kind === 'options';
+    if (name === (vertical ? 'up' : 'left') || name === 'lt') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === (vertical ? 'down' : 'right') || name === 'rt') modal.choice = Math.min(count - 1, modal.choice + 1);
+    else if (vertical && name === 'x') return closeModal();   // X again closes the options
     else if (name === 'b') return closeModal();
     else if (name === 'a') return activateModal();
     else return;
@@ -619,11 +694,13 @@
 
   function modalButtonCount() {
     if (modal.kind === 'confirm') return 2;
+    if (modal.kind === 'options') return optionEntries().length;
     if (modal.step === 'type') return 4;
     return 2;
   }
 
   function activateModal() {
+    if (modal.kind === 'options') return activateOption();
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;
