@@ -30,6 +30,10 @@
     }
     if (net) parts.push(`<span class="${status.network === 'offline' ? 'warn' : ''}">${net}</span>`);
     $('status').innerHTML = parts.join('');
+    const perf = status.perf || {};
+    $('perf').innerHTML = [['CPU', perf.cpu], ['GPU', perf.gpu], ['RAM', perf.ram]]
+      .filter(([, v]) => v != null)
+      .map(([k, v]) => `<span class="${v >= 90 ? 'hot' : ''}">${k} <b>${Number(v)}%</b></span>`).join('');
   }
 
   // Volume with an exact level gets a bar and a percentage; without one (no Core Audio)
@@ -52,10 +56,11 @@
       const sl = it.slider ? slider(it) : null;
       const right = sl ? sl.right
         : it.children ? '<span class="arrows">▶</span>'
-          : it.value ? `<span class="value">${esc(it.value)}</span>` : '';
+          : it.value && !it.cycle ? `<span class="value">${esc(it.value)}</span>` : '';
       return `<li class="${cls}" data-i="${i}"><span class="icon">${esc(it.icon || '')}</span>` +
         `<div class="text"><div class="label">${esc(it.label)}</div>${hint ? `<div class="hint">${hint}</div>` : ''}` +
-        `${sl ? sl.below : ''}</div>${right}</li>`;
+        `${sl ? sl.below : ''}${it.cycle ? `<div class="choice"><span>◀</span><b>${esc(it.value || '')}</b><span>▶</span></div>` : ''}` +
+        `</div>${right}</li>`;
     }).join('');
     $('hint').innerHTML = parent ? 'A select · B back' : 'A select · B close';
     const focused = $('items').querySelector('.focus');
@@ -80,6 +85,8 @@
         const it = items.find((x) => x.id === 'volume');
         if (it) { Object.assign(it, r.volume); render(); }
       }
+      if (r && r.status) renderStatus(r.status);
+      if (r && r.message) flash(r.message);
       if (r && r.refresh) return load(true);
     });
   }
@@ -88,6 +95,7 @@
     const it = items[index];
     if (!it) return;
     if (it.slider) return act(it.id, 'mute');
+    if (it.cycle) return act(it.id, 'next');
     if (it.children) { parent = it.id; parentIndex = index; items = it.children; index = 0; armed = null; return render(); }
     if (it.confirm && armed !== it.id) { armed = it.id; return render(); }
     armed = null;
@@ -102,6 +110,8 @@
       render();
     } else if ((name === 'left' || name === 'right') && it && it.slider) {
       act(it.id, name === 'left' ? 'down' : 'up');
+    } else if ((name === 'left' || name === 'right') && it && it.cycle) {
+      act(it.id, name === 'left' ? 'prev' : 'next');
     } else if (name === 'a') {
       activate();
     } else if (name === 'b') {
@@ -128,6 +138,21 @@
       Enter: 'a', Escape: 'b' }[ev.key];
     if (name) { ev.preventDefault(); onInput(name); }
   });
+
+  // A short note under the header, e.g. when Windows refused a change.
+  let flashTimer = null;
+  function flash(text) {
+    $('note').textContent = text;
+    $('note').classList.add('show');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => $('note').classList.remove('show'), 4000);
+  }
+
+  // CPU / GPU / RAM refresh while the menu is open.
+  setInterval(() => {
+    if (document.hidden || !window.pywebview || !api()) return;
+    api().action('status', '').then((r) => { if (r && r.status) renderStatus(r.status); }).catch(() => {});
+  }, 3000);
 
   window.ov = {
     onInput,

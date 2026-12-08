@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 import time
 
-from .. import audio, log, padmodes, system
+from .. import audio, display, log, padmodes, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
@@ -120,8 +120,8 @@ class QuickMenuMixin:
             items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
+        items += self._hardware_items()
         items += [
-            {"id": "hdr", "label": "Toggle HDR", "icon": "\u2600", "hint": "Same as Win+Alt+B"},
             {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"},
             {"id": "power", "label": "Power", "icon": "\u23FB", "hint": "Sleep, restart, shut down, lock",
              "children": [
@@ -134,8 +134,75 @@ class QuickMenuMixin:
         ]
         return {"items": items, "status": self.status()}
 
+    # --- display and sound hardware -------------------------------------------------------
+
+    def _menu_display(self) -> str | None:
+        """The monitor the menu is about: the one the app (or GameNow) is on."""
+        hwnd = self._menu_target[0] if self.hidden else self._hwnd(LAUNCHER_TITLE)
+        return display.monitor_device(hwnd or 0)
+
+    def _hardware_items(self) -> list[dict]:
+        items = []
+        outputs = audio.devices()
+        if outputs and len(outputs["devices"]) > 1:
+            current = next((d["name"] for d in outputs["devices"] if d["id"] == outputs["default"]), "")
+            items.append({"id": "output", "label": "Sound output", "icon": "\U0001F3A7", "cycle": True,
+                          "value": current, "hint": "Left / right to switch"})
+        device = self._menu_display()
+        rates = display.refresh_info(device)
+        if rates and len(rates["rates"]) > 1:
+            items.append({"id": "refresh", "label": "Refresh rate", "icon": "\u21C5", "cycle": True,
+                          "value": f"{rates['current']} Hz", "hint": "Left / right to change"})
+        hdr = display.hdr(device)
+        if hdr and hdr["supported"] and not hdr["force_disabled"]:
+            items.append({"id": "hdr", "label": "HDR", "icon": "\u2600",
+                          "value": "On" if hdr["enabled"] else "Off", "hint": "A to switch"})
+        elif hdr is None:   # can't tell: Windows' own shortcut still works
+            items.append({"id": "hdr", "label": "Toggle HDR", "icon": "\u2600", "hint": "Same as Win+Alt+B"})
+        return items
+
+    def _cycle_output(self, step: int) -> dict:
+        outputs = audio.devices()
+        target = audio.next_device(outputs["devices"], outputs["default"], step) if outputs else None
+        if target is None:
+            return {"refresh": True}
+        if not audio.set_default(target["id"]):
+            return {"refresh": True, "message": "Windows did not allow switching the output."}
+        return {"refresh": True}
+
+    def _cycle_refresh(self, step: int) -> dict:
+        device = self._menu_display()
+        info = display.refresh_info(device)
+        hz = display.next_rate(info["rates"], info["current"], step) if info else None
+        if hz is None or hz == (info or {}).get("current"):
+            return {"refresh": True}
+        if not display.set_refresh(device, hz):
+            return {"refresh": True, "message": f"The display did not accept {hz} Hz."}
+        return {"refresh": True}
+
+    def _switch_hdr(self) -> dict | None:
+        """Set HDR directly when Windows reports its state; None means use the shortcut."""
+        device = self._menu_display()
+        state = display.hdr(device)
+        if not state or not state["supported"]:
+            return None
+        if not display.set_hdr(device, not state["enabled"]):
+            return {"refresh": True, "message": "Windows did not change HDR."}
+        return {"refresh": True}
+
     def menu_action(self, action: str, arg: str = "") -> dict:
         log.write(f"menu: {action} {arg}".rstrip())
+        step = -1 if arg == "prev" else 1
+        if action == "output":
+            return self._cycle_output(step)
+        if action == "refresh":
+            return self._cycle_refresh(step)
+        if action == "status":
+            return {"status": self.status()}
+        if action == "hdr":
+            direct = self._switch_hdr()
+            if direct is not None:
+                return direct
         if action == "volume":
             if arg not in ("mute", "up", "down"):
                 return {}
@@ -255,7 +322,7 @@ class QuickMenuMixin:
         if controller is not None:
             for pad in controller.read_all():
                 pads.append({"slot": pad.index + 1, "battery": controller.battery(pad.index)})
-        result = {"pads": pads, "network": system.network()}
+        result = {"pads": pads, "network": system.network(), "perf": telemetry.sample()}
         if result["network"] == "wifi":
             result.update(self._wifi())
         self._status = (time.monotonic(), result)

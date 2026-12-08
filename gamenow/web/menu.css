@@ -45,3 +45,11 @@ footer { color: var(--muted); font-size: 14px; text-align: center; padding-top: 
 .item .bar.muted i { background: var(--muted); }
 .item.danger .label { color: #ff8fa3; }
 .crumb { color: var(--muted); font-size: 15px; padding: 2px 6px 6px; cursor: pointer; letter-spacing: .02em; }
+.perf { display: flex; gap: 18px; color: var(--muted); font-size: 14px; margin: -1.6vh 0 2vh; min-height: 18px; }
+.perf b { color: var(--text); font-weight: 600; }
+.perf .hot b { color: var(--danger); }
+.note { color: #ffc2cd; font-size: 14px; max-height: 0; overflow: hidden; transition: max-height .2s; }
+.note.show { max-height: 60px; margin-bottom: 1.4vh; }
+.item .choice { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 15px; }
+.item .choice b { color: var(--accent); font-size: 17px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.focus .choice span { color: #fff; }

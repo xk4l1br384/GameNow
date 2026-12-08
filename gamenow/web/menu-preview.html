@@ -13,6 +13,8 @@
       <div class="clock" id="clock"></div>
       <div class="status" id="status"></div>
     </header>
+    <div class="perf" id="perf"></div>
+    <div class="note" id="note"></div>
     <ul class="items" id="items"></ul>
     <footer id="hint">A select · B close</footer>
   </aside>
@@ -21,16 +23,21 @@
     // Arrow keys move, Enter selects, Escape goes back.
     (function () {
       let volume = { level: 35, muted: false };
+      const outputs = ['LG TV (NVIDIA High Definition Audio)', 'Headphones (Xbox Wireless)', 'Speakers (Realtek)'];
+      const rates = [60, 100, 120];
+      let output = 0, rate = 2, hdrOn = true;
       const ok = (v) => Promise.resolve(v);
       const state = () => ({
-        status: { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82 },
+        status: { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82, perf: { cpu: 23, gpu: 64, ram: 58 } },
         items: [
           { id: 'home', label: 'Back to GameNow', icon: '⌂' },
           Object.assign({ id: 'volume', label: 'Volume', icon: '\u{1F50A}', hint: 'Left / right to change, A to mute', slider: true }, volume),
           { id: 'mode', label: 'Controller as', icon: '\u{1F3AE}', value: 'Controller', hint: 'Mouse: sticks move and scroll, RT clicks.' },
           { id: 'close', label: 'Close Neon Drift', icon: '✕', hint: 'Asks it to close; ends it if it has not after 4 seconds', confirm: 'Close Neon Drift? Unsaved progress may be lost.' },
           { id: 'kill', label: 'Force close Neon Drift', icon: '⚠', danger: true, hint: 'For a frozen app: ends it right away', confirm: 'End Neon Drift now? Unsaved progress will be lost.' },
-          { id: 'hdr', label: 'Toggle HDR', icon: '☀', hint: 'Same as Win+Alt+B' },
+          { id: 'output', label: 'Sound output', icon: '🎧', cycle: true, value: outputs[output], hint: 'Left / right to switch' },
+          { id: 'refresh', label: 'Refresh rate', icon: '⇅', cycle: true, value: rates[rate] + ' Hz', hint: 'Left / right to change' },
+          { id: 'hdr', label: 'HDR', icon: '☀', value: hdrOn ? 'On' : 'Off', hint: 'A to switch' },
           { id: 'desktop', label: 'Windows desktop', icon: '⊞' },
           { id: 'power', label: 'Power', icon: '⏻', hint: 'Sleep, restart, shut down, lock', children: [
             { id: 'sleep', label: 'Sleep', icon: '☾', confirm: 'Put the PC to sleep?' },
@@ -55,6 +62,11 @@
               }
               return ok({ volume: { ...volume } });
             }
+            const step = arg === 'prev' ? -1 : 1;
+            if (id === 'output') { output = (output + step + outputs.length) % outputs.length; return ok({ refresh: true }); }
+            if (id === 'refresh') { rate = (rate + step + rates.length) % rates.length; return ok({ refresh: true }); }
+            if (id === 'hdr') { hdrOn = !hdrOn; return ok({ refresh: true }); }
+            if (id === 'status') return ok({ status: state().status });
             return ok({});
           },
         },

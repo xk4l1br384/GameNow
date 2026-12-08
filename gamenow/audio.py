@@ -151,3 +151,137 @@ def toggle_mute() -> dict | None:
         ep.set_muted(not ep.muted())
         return {"level": ep.level(), "muted": ep.muted()}
     return _call(go)
+
+
+# --- playback devices ------------------------------------------------------------------------
+# Listing devices uses documented interfaces. Making one the default has no public API:
+# Windows' own Sound settings use the undocumented IPolicyConfig, which is what this calls.
+# If a Windows update changes it, the call fails and the menu says so; nothing else breaks.
+
+IID_IPolicyConfig = "{F8679F50-850A-41CF-9C72-430F290290C8}"
+CLSID_PolicyConfigClient = "{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}"
+PKEY_Device_FriendlyName = ("{A45C254E-DF1C-4EFD-8020-67D146A850E0}", 14)
+DEVICE_STATE_ACTIVE = 0x1
+VT_LPWSTR = 31
+ROLES = (0, 1, 2)   # eConsole, eMultimedia, eCommunications
+
+_ENUM_ENDPOINTS = 3            # IMMDeviceEnumerator
+_GET_COUNT, _ITEM = 3, 4       # IMMDeviceCollection
+_OPEN_PROPERTY_STORE, _GET_ID = 4, 5   # IMMDevice
+_GET_VALUE = 5                 # IPropertyStore
+_SET_DEFAULT_ENDPOINT = 13     # IPolicyConfig
+
+
+class _PROPERTYKEY(ctypes.Structure):
+    _fields_ = [("fmtid", _GUID), ("pid", ctypes.c_uint32)]
+
+
+class _PROPVARIANT(ctypes.Structure):
+    _fields_ = [("vt", ctypes.c_uint16), ("r1", ctypes.c_uint16), ("r2", ctypes.c_uint16),
+                ("r3", ctypes.c_uint16), ("ptr", ctypes.c_void_p), ("extra", ctypes.c_void_p)]
+
+
+def next_device(devices: list[dict], current_id: str | None, step: int) -> dict | None:
+    """The device after (or before) the current default, wrapping around."""
+    if not devices:
+        return None
+    ids = [d["id"] for d in devices]
+    if current_id not in ids:
+        return devices[0]
+    return devices[(ids.index(current_id) + (1 if step > 0 else -1)) % len(devices)]
+
+
+class _Com:
+    """COM for the length of a `with` block on this thread; releases what it was given."""
+
+    def __enter__(self):
+        hr = ctypes.windll.ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
+        self._uninit = hr in (0, 1)
+        self._ptrs: list[ctypes.c_void_p] = []
+        self.ole32 = ctypes.OleDLL("ole32")
+        return self
+
+    def keep(self, ptr: ctypes.c_void_p) -> ctypes.c_void_p:
+        self._ptrs.append(ptr)
+        return ptr
+
+    def create(self, clsid: str, iid: str) -> ctypes.c_void_p:
+        ptr = ctypes.c_void_p()
+        self.ole32.CoCreateInstance(ctypes.byref(_GUID.of(clsid)), None, CLSCTX_ALL,
+                                    ctypes.byref(_GUID.of(iid)), ctypes.byref(ptr))
+        return self.keep(ptr)
+
+    def device_id(self, device: ctypes.c_void_p) -> str:
+        raw = ctypes.c_void_p()
+        _method(device, _GET_ID, ctypes.POINTER(ctypes.c_void_p))(device, ctypes.byref(raw))
+        try:
+            return ctypes.wstring_at(raw.value)
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(raw)
+
+    def friendly_name(self, device: ctypes.c_void_p) -> str:
+        store = ctypes.c_void_p()
+        _method(device, _OPEN_PROPERTY_STORE, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))(
+            device, 0, ctypes.byref(store))   # STGM_READ
+        self.keep(store)
+        key = _PROPERTYKEY(_GUID.of(PKEY_Device_FriendlyName[0]), PKEY_Device_FriendlyName[1])
+        value = _PROPVARIANT()
+        _method(store, _GET_VALUE, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))(
+            store, ctypes.byref(key), ctypes.byref(value))
+        try:
+            return ctypes.wstring_at(value.ptr) if value.vt == VT_LPWSTR and value.ptr else ""
+        finally:
+            ctypes.windll.ole32.PropVariantClear(ctypes.byref(value))
+
+    def __exit__(self, *exc):
+        for ptr in reversed(self._ptrs):
+            _release(ptr)
+        if self._uninit:
+            ctypes.windll.ole32.CoUninitialize()
+        return False
+
+
+def devices() -> dict | None:
+    """{'devices': [{'id', 'name'}, ...], 'default': id} for active playback devices, or None."""
+    if not win.IS_WINDOWS:
+        return None
+    try:
+        with _Com() as com:
+            enum = com.create(CLSID_MMDeviceEnumerator, IID_IMMDeviceEnumerator)
+            collection = ctypes.c_void_p()
+            _method(enum, _ENUM_ENDPOINTS, ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))(
+                enum, E_RENDER, DEVICE_STATE_ACTIVE, ctypes.byref(collection))
+            com.keep(collection)
+            count = ctypes.c_uint32()
+            _method(collection, _GET_COUNT, ctypes.POINTER(ctypes.c_uint32))(collection, ctypes.byref(count))
+            found = []
+            for i in range(count.value):
+                device = ctypes.c_void_p()
+                _method(collection, _ITEM, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))(
+                    collection, i, ctypes.byref(device))
+                com.keep(device)
+                found.append({"id": com.device_id(device), "name": com.friendly_name(device) or f"Output {i + 1}"})
+            default = ctypes.c_void_p()
+            _method(enum, _GET_DEFAULT_ENDPOINT, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+                enum, E_RENDER, E_CONSOLE, ctypes.byref(default))
+            com.keep(default)
+            return {"devices": found, "default": com.device_id(default)}
+    except (OSError, AttributeError, ValueError) as exc:
+        log.write(f"audio: playback devices unavailable: {exc}")
+        return None
+
+
+def set_default(device_id: str) -> bool:
+    """Make a playback device the default for every role, as Sound settings does."""
+    if not win.IS_WINDOWS:
+        return False
+    try:
+        with _Com() as com:
+            policy = com.create(CLSID_PolicyConfigClient, IID_IPolicyConfig)
+            fn = _method(policy, _SET_DEFAULT_ENDPOINT, ctypes.c_wchar_p, ctypes.c_int)
+            for role in ROLES:
+                fn(policy, device_id, role)
+        return True
+    except (OSError, AttributeError, ValueError) as exc:
+        log.write(f"audio: could not switch output: {exc}")
+        return False
