@@ -9,6 +9,9 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(sections.section_of(config.Tile(config.STEAM, "Hades", "1145360")), sections.GAMES)
         self.assertEqual(sections.section_of(config.Tile(config.PROGRAM, "Plex", r"C:\Plex\plex.exe")), sections.APPS)
 
+    def test_websites_are_apps(self):
+        self.assertEqual(sections.section_of(config.Tile(config.WEB, "Video", "https://example.com")), sections.APPS)
+
     def test_tiles_in_keeps_order(self):
         a = config.Tile(config.STEAM, "A", "1")
         p = config.Tile(config.PROGRAM, "P", r"C:\p.exe")

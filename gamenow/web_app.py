@@ -6,14 +6,16 @@ state and sends intents back through `Api`.
 """
 from __future__ import annotations
 
+import base64
 import json
 import ntpath
 import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
-from . import config, hotkey, icons, launcher, sections, steam_library, win
+from . import config, hotkey, icons, launcher, log, sections, steam_library, win
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX_HTML = WEB_DIR / "index.html"
@@ -42,6 +44,14 @@ def startup_command() -> str:
     return f'"{interpreter}" "{script}"'
 
 
+def _icon_data_uri(path: Path) -> str | None:
+    """Embed the PNG in the page. file:// images are not reliable inside the web view."""
+    try:
+        return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    except OSError:
+        return None
+
+
 class Api:
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
@@ -53,6 +63,8 @@ class Api:
         self.startup_on = win.startup_enabled()
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
+        self.web_mode = False          # True while a website is shown full screen
+        self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
         self._icon_lock = threading.Lock()
@@ -83,8 +95,8 @@ class Api:
                  "description": "Reads your Steam libraries and adds games you do not have yet.",
                  "color": "#1a9fff"},
                 {"id": "action:add", "kind": "action", "name": "Add game",
-                 "subtitle": "Steam App ID or .exe", "kicker": "Utility", "glyph": "+",
-                 "description": "Add a Steam game by App ID or any program on this PC.",
+                 "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
+                 "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
                  "color": "#2de2a6"},
             ]
         return [
@@ -104,13 +116,15 @@ class Api:
             subtitle, description, kicker = "Steam Big Picture", "Open Steam Big Picture mode.", "Steam"
         elif tile.kind == config.STEAM:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
+        elif tile.kind == config.WEB:
+            subtitle, description, kicker = "Website", tile.target, "Website"
         else:
             subtitle, description, kicker = "Program", tile.target, "Program"
         path = icons.icon_path(tile)
         return {
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
-            "icon": path.as_uri() if path.exists() else None,
+            "icon": _icon_data_uri(path) if path.exists() else None,
             "color": tile.color, "glyph": None,
         }
 
@@ -122,13 +136,37 @@ class Api:
         tile = self._tile(item_id)
         if tile is None:
             return {"message": "That item no longer exists.", "refresh": True}
+        if tile.kind == config.WEB:
+            return self._open_web(tile)
         try:
             is_running, timeout = launcher.launch(tile)
         except (OSError, ValueError) as exc:
+            log.write(f"launch failed for '{tile.name}': {exc}")
             return {"message": f"Could not start {tile.name}: {exc}", "refresh": False}
         self.watch = launcher.RunWatch(is_running, timeout)
         self._hide()
         return {"refresh": False}
+
+    def _open_web(self, tile: config.Tile) -> dict:
+        """Show a website full screen in this window. Press Back on the controller to return."""
+        if self.window is None:
+            return {"message": "The window is not ready yet.", "refresh": False}
+        try:
+            self.window.load_url(tile.target)
+        except Exception as exc:
+            log.write(f"web open failed for '{tile.name}' ({tile.target}): {exc}")
+            return {"message": f"Could not open {tile.name}: {exc}", "refresh": False}
+        self.web_mode = True
+        log.write(f"opened website '{tile.name}'")
+        return {"refresh": False}
+
+    def _close_web(self) -> None:
+        self.web_mode = False
+        if self.window is not None:
+            try:
+                self.window.load_url(self.index_url)
+            except Exception as exc:
+                log.write(f"could not return to launcher: {exc}")
 
     def _run_action(self, action: str) -> dict:
         if action == "import":
@@ -181,6 +219,10 @@ class Api:
                     return {"ok": False, "message": "Choose a program first."}
                 default_name = ntpath.splitext(ntpath.basename(target))[0]
                 tile = config.Tile(config.PROGRAM, name or default_name, target, self._next_color())
+            elif kind == "web":
+                if not target.lower().startswith(("http://", "https://")):
+                    return {"ok": False, "message": "The address must start with http:// or https://"}
+                tile = config.Tile(config.WEB, name or (urlparse(target).hostname or target), target, self._next_color())
             else:
                 return {"ok": False, "message": "Unknown kind of game."}
         except ValueError as exc:
@@ -283,6 +325,21 @@ class Api:
         stick_held = False
         stick_next = 0.0
         while True:
+            if self.web_mode:
+                # Website on screen: only Back (or the recall hotkey) brings the launcher back.
+                if self.recall.consume():
+                    self._close_web()
+                pad = controller.read()
+                if pad is None:
+                    prev_buttons = 0
+                else:
+                    pressed = pad.buttons & ~prev_buttons
+                    prev_buttons = pad.buttons
+                    if pressed & win.BUTTON["back"]:
+                        self._close_web()
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
             if self.hidden:
                 if self.recall.consume() or (self.watch is not None and self.watch.poll()):
                     self._restore()
@@ -332,7 +389,8 @@ class Api:
                 continue
             try:
                 built = icons.build(tile)
-            except Exception:
+            except Exception as exc:
+                log.write(f"icon worker error for '{tile.name}': {exc}")
                 built = False
             if built:
                 self._run_js("window.gn && window.gn.refresh()")
@@ -348,4 +406,5 @@ def main() -> None:
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window
+    api.index_url = INDEX_HTML.as_uri()  # used to return from a website
     webview.start(api.on_started)

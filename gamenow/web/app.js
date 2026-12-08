@@ -218,7 +218,7 @@
   }
 
   function openAdd() {
-    modal = { kind: 'add', step: 'type', choice: 0, fields: { appid: '', name: '', path: '' } };
+    modal = { kind: 'add', step: 'type', choice: 0, fields: { appid: '', name: '', path: '', url: '' } };
     renderModal();
   }
 
@@ -240,7 +240,12 @@
         `<div class="modal-actions">${button('Cancel', 0)}${button('Remove', 1, true)}</div>`;
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
-        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Cancel', 2)}</div>`;
+        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
+    } else if (modal.step === 'web') {
+      body = `<h3>Add website</h3><p>Opens full screen inside GameNow. Press Back on your controller to return.</p>` +
+        `<label for="fUrl">Web address</label><input id="fUrl" value="${esc(modal.fields.url)}" placeholder="https://example.com">` +
+        `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}" placeholder="Shown on the tile">` +
+        `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
     } else if (modal.step === 'steam') {
       body = `<h3>Add Steam game</h3><p>Use the App ID from the store page, or paste a Steam link.</p>` +
         `<label for="fAppid">Steam App ID or link</label><input id="fAppid" value="${esc(modal.fields.appid)}" placeholder="1245620">` +
@@ -258,6 +263,7 @@
       input.addEventListener('input', () => {
         if (input.id === 'fAppid') modal.fields.appid = input.value;
         if (input.id === 'fName') modal.fields.name = input.value;
+        if (input.id === 'fUrl') modal.fields.url = input.value;
       });
     });
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
@@ -280,7 +286,7 @@
 
   function modalButtonCount() {
     if (modal.kind === 'confirm') return 2;
-    if (modal.step === 'type') return 3;
+    if (modal.step === 'type') return 4;
     return 2;
   }
 
@@ -293,9 +299,14 @@
     }
 
     if (modal.step === 'type') {
-      if (modal.choice === 2) return closeModal();
+      if (modal.choice === 3) return closeModal();
       if (modal.choice === 0) {
         modal.step = 'steam';
+        modal.choice = 0;
+        return renderModal();
+      }
+      if (modal.choice === 2) {
+        modal.step = 'web';
         modal.choice = 0;
         return renderModal();
       }
@@ -313,7 +324,9 @@
     if (modal.choice === 1) return closeModal();
     const submit = modal.step === 'steam'
       ? bridge().add_tile('steam', modal.fields.appid, modal.fields.name)
-      : bridge().add_tile('program', modal.fields.path, modal.fields.name);
+      : modal.step === 'web'
+        ? bridge().add_tile('web', modal.fields.url, modal.fields.name)
+        : bridge().add_tile('program', modal.fields.path, modal.fields.name);
     submit.then((r) => {
       if (r.ok) {
         closeModal();

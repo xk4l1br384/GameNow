@@ -23,7 +23,7 @@ SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("
 def section_of(tile: config.Tile) -> str:
     if tile.kind in (config.BIG_PICTURE, config.STEAM):
         return GAMES
-    return APPS
+    return APPS  # programs and websites
 
 
 def tiles_in(section: str, tiles: list[config.Tile]) -> list[config.Tile]:

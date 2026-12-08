@@ -14,6 +14,8 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Organise**: press X on a tile, then left/right to move it. Remove with Y. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Controller**: D-pad or left stick to browse, A = launch, Y = remove. Works with any XInput pad, including a Steam Controller running through Steam Input.
+- **Websites full screen:** add a website under Apps (Add game → Website). It opens full screen in GameNow. Press **Back** on your controller to return to the launcher. Logins and cookies are kept between visits.
+- **Log file:** problems with icons, launches and websites are written to `%APPDATA%\GameNow\gamenow.log`.
 - **Recall hotkey**: while a game runs, press **Ctrl+Alt+G** to bring GameNow back. If another app already uses that combination, the hint is hidden.
 - **Adding games from the controller:** the Add game dialog opens on-screen, but typing the App ID or name needs a keyboard or mouse.
 - **Stays out of the way**: when you launch something, GameNow hides completely. It comes back when the game exits (after a short grace period, so launcher hand-offs don't bounce it back early).
@@ -29,7 +31,7 @@ Install the dependencies: `py -m pip install -r requirements.txt` (pywebview for
 
 Tests: `python -m unittest discover -s tests` and `node --test tests/js/nav.test.js`.
 
-To preview the screen in a browser without the Windows backend, open `gamenow/web/index.html`. It uses `gamenow/web/mock.js` for sample data.
+To preview the screen in a browser with sample data, open `gamenow/web/preview.html`. The real app uses `gamenow/web/index.html`, which has no sample data.
 
 ## Build a standalone .exe
 
@@ -91,6 +93,6 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
 | `gamenow/web/index.html`, `gamenow/web/style.css`, `gamenow/web/app.js` | The screen |
 | `gamenow/web/nav.js` | Navigation logic (pure, tested in Node) |
-| `gamenow/web/mock.js` | Browser-only sample data for previews |
+| `gamenow/web/preview.html`, `gamenow/web/mock.js` | Browser-only preview with sample data (not used by the app) |
 | `requirements.txt` | pywebview and psutil (both bundled into the exe) |
 | `tests/` | Python unit tests and `tests/js/` Node tests |

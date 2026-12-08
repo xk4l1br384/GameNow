@@ -56,6 +56,17 @@ class ApiTests(unittest.TestCase):
         self.api.activate("action:size")
         self.assertEqual(config.load_settings(self.path)["tile_size"], "small")
 
+    def test_add_website_goes_under_apps_with_host_as_default_name(self):
+        r = self.api.add_tile("web", "https://www.example.com/watch?v=1", "")
+        self.assertTrue(r["ok"])
+        apps = [i for i in self.api.state()["items"]["apps"]]
+        self.assertEqual([i["name"] for i in apps], ["www.example.com"])
+        self.assertEqual(apps[0]["subtitle"], "Website")
+
+    def test_website_requires_http_scheme(self):
+        self.assertFalse(self.api.add_tile("web", "example.com", "x")["ok"])
+        self.assertFalse(self.api.add_tile("web", "javascript:alert(1)", "x")["ok"])
+
     def test_unknown_tile_activation_is_safe(self):
         self.assertIn("message", self.api.activate("nope"))
 

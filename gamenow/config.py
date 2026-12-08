@@ -15,7 +15,8 @@ ICON_DIR = APP_DIR / "icons"
 BIG_PICTURE = "bigpicture"
 STEAM = "steam"
 PROGRAM = "program"
-KINDS = (BIG_PICTURE, STEAM, PROGRAM)
+WEB = "web"
+KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB)
 
 PALETTE = ["#1a9fff", "#e86a2c", "#4caf50", "#9c27b0", "#f0b400", "#e91e63", "#00897b", "#5c6bc0"]
 
@@ -37,6 +38,8 @@ class Tile:
             raise ValueError(f"invalid Steam App ID: {self.target!r}")
         if self.kind == PROGRAM and not self.target:
             raise ValueError("program tile needs a path")
+        if self.kind == WEB and not self.target.lower().startswith(("http://", "https://")):
+            raise ValueError("website address must start with http:// or https://")
 
     @staticmethod
     def from_dict(d: dict) -> "Tile":

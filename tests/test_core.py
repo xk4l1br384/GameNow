@@ -57,6 +57,11 @@ class ConfigTests(unittest.TestCase):
         config.save(config.default_tiles(), self.path)
         self.assertIn("tiles", json.loads(self.path.read_text(encoding="utf-8")))
 
+    def test_website_tile_validation(self):
+        config.Tile(config.WEB, "Video", "https://example.com")
+        with self.assertRaises(ValueError):
+            config.Tile(config.WEB, "Bad", "example.com")
+
     def test_parse_appid(self):
         self.assertEqual(config.parse_appid("1245620"), "1245620")
         self.assertEqual(config.parse_appid("steam://rungameid/1245620"), "1245620")

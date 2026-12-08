@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GameNow preview</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-size="large">
+  <div id="bg"></div>
+  <main class="shell">
+    <nav class="rail glass" id="rail" aria-label="Sections"></nav>
+    <section class="stage">
+      <div class="hero glass" id="hero">
+        <div class="hero-art" id="heroArt"></div>
+        <div class="hero-body">
+          <div class="kicker" id="kicker"></div>
+          <h1 id="heroTitle"></h1>
+          <p class="hero-sub" id="heroSub"></p>
+          <button class="play" id="heroPlay" type="button"></button>
+        </div>
+      </div>
+      <div class="row-panel glass">
+        <div class="row-head">
+          <h2 id="sectionTitle"></h2>
+          <span id="sectionCount"></span>
+        </div>
+        <div class="row" id="row"></div>
+        <div class="hint" id="hint"></div>
+      </div>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="modal hidden" id="modal"><div class="modal-card glass" id="modalCard"></div></div>
+
+  <!-- Browser preview only: sample data. The real app uses index.html. -->
+  <script src="mock.js"></script>
+  <script src="nav.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
