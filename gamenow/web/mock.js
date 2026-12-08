@@ -3,6 +3,14 @@
 (function () {
   if (window.pywebview) return;
 
+  const MOUSE = {
+    stick: { left: 'Left stick', right: 'Right stick' },
+    speed: { slow: 'Slow', normal: 'Normal', fast: 'Fast' },
+    deadzone: { small: 'Small', normal: 'Normal', large: 'Large' },
+    curve: { linear: 'Linear', balanced: 'Balanced', precise: 'Precise' },
+  };
+  const MOUSE_LABELS = { stick: 'Cursor stick', speed: 'Cursor speed', deadzone: 'Dead zone', curve: 'Response' };
+  const mouse = { stick: 'left', speed: 'normal', deadzone: 'normal', curve: 'balanced' };
   const tiles = [
     { id: 't1', kind: 'bigpicture', name: 'Steam Big Picture', target: '' },
     { id: 't2', kind: 'steam', name: 'Neon Drift', target: '1001' },
@@ -68,6 +76,8 @@
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
+      { id: 'action:mouse', kind: 'action', name: 'Controller as mouse', subtitle: mouse.stick === 'right' ? 'Right stick · ' + MOUSE.speed[mouse.speed] : 'Left stick · ' + MOUSE.speed[mouse.speed], description: 'How the controller drives the mouse in apps set to Mouse.', kicker: 'Setting', glyph: '\u2316', color: '#26a69a',
+        mouse: Object.keys(MOUSE).map((key) => ({ key, label: MOUSE_LABELS[key], value: MOUSE[key][mouse[key]] })) },
       { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'View + LB + RB', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
       { id: 'action:sounds', kind: 'action', name: 'Sounds', subtitle: 'Off', toggle: false, description: 'Clicks.', kicker: 'Setting', glyph: 'S', color: '#f0b400' },
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
@@ -101,6 +111,14 @@
           return ok({ open: 'capture', label: 'View + LB + RB', refresh: false });
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
+        if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id.startsWith('action:mouse-')) {
+          const [key, dir] = id.slice('action:mouse-'.length).split(':');
+          const values = Object.keys(MOUSE[key]);
+          const i = values.indexOf(mouse[key]);
+          mouse[key] = values[(i + (dir === 'back' ? values.length - 1 : 1)) % values.length];
+          return ok({});
+        }
         if (id === 'action:sgdb') return ok({ open: 'sgdb', refresh: false });
         if (id.startsWith('action:')) return ok({ refresh: true });
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));

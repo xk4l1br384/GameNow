@@ -35,6 +35,7 @@ class InputMixin:
         web_next = 0.0
         mapper = None
         mapper_mode = padmodes.OFF
+        mapper_prefs = None
         nav = navinput.NavInput(self.settings["menu_buttons"])
         next_watch = 0.0
         last = time.monotonic()
@@ -55,10 +56,12 @@ class InputMixin:
             # Leave mouse/keyboard mode whenever the app is not the thing on screen.
             want = (self._pad_mode(self.active_tile)
                     if self.hidden and not self.menu_open and not self.web_mode else padmodes.OFF)
-            if want != mapper_mode:
+            prefs = self.settings["mouse"]
+            if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
                 if mapper is not None:
                     self._apply_pad_actions(mapper.release())
-                mapper, mapper_mode = padmodes.mapper_for(want, combo), want
+                mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
+                mapper_prefs = dict(prefs)
                 if want != padmodes.OFF:
                     log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
 
@@ -192,5 +195,7 @@ class InputMixin:
                     system.tap(action[1])
                 elif kind == "key":
                     system.key(action[1], action[2])
+                elif kind == "osk":
+                    log.write(f"controller: on-screen keyboard {system.toggle_osk()}")
             except Exception as exc:
                 log.write(f"controller: could not send {action}: {exc}")

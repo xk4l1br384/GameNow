@@ -109,6 +109,9 @@ class QuickMenuMixin:
                           "value": padmodes.MODE_LABELS[mode],
                           "hint": "Mouse: sticks move and scroll, RT clicks. Keyboard: D-pad arrows, "
                                   "A Enter, B Escape."})
+        if self.hidden and not self.web_mode:
+            items.append({"id": "osk", "label": "On-screen keyboard", "icon": "\u2328",
+                          "hint": "Windows' keyboard, to type in the app (Y in mouse mode)"})
         app = self._menu_app()
         if app:
             items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
@@ -151,7 +154,7 @@ class QuickMenuMixin:
                 self._save()
             return {"refresh": True}
         if action in ("dismiss", "home", "hdr", "desktop", "close", "kill", "sleep", "restart", "shutdown",
-                      "lock"):
+                      "lock", "osk"):
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
             threading.Timer(0.05, self._menu_do, args=(action,)).start()
@@ -189,6 +192,11 @@ class QuickMenuMixin:
         if action in ("close", "kill"):
             self._close_menu(refocus=False)
             threading.Thread(target=self._close_app, args=(action == "kill",), daemon=True).start()
+            return
+        if action == "osk":
+            self._close_menu()   # the app gets focus back, then the keyboard types into it
+            time.sleep(0.2)
+            log.write(f"menu: on-screen keyboard {system.toggle_osk()}")
             return
         if action == "lock":
             self._close_menu(refocus=False)

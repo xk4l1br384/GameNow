@@ -62,6 +62,16 @@ class SettingsMixin:
             self.settings["menu_buttons"] = padmodes.CHORD
             self._save()
             return {"message": f"Quick menu: {padmodes.combo_label(padmodes.CHORD)}."}
+        if action == "mouse":
+            return {"open": "mouse", "refresh": False}
+        if action.startswith("mouse-"):
+            key, _, direction = action[len("mouse-"):].partition(":")
+            if key not in padmodes.MOUSE_CHOICES:
+                return {"message": "Unknown setting."}
+            self.settings["mouse"] = padmodes.cycle_mouse(self.settings["mouse"], key,
+                                                          -1 if direction == "back" else 1)
+            self._save()
+            return {}
         if action in ("sounds", "boot", "edgeweb"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge"}[action]
             self.settings[key] = not self.settings[key]

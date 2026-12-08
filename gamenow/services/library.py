@@ -177,6 +177,17 @@ class LibraryMixin:
              "description": "The controller buttons that open GameNow's quick menu from anywhere. "
                             "Choose a combination Steam and your games don't use.",
              "color": "#107c10"},
+            {"id": "action:mouse", "kind": "action", "name": "Controller as mouse",
+             "subtitle": ("Right stick" if self.settings["mouse"]["stick"] == "right" else "Left stick")
+                         + " \u00B7 " + padmodes.mouse_label(self.settings["mouse"], "speed"),
+             "kicker": "Setting", "glyph": "\u2316",
+             "description": "How the controller drives the mouse in apps set to Mouse: which stick "
+                            "moves the pointer (the other scrolls), how fast, the dead zone and the "
+                            "response curve. Y opens the Windows on-screen keyboard.",
+             "color": "#26a69a",
+             "mouse": [{"key": k, "label": padmodes.MOUSE_LABELS[k],
+                        "value": padmodes.mouse_label(self.settings["mouse"], k)}
+                       for k in padmodes.MOUSE_LABELS]},
             {"id": "action:shell", "kind": "action", "name": "Replace Windows desktop",
              "subtitle": "On" if self._shell_on() else "Off", "kicker": "Setting", "glyph": "\u229E",
              "description": "Starts GameNow instead of the Windows desktop when you sign in, like a "

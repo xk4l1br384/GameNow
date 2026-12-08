@@ -1,15 +1,16 @@
 """Controller behaviour while an app is in front of GameNow. Pure logic, tested anywhere.
 
 - Quick menu trigger: a button combination the player picks (LB+RB+Start by default).
-- Mouse mode ("lizard mode") for apps without controller support: left stick moves the
-  cursor, right stick scrolls, RT/A left click (hold to drag), LT/X right click,
-  B Escape, D-pad arrow keys, Start Enter.
+- Mouse mode ("lizard mode") for apps without controller support: one stick moves the
+  cursor (left by default, or right; a setting), the other scrolls, RT/A left click
+  (hold to drag), LT/X right click, B Escape, Y the Windows on-screen keyboard,
+  D-pad arrow keys, Start Enter. Speed, dead zone and response curve are settings.
 - Keys mode for TV-style apps that follow the keyboard: D-pad or left stick arrows,
   A Enter, B Escape, X Space, LB/RB Page Up/Down, Start play/pause.
 
 The mappers return actions; web_app hands them to gamenow.system:
   ("move", dx, dy) | ("wheel", units) | ("hwheel", units) | ("button", "left"|"right", down)
-  | ("tap", key) | ("key", key, down)
+  | ("tap", key) | ("key", key, down) | ("osk",)
 """
 from __future__ import annotations
 
@@ -31,6 +32,41 @@ TRIGGER_RELEASE = 0.3
 REPEAT_DELAY = 0.4
 REPEAT_EVERY = 0.11
 DIR_STICK = 0.6
+
+
+# Mouse mode preferences: setting -> ((value, label, parameter), ...); the second is the default.
+MOUSE_CHOICES = {
+    "stick": (("left", "Left stick", None), ("right", "Right stick", None)),
+    "speed": (("slow", "Slow", 900.0), ("normal", "Normal", CURSOR_MAX_SPEED), ("fast", "Fast", 2400.0)),
+    "deadzone": (("small", "Small", 0.10), ("normal", "Normal", STICK_DEADZONE), ("large", "Large", 0.28)),
+    "curve": (("linear", "Linear", 1.0), ("balanced", "Balanced", CURSOR_CURVE), ("precise", "Precise", 3.0)),
+}
+MOUSE_DEFAULTS = {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"}
+MOUSE_LABELS = {"stick": "Cursor stick", "speed": "Cursor speed", "deadzone": "Dead zone", "curve": "Response"}
+
+
+def mouse_prefs(stored) -> dict:
+    """Valid mouse preferences from stored settings, defaults for anything missing or unknown."""
+    prefs = dict(MOUSE_DEFAULTS)
+    if isinstance(stored, dict):
+        for key, choices in MOUSE_CHOICES.items():
+            if stored.get(key) in {c[0] for c in choices}:
+                prefs[key] = stored[key]
+    return prefs
+
+
+def cycle_mouse(prefs: dict, key: str, step: int = 1) -> dict:
+    choices = [c[0] for c in MOUSE_CHOICES[key]]
+    i = choices.index(prefs.get(key, MOUSE_DEFAULTS[key])) if prefs.get(key) in choices else 0
+    return {**mouse_prefs(prefs), key: choices[(i + step) % len(choices)]}
+
+
+def mouse_label(prefs: dict, key: str) -> str:
+    return next(c[1] for c in MOUSE_CHOICES[key] if c[0] == mouse_prefs(prefs)[key])
+
+
+def _param(prefs: dict, key: str) -> float:
+    return next(c[2] for c in MOUSE_CHOICES[key] if c[0] == prefs[key])
 
 
 def next_mode(mode: str) -> str:
@@ -73,12 +109,13 @@ def _chording(buttons: int, combo: int = CHORD) -> bool:
     return bin(buttons & combo).count("1") >= 2
 
 
-def _curve(x: float, y: float, deadzone: float = STICK_DEADZONE) -> tuple[float, float]:
+def _curve(x: float, y: float, deadzone: float = STICK_DEADZONE,
+           power: float = CURSOR_CURVE) -> tuple[float, float]:
     """Radial deadzone plus response curve. Returns a vector with length 0..1."""
     mag = (x * x + y * y) ** 0.5
     if mag <= deadzone:
         return 0.0, 0.0
-    scaled = min(1.0, (mag - deadzone) / (1.0 - deadzone)) ** CURSOR_CURVE
+    scaled = min(1.0, (mag - deadzone) / (1.0 - deadzone)) ** power
     return x / mag * scaled, y / mag * scaled
 
 
@@ -114,8 +151,13 @@ def _direction(pad: Pad, use_stick: bool) -> str | None:
 
 
 class MouseMapper:
-    def __init__(self, combo: int = CHORD) -> None:
+    def __init__(self, combo: int = CHORD, prefs: dict | None = None) -> None:
         self._combo = combo
+        self.prefs = mouse_prefs(prefs)
+        self._speed = _param(self.prefs, "speed")
+        self._deadzone = _param(self.prefs, "deadzone")
+        self._power = _param(self.prefs, "curve")
+        self._right_stick = self.prefs["stick"] == "right"
         self._rx = 0.0   # sub-pixel remainders
         self._ry = 0.0
         self._wheel = 0.0
@@ -129,16 +171,18 @@ class MouseMapper:
         actions: list[tuple] = []
         dt = max(0.0, min(dt, 0.1))  # a stall must not fling the cursor across the screen
 
-        vx, vy = _curve(pad.lx, pad.ly)
-        self._rx += vx * CURSOR_MAX_SPEED * dt
-        self._ry -= vy * CURSOR_MAX_SPEED * dt   # stick up moves the cursor up
+        cursor, scroll = ((pad.rx, pad.ry), (pad.lx, pad.ly)) if self._right_stick \
+            else ((pad.lx, pad.ly), (pad.rx, pad.ry))
+        vx, vy = _curve(*cursor, self._deadzone, self._power)
+        self._rx += vx * self._speed * dt
+        self._ry -= vy * self._speed * dt   # stick up moves the cursor up
         dx, dy = int(self._rx), int(self._ry)
         if dx or dy:
             self._rx -= dx
             self._ry -= dy
             actions.append(("move", dx, dy))
 
-        sx, sy = _curve(pad.rx, pad.ry)
+        sx, sy = _curve(*scroll, self._deadzone)
         self._wheel += sy * SCROLL_MAX_SPEED * dt
         self._hwheel += sx * SCROLL_MAX_SPEED * dt
         if not sy:
@@ -168,6 +212,8 @@ class MouseMapper:
             actions.append(("tap", "escape"))
         if pressed & BUTTON["start"] and not (chording and self._combo & BUTTON["start"]):
             actions.append(("tap", "enter"))
+        if pressed & BUTTON["y"] and not (chording and self._combo & BUTTON["y"]):
+            actions.append(("osk",))
         tap = self._repeat.step(_direction(pad, use_stick=False), now)
         if tap:
             actions.append(("tap", tap))
@@ -210,9 +256,9 @@ class KeysMapper:
         return []
 
 
-def mapper_for(mode: str, combo: int = CHORD):
+def mapper_for(mode: str, combo: int = CHORD, prefs: dict | None = None):
     if mode == MOUSE:
-        return MouseMapper(combo)
+        return MouseMapper(combo, prefs)
     if mode == KEYS:
         return KeysMapper(combo)
     return None

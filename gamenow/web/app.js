@@ -278,6 +278,7 @@
         if (r.failed) return launchFailed(r.failed);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
+        if (r.open === 'mouse') return openMouse();
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -718,6 +719,30 @@
     });
   }
 
+  // Controller as mouse: rows of settings; A or right moves to the next value, left back.
+  function mouseRows() {
+    const card = findItem('action:mouse');
+    return ((card && card.mouse) || []).concat([{ key: 'close', label: 'Close' }]);
+  }
+
+  function openMouse() {
+    modal = { kind: 'mouse', choice: 0 };
+    renderModal();
+  }
+
+  function handleMouse(name) {
+    const rows = mouseRows();
+    const row = rows[modal.choice];
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(rows.length - 1, modal.choice + 1);
+    else if (name === 'b' || (name === 'a' && row.key === 'close')) return closeModal();
+    else if ((name === 'a' || name === 'right' || name === 'left') && row.key !== 'close') {
+      const id = `action:mouse-${row.key}${name === 'left' ? ':back' : ''}`;
+      return bridge().activate(id).then(() => load()).then(() => { if (modal && modal.kind === 'mouse') renderModal(); });
+    } else return;
+    renderModal();
+  }
+
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
@@ -963,6 +988,7 @@
       return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'capture') return [];
     return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
   }
@@ -976,6 +1002,13 @@
         `<button type="button" data-choice="${i}" class="option${en.danger ? ' danger' : ''}${modal.choice === i ? ' focus' : ''}">` +
         `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`).join('');
       body = `<h3>${esc(it ? it.name : modal.name)}</h3><p>${esc(optionDetail(it))}</p>` +
+        `<div class="options">${rows}</div>`;
+    } else if (modal.kind === 'mouse') {
+      const rows = mouseRows().map((r, i) =>
+        `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+        `<span>${esc(r.label)}</span>${r.value ? `<em>◀ ${esc(r.value)} ▶</em>` : ''}</button>`).join('');
+      body = `<h3>Controller as mouse</h3><p>For apps set to Mouse. One stick moves the pointer, the other ` +
+        `scrolls. RT or A clicks, LT or X right-clicks, Y opens the on-screen keyboard.</p>` +
         `<div class="options">${rows}</div>`;
     } else if (modal.kind === 'capture') {
       body = `<h3>Quick menu buttons</h3>` +
@@ -1039,6 +1072,7 @@
 
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
+    if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -1061,6 +1095,7 @@
 
   function activateModal() {
     if (modal.kind === 'options') return activateOption();
+    if (modal.kind === 'mouse') return handleMouse('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;

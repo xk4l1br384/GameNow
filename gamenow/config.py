@@ -97,6 +97,8 @@ DEFAULT_SETTINGS = {
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
+    # Mouse mode: which stick moves the cursor, speed, dead zone, response (padmodes.MOUSE_CHOICES)
+    "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
     # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
     # they are still written, as a mirror, so an older GameNow keeps working after a rollback.
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
@@ -131,6 +133,9 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     for flag in ("sounds", "boot_animation", "web_in_edge"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
+    if isinstance(stored.get("mouse"), dict):
+        from .padmodes import mouse_prefs   # padmodes imports win only; no cycle with config
+        settings["mouse"] = mouse_prefs(stored["mouse"])
     if stored.get("dim_minutes") in DIM_CHOICES:
         settings["dim_minutes"] = stored["dim_minutes"]
     modes = stored.get("pad_modes")

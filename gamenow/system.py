@@ -374,6 +374,34 @@ def wifi() -> dict | None:
     return parse_wlan_interfaces(text)
 
 
+OSK_CLASS = "OSKMainClass"   # window class of Windows' On-Screen Keyboard (osk.exe)
+
+
+def osk_path() -> Path:
+    windir = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    # A 32-bit process sees SysWOW64 in place of System32, which has no osk.exe.
+    native = windir / "Sysnative" / "osk.exe"
+    return native if native.exists() else windir / "System32" / "osk.exe"
+
+
+def toggle_osk() -> str:
+    """Open Windows' On-Screen Keyboard, or close it when it is open. Returns what happened.
+
+    osk.exe asks for UI access, so it must be started through the shell (ShellExecute),
+    not CreateProcess, or Windows refuses with "requires elevation"."""
+    if not IS_WINDOWS:
+        return "unavailable"
+    hwnd = _u32().FindWindowW(OSK_CLASS, None)
+    if hwnd:
+        _u32().PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        return "closed"
+    try:
+        os.startfile(str(osk_path()))
+    except OSError as exc:
+        return f"could not start: {exc}"
+    return "opened"
+
+
 def lock() -> None:
     if IS_WINDOWS:
         _u32().LockWorkStation()
