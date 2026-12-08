@@ -142,6 +142,7 @@ class Api:
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._own_pids: tuple[float, set[int]] = (0.0, set())
         self.controller: win.Controller | None = None
+        self._capture: dict | None = None   # recording new quick menu buttons
         self._status: tuple[float, dict] = (0.0, {})
         # Recently played (Steam's history, read in the background)
         self._steam_played: dict[str, int] = {}
@@ -174,8 +175,7 @@ class Api:
             "sounds": self.settings["sounds"],
             "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
             "dimMinutes": self.settings["dim_minutes"],
-            "menuLabel": "Guide or LB+RB+Start: quick menu" if self.settings["guide_menu"]
-                         else "LB+RB+Start: quick menu",
+            "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
         }
 
     def _items(self, section: str) -> list[dict]:
@@ -187,7 +187,7 @@ class Api:
 
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
-               "action:guide": "guide", "action:shell": "shell"}
+               "action:shell": "shell"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -267,12 +267,11 @@ class Api:
              "description": "Plays an intro when GameNow starts. To use your own video, save it as "
                             f"{BOOT_VIDEO}.",
              "color": "#e91e63"},
-            {"id": "action:guide", "kind": "action", "name": "Guide button",
-             "subtitle": "Opens quick menu" if self.settings["guide_menu"] else "Ignored",
+            {"id": "action:menukey", "kind": "action", "name": "Quick menu buttons",
+             "subtitle": padmodes.combo_label(self.settings["menu_buttons"]),
              "kicker": "Setting", "glyph": "\u2302",
-             "description": "Whether the Guide (Xbox) button opens GameNow's quick menu. "
-                            "LB+RB+Start always does. Turn this off if the Xbox Game Bar or "
-                            "Steam already uses the Guide button.",
+             "description": "The controller buttons that open GameNow's quick menu from anywhere. "
+                            "Choose a combination Steam and your games don't use.",
              "color": "#107c10"},
             {"id": "action:shell", "kind": "action", "name": "Replace Windows desktop",
              "subtitle": "On" if self._shell_on() else "Off", "kicker": "Setting", "glyph": "\u229E",
@@ -688,8 +687,21 @@ class Api:
                 self._queue_icon(tile)
             self._save()
             return {"message": "Stock tiles restored."}
-        if action in ("sounds", "boot", "guide"):
-            key = {"sounds": "sounds", "boot": "boot_animation", "guide": "guide_menu"}[action]
+        if action == "menukey":
+            # The input loop records the next combination held on the controller.
+            self._capture = {"armed": False, "union": 0, "until": time.monotonic() + 15}
+            return {"open": "capture", "refresh": False,
+                    "label": padmodes.combo_label(self.settings["menu_buttons"])}
+        if action == "menukey-cancel":
+            self._capture = None
+            return {}
+        if action == "menukey-reset":
+            self._capture = None
+            self.settings["menu_buttons"] = padmodes.CHORD
+            self._save()
+            return {"message": f"Quick menu: {padmodes.combo_label(padmodes.CHORD)}."}
+        if action in ("sounds", "boot"):
+            key = {"sounds": "sounds", "boot": "boot_animation"}[action]
             self.settings[key] = not self.settings[key]
             self._save()
             return {}
@@ -1043,8 +1055,9 @@ class Api:
             pad = controller.read()
             buttons = pad.buttons if pad is not None else 0
             pressed = buttons & ~prev_buttons
-            menu_combo = pad is not None and padmodes.quick_menu_pressed(
-                prev_buttons, buttons, self.settings["guide_menu"])
+            combo = self.settings["menu_buttons"]
+            menu_combo = (pad is not None and self._capture is None
+                          and padmodes.quick_menu_pressed(prev_buttons, buttons, combo))
             prev_buttons = buttons
 
             # Leave mouse/keyboard mode whenever the app is not the thing on screen.
@@ -1053,7 +1066,7 @@ class Api:
             if want != mapper_mode:
                 if mapper is not None:
                     self._apply_pad_actions(mapper.release())
-                mapper, mapper_mode = padmodes.mapper_for(want), want
+                mapper, mapper_mode = padmodes.mapper_for(want, combo), want
                 if want != padmodes.OFF:
                     log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
 
@@ -1117,6 +1130,10 @@ class Api:
                 continue
 
             self.recall.consume()  # discard presses while already visible
+            if self._capture is not None:
+                self._capture_step(buttons, now)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
             if self.launching is not None:
                 if now >= next_watch:
                     next_watch = now + WATCH_EVERY
@@ -1130,8 +1147,8 @@ class Api:
             else:
                 for name, mask in BUTTON_NAMES.items():
                     if pressed & mask:
-                        if name in ("lb", "rb") and buttons & win.BUTTON["lb"] and buttons & win.BUTTON["rb"]:
-                            break  # both bumpers: reaching for the quick menu, not changing section
+                        if mask & combo and padmodes._chording(buttons, combo):
+                            break  # reaching for the quick menu, not navigating
                         self._emit(name)
                         break  # one press per frame keeps navigation predictable
                 else:
@@ -1337,6 +1354,42 @@ class Api:
         result = {"pads": pads, "network": system.network()}
         self._status = (time.monotonic(), result)
         return result
+
+    def _capture_step(self, buttons: int, now: float) -> None:
+        """Recording new quick menu buttons: wait for every button to be let go (the A press
+        that opened this), then take everything held together until all are released again."""
+        cap = self._capture
+        if cap is None:
+            return
+        if now > cap["until"]:
+            self._capture = None
+            self._run_js("window.gn && window.gn.captured({done: true, ok: false, "
+                         "message: 'Nothing was pressed, so the quick menu buttons did not change.'})")
+            return
+        if not cap["armed"]:
+            cap["armed"] = buttons == 0
+            return
+        if buttons:
+            cap["union"] |= buttons
+            self._run_js(f"window.gn && window.gn.captured({json.dumps({'live': padmodes.combo_label(cap['union'])})})")
+            return
+        combo, cap["union"] = cap["union"], 0
+        if not combo:
+            return
+        if combo == win.BUTTON["b"]:
+            self._capture = None
+            self._run_js("window.gn && window.gn.captured({done: true, ok: false, cancelled: true})")
+            return
+        problem = padmodes.check_combo(combo)
+        if problem:
+            self._run_js(f"window.gn && window.gn.captured({json.dumps({'ok': False, 'message': problem})})")
+            return
+        self._capture = None
+        self.settings["menu_buttons"] = combo
+        self._save()
+        label = padmodes.combo_label(combo)
+        log.write(f"quick menu buttons set to {label}")
+        self._run_js(f"window.gn && window.gn.captured({json.dumps({'done': True, 'ok': True, 'label': label})})")
 
     def _apply_pad_actions(self, actions: list[tuple]) -> None:
         for action in actions:

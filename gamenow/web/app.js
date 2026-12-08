@@ -24,7 +24,7 @@
     sounds: '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     dim: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
     boot: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
-    guide: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 8.5c2 1 3 2.2 3.5 3.5.5-1.3 1.5-2.5 3.5-3.5M8.5 15.5c2-1 3-2.2 3.5-3.5.5 1.3 1.5 2.5 3.5 3.5"/>',
+    menukey: '<rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/><path d="M9 3.5h6"/>',
     shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     exit: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
   };
@@ -268,6 +268,7 @@
         if (r.splash) return splash(r.splash);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
+        if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
           return openConfirm({ title: c.title, text: c.text, yes: c.yes },
@@ -323,11 +324,22 @@
     }).join('');
   }
 
+  let heroKey = null;
   function renderHero() {
     const items = currentItems();
     const cur = items[st.index];
     const art = $('heroArt');
     const play = $('heroPlay');
+    // Replay the entrance only when the selection changes, not on every refresh.
+    const key = cur ? cur.id : `empty:${st.section}`;
+    if (key !== heroKey) {
+      heroKey = key;
+      const hero = $('hero');
+      hero.classList.remove('enter');
+      void hero.offsetWidth;   // restart the CSS animation
+      hero.classList.add('enter');
+    }
+    renderHeroIcon(cur);
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
       $('heroTitle').textContent = emptyTitle(st.section);
@@ -354,6 +366,23 @@
       : cur.icon && !logo
         ? `url("${cur.icon}")`
         : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
+  }
+
+  function renderHeroIcon(cur) {
+    const box = $('heroIcon');
+    if (!cur) { box.hidden = true; return; }
+    box.hidden = false;
+    box.style.setProperty('--c', cur.color || '#1a9fff');
+    if (cur.kind === 'action') {
+      box.className = 'hero-icon action';
+      box.innerHTML = actionArt(cur);
+    } else if (cur.icon) {
+      box.className = `hero-icon${cur.fullArt ? ' full' : ''}`;
+      box.innerHTML = `<img src="${esc(cur.icon)}" alt="">`;
+    } else {
+      box.className = 'hero-icon';
+      box.innerHTML = `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
+    }
   }
 
   function renderRow() {
@@ -455,7 +484,26 @@
     renderModal();
   }
 
+  // Recording quick menu buttons. The controller goes to Python while this is open; the
+  // buttons here are for mouse and keyboard.
+  function openCapture(current) {
+    modal = { kind: 'capture', choice: 0, current, live: '', error: '' };
+    renderModal();
+  }
+
+  function captured(r) {
+    if (!modal || modal.kind !== 'capture') return;
+    if (r.live) { modal.live = r.live; modal.error = ''; return renderModal(); }
+    if (!r.done) { modal.live = ''; modal.error = r.message || ''; return renderModal(); }
+    modal = null;
+    $('modal').classList.add('hidden');
+    if (r.ok) toast(`Quick menu: ${r.label}`);
+    else if (r.message) toast(r.message);
+    load();
+  }
+
   function closeModal() {
+    if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     modal = null;
     $('modal').classList.add('hidden');
     render();
@@ -468,7 +516,14 @@
   function renderModal() {
     const card = $('modalCard');
     let body = '';
-    if (modal.kind === 'confirm') {
+    if (modal.kind === 'capture') {
+      body = `<h3>Quick menu buttons</h3>` +
+        `<p>Hold the controller buttons you want together, then let go. Pick a combination ` +
+        `Steam and your games don't use, such as View + Menu or LS + RS. Press B on its own to cancel.</p>` +
+        `<div class="combo${modal.live ? ' live' : ''}">${esc(modal.live || modal.current)}</div>` +
+        `<p class="combo-note">${esc(modal.error || (modal.live ? 'Let go to save' : 'Now: ' + modal.current))}</p>` +
+        `<div class="modal-actions">${button('Reset to LB + RB + Menu', 1)}${button('Cancel', 0)}</div>`;
+    } else if (modal.kind === 'confirm') {
       body = `<h3>${esc(modal.title)}</h3><p>${esc(modal.text)}</p>` +
         `<div class="modal-actions">${button('Cancel', 0)}${button(modal.yes, 1, true)}</div>`;
     } else if (modal.step === 'type') {
@@ -530,6 +585,14 @@
   }
 
   function activateModal() {
+    if (modal.kind === 'capture') {
+      if (modal.choice === 1) {
+        modal = null;
+        $('modal').classList.add('hidden');
+        return bridge().activate('action:menukey-reset').then((r) => { if (r.message) toast(r.message); load(); });
+      }
+      return closeModal();
+    }
     if (modal.kind === 'confirm') {
       const yes = modal.choice === 1 ? modal.onYes : null;
       closeModal();
@@ -590,6 +653,7 @@
     refresh: () => load(),
     toast: (message) => toast(message),
     splash,
+    captured,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

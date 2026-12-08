@@ -13,14 +13,24 @@ CHORD = BUTTON["lb"] | BUTTON["rb"] | BUTTON["start"]
 
 class QuickMenuTests(unittest.TestCase):
     def test_chord_fires_once_when_completed(self):
-        self.assertFalse(padmodes.quick_menu_pressed(0, BUTTON["lb"] | BUTTON["rb"], True))
-        self.assertTrue(padmodes.quick_menu_pressed(BUTTON["lb"] | BUTTON["rb"], CHORD, True))
-        self.assertFalse(padmodes.quick_menu_pressed(CHORD, CHORD, True))   # still held
+        self.assertFalse(padmodes.quick_menu_pressed(0, BUTTON["lb"] | BUTTON["rb"], CHORD))
+        self.assertTrue(padmodes.quick_menu_pressed(BUTTON["lb"] | BUTTON["rb"], CHORD, CHORD))
+        self.assertFalse(padmodes.quick_menu_pressed(CHORD, CHORD, CHORD))   # still held
 
-    def test_guide_respects_setting(self):
-        self.assertTrue(padmodes.quick_menu_pressed(0, BUTTON["guide"], True))
-        self.assertFalse(padmodes.quick_menu_pressed(0, BUTTON["guide"], False))
-        self.assertFalse(padmodes.quick_menu_pressed(BUTTON["guide"], BUTTON["guide"], True))
+    def test_custom_combo(self):
+        combo = BUTTON["back"] | BUTTON["start"]
+        self.assertTrue(padmodes.quick_menu_pressed(BUTTON["back"], combo | BUTTON["a"], combo))
+        self.assertFalse(padmodes.quick_menu_pressed(0, BUTTON["guide"], combo))
+        self.assertTrue(padmodes.quick_menu_pressed(0, BUTTON["guide"], BUTTON["guide"]))
+
+    def test_combo_label_and_check(self):
+        self.assertEqual(padmodes.combo_label(CHORD), "Menu + LB + RB")
+        self.assertEqual(padmodes.combo_label(BUTTON["lthumb"] | BUTTON["rthumb"]), "LS + RS")
+        self.assertIsNone(padmodes.check_combo(BUTTON["back"] | BUTTON["start"]))
+        self.assertIsNone(padmodes.check_combo(BUTTON["guide"]))
+        self.assertIn("two buttons", padmodes.check_combo(BUTTON["a"]))
+        self.assertIsNotNone(padmodes.check_combo(0))
+        self.assertIsNotNone(padmodes.check_combo(0x00FF))  # D-pad, Menu, View, LS, RS: too many
 
     def test_next_mode_cycles(self):
         self.assertEqual(padmodes.next_mode("off"), "mouse")
@@ -77,6 +87,11 @@ class MouseModeTests(unittest.TestCase):
             wheel += [a for a in m.step(pad(ry=1.0), 0.016, i * 0.016) if a[0] == "wheel"]
         self.assertTrue(wheel)
         self.assertTrue(all(a[1] > 0 and a[1] % padmodes.SCROLL_CHUNK == 0 for a in wheel))
+
+    def test_custom_combo_buttons_are_quiet_while_chording(self):
+        combo = BUTTON["back"] | BUTTON["b"]
+        m = padmodes.MouseMapper(combo)
+        self.assertNotIn(("tap", "escape"), m.step(pad(combo), 0.016, 0))
 
     def test_start_is_ignored_while_chording(self):
         m = padmodes.MouseMapper()

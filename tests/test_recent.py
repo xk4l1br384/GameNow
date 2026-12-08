@@ -199,12 +199,45 @@ class ApiFlowTests(unittest.TestCase):
     def test_settings_toggles_persist(self):
         self.api.activate("action:sounds")
         self.api.activate("action:dim")
-        self.api.activate("action:guide")
         reloaded = Api(config_path=self.path, start_threads=False)
         self.assertFalse(reloaded.settings["sounds"])
         self.assertEqual(reloaded.settings["dim_minutes"], 20)
-        self.assertFalse(reloaded.settings["guide_menu"])
-        self.assertEqual(reloaded.state()["menuLabel"], "LB+RB+Start: quick menu")
+        self.assertEqual(reloaded.state()["menuLabel"], "Menu + LB + RB: quick menu")
+
+    def test_recording_quick_menu_buttons(self):
+        from gamenow.win import BUTTON
+        r = self.api.activate("action:menukey")
+        self.assertEqual(r["open"], "capture")
+        step = self.api._capture_step
+        step(BUTTON["a"], 1.0)                  # still holding the A that opened it: ignored
+        step(0, 1.1)                            # let go: now recording
+        step(BUTTON["back"], 1.2)
+        step(BUTTON["back"] | BUTTON["start"], 1.3)
+        step(0, 1.4)                            # let go: saved
+        self.assertIsNone(self.api._capture)
+        combo = BUTTON["back"] | BUTTON["start"]
+        reloaded = Api(config_path=self.path, start_threads=False)
+        self.assertEqual(reloaded.settings["menu_buttons"], combo)
+        self.assertTrue(any('"ok": true' in js for js in self.js))
+
+    def test_recording_rejects_single_button_and_b_cancels(self):
+        from gamenow.win import BUTTON
+        self.api.activate("action:menukey")
+        step = self.api._capture_step
+        step(0, 1.0)
+        step(BUTTON["x"], 1.1)
+        step(0, 1.2)
+        self.assertIsNotNone(self.api._capture)   # still waiting for a valid combination
+        self.assertTrue(any("two buttons" in js for js in self.js))
+        step(BUTTON["b"], 1.3)
+        step(0, 1.4)
+        self.assertIsNone(self.api._capture)
+        self.assertEqual(self.api.settings["menu_buttons"], 0x0310)
+
+    def test_recording_times_out(self):
+        self.api.activate("action:menukey")
+        self.api._capture_step(0, 1e12)
+        self.assertIsNone(self.api._capture)
 
     def test_shell_replacement_needs_the_exe(self):
         r = self.api.activate("action:shell")

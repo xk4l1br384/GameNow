@@ -1,6 +1,6 @@
 """Controller behaviour while an app is in front of GameNow. Pure logic, tested anywhere.
 
-- Quick menu trigger: LB+RB+Start together, or the Guide button.
+- Quick menu trigger: a button combination the player picks (LB+RB+Start by default).
 - Mouse mode ("lizard mode") for apps without controller support: left stick moves the
   cursor, right stick scrolls, RT/A left click (hold to drag), LT/X right click,
   B Escape, D-pad arrow keys, Start Enter.
@@ -38,16 +38,39 @@ def next_mode(mode: str) -> str:
     return MODES[(i + 1) % len(MODES)]
 
 
-def quick_menu_pressed(prev_buttons: int, buttons: int, guide_enabled: bool) -> bool:
-    """True on the frame the chord is completed, or Guide goes down."""
-    if guide_enabled and buttons & BUTTON["guide"] and not prev_buttons & BUTTON["guide"]:
-        return True
-    return (buttons & CHORD) == CHORD and (prev_buttons & CHORD) != CHORD
+def quick_menu_pressed(prev_buttons: int, buttons: int, combo: int) -> bool:
+    """True on the frame the whole combination is first held."""
+    return bool(combo) and (buttons & combo) == combo and (prev_buttons & combo) != combo
 
 
-def _chording(buttons: int) -> bool:
-    """Both bumpers held: the player is reaching for the quick menu, so Start/LB/RB do nothing."""
-    return (buttons & BUTTON["lb"]) and (buttons & BUTTON["rb"])
+# Names for button combinations, in the order they are shown.
+BUTTON_LABELS = (
+    ("guide", "Guide"), ("back", "View"), ("start", "Menu"), ("lb", "LB"), ("rb", "RB"),
+    ("lthumb", "LS"), ("rthumb", "RS"), ("a", "A"), ("b", "B"), ("x", "X"), ("y", "Y"),
+    ("up", "Up"), ("down", "Down"), ("left", "Left"), ("right", "Right"),
+)
+
+
+def combo_label(combo: int) -> str:
+    return " + ".join(label for name, label in BUTTON_LABELS if combo & BUTTON[name]) or "None"
+
+
+def check_combo(combo: int) -> str | None:
+    """None when the combination can be used for the quick menu, else the reason it can't."""
+    count = bin(combo).count("1")
+    if count == 0:
+        return "No buttons were pressed."
+    if count == 1 and combo != BUTTON["guide"]:
+        return "Use at least two buttons, so the menu does not open by accident."
+    if count > 4:
+        return "Use four buttons or fewer."
+    return None
+
+
+def _chording(buttons: int, combo: int = CHORD) -> bool:
+    """Two or more buttons of the quick menu combination are held: the player is reaching for
+    the menu, so those buttons do nothing on their own."""
+    return bin(buttons & combo).count("1") >= 2
 
 
 def _curve(x: float, y: float, deadzone: float = STICK_DEADZONE) -> tuple[float, float]:
@@ -91,7 +114,8 @@ def _direction(pad: Pad, use_stick: bool) -> str | None:
 
 
 class MouseMapper:
-    def __init__(self) -> None:
+    def __init__(self, combo: int = CHORD) -> None:
+        self._combo = combo
         self._rx = 0.0   # sub-pixel remainders
         self._ry = 0.0
         self._wheel = 0.0
@@ -139,9 +163,10 @@ class MouseMapper:
             self._right = bool(right)
             actions.append(("button", "right", self._right))
 
-        if pressed & BUTTON["b"]:
+        chording = _chording(pad.buttons, self._combo)
+        if pressed & BUTTON["b"] and not (chording and self._combo & BUTTON["b"]):
             actions.append(("tap", "escape"))
-        if pressed & BUTTON["start"] and not _chording(pad.buttons):
+        if pressed & BUTTON["start"] and not (chording and self._combo & BUTTON["start"]):
             actions.append(("tap", "enter"))
         tap = self._repeat.step(_direction(pad, use_stick=False), now)
         if tap:
@@ -163,7 +188,8 @@ class KeysMapper:
     BUTTON_KEYS = (("a", "enter"), ("b", "escape"), ("x", "space"),
                    ("lb", "pageup"), ("rb", "pagedown"), ("start", "media_playpause"))
 
-    def __init__(self) -> None:
+    def __init__(self, combo: int = CHORD) -> None:
+        self._combo = combo
         self._prev = 0
         self._repeat = _Repeat()
 
@@ -171,9 +197,9 @@ class KeysMapper:
         actions: list[tuple] = []
         pressed = pad.buttons & ~self._prev
         self._prev = pad.buttons
-        chording = _chording(pad.buttons)
+        chording = _chording(pad.buttons, self._combo)
         for button, key in self.BUTTON_KEYS:
-            if pressed & BUTTON[button] and not (chording and button in ("lb", "rb", "start")):
+            if pressed & BUTTON[button] and not (chording and self._combo & BUTTON[button]):
                 actions.append(("tap", key))
         tap = self._repeat.step(_direction(pad, use_stick=True), now)
         if tap:
@@ -184,9 +210,9 @@ class KeysMapper:
         return []
 
 
-def mapper_for(mode: str):
+def mapper_for(mode: str, combo: int = CHORD):
     if mode == MOUSE:
-        return MouseMapper()
+        return MouseMapper(combo)
     if mode == KEYS:
-        return KeysMapper()
+        return KeysMapper(combo)
     return None

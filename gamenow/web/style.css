@@ -329,7 +329,7 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 @keyframes sweep { 0% { left: -60%; opacity: 1; } 100% { left: 130%; opacity: 1; } }
 
 /* Utilities and Settings: a lit, slowly moving colour field with a real icon. */
-.card .art.action {
+.card .art.action, .hero-icon .art.action {
   background:
     radial-gradient(circle at 25% 20%, color-mix(in srgb, var(--c) 30%, white) 0%, transparent 45%),
     radial-gradient(circle at 80% 90%, color-mix(in srgb, var(--c) 55%, black) 0%, transparent 60%),
@@ -387,4 +387,61 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 
 @media (prefers-reduced-motion: reduce) {
   .card .art::after, .card.focus .art.action, .card.focus .art.action .ico, .badge { animation: none !important; }
+}
+
+/* --- Banner: the selected item's icon, and an entrance on every new selection ------------- */
+.hero-icon {
+  --c: #1a9fff;
+  position: absolute; right: 4vw; top: 50%; z-index: 1;
+  width: 24vh; height: 24vh; margin-top: -9vh;
+  border-radius: 28px; overflow: hidden;
+  display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--c), #0b0f18);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .14),
+              0 24px 60px color-mix(in srgb, var(--c) 45%, transparent),
+              0 18px 40px rgba(0, 0, 0, .45);
+}
+.hero-icon img { width: 100%; height: 100%; object-fit: contain; padding: 12%; }
+.hero-icon.full { background: #000; }
+.hero-icon.full img { padding: 0; object-fit: cover; }
+.hero-icon .glyph { font-size: 7vh; font-weight: 700; color: #fff; }
+.hero-icon.action { background: none; }
+.hero-icon .art.action { position: absolute; inset: 0; height: auto; border-radius: inherit; display: grid; place-items: center; }
+.hero-icon .art.action .ico {
+  width: 46%; height: 46%; fill: none; stroke: #fff; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35));
+}
+.hero-icon .art .switch { position: absolute; right: 8%; bottom: 8%; width: 30%; aspect-ratio: 1.8 / 1;
+  border-radius: 999px; background: rgba(0, 0, 0, .35); border: 2px solid rgba(255, 255, 255, .55); }
+.hero-icon .art .switch i { position: absolute; top: 12%; bottom: 12%; left: 6%; aspect-ratio: 1 / 1; border-radius: 50%; background: #fff; }
+.hero-icon .art .switch.on { background: #2de2a6; }
+.hero-icon .art .switch.on i { left: calc(94% - 38%); }
+.hero-icon .art .badge { position: absolute; top: 8%; right: 8%; padding: .3vh .7vw; border-radius: 999px;
+  font-size: .9vw; font-weight: 700; background: #fff; color: #0b0f18; }
+.hero-icon .art .busy { display: none; }
+
+.hero.enter .hero-art { animation: heroArtIn .6s ease-out both; }
+.hero.enter .hero-body > * { animation: heroTextIn .5s cubic-bezier(.2, .8, .2, 1) both; }
+.hero.enter .hero-body > :nth-child(2) { animation-delay: .04s; }
+.hero.enter .hero-body > :nth-child(3) { animation-delay: .08s; }
+.hero.enter .hero-body > :nth-child(4) { animation-delay: .12s; }
+.hero.enter .hero-icon { animation: heroIconIn .55s .05s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes heroArtIn { from { opacity: 0; } }
+@keyframes heroTextIn { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes heroIconIn { from { opacity: 0; transform: translateY(14px) scale(.9); } }
+/* Gentle float while it sits there. */
+.hero-icon img, .hero-icon .glyph, .hero-icon .art.action .ico { animation: heroFloat 5s ease-in-out infinite; }
+@keyframes heroFloat { 50% { transform: translateY(-4px) scale(1.02); } }
+
+/* Recording quick menu buttons. */
+.combo {
+  margin: 1vh 0; padding: 2.4vh 2vw; border-radius: 18px; text-align: center;
+  font-size: 2.6vw; font-weight: 700; letter-spacing: .02em;
+  background: rgba(0, 0, 0, .3); border: 2px dashed var(--glass-border);
+}
+.combo.live { border-style: solid; border-color: var(--accent); color: var(--accent); }
+.modal-card p.combo-note { text-align: center; margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero.enter *, .hero-icon * { animation: none !important; }
 }

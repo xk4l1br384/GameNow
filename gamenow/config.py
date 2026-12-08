@@ -86,7 +86,7 @@ DEFAULT_SETTINGS = {
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
-    "guide_menu": True,        # Guide button opens the quick menu (LB+RB+Start always does)
+    "menu_buttons": 0x0310,    # XInput buttons that open the quick menu (LB+RB+Start)
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
 }
@@ -112,7 +112,10 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]
-    for flag in ("sounds", "boot_animation", "guide_menu"):
+    buttons = stored.get("menu_buttons")
+    if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
+        settings["menu_buttons"] = buttons
+    for flag in ("sounds", "boot_animation"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if stored.get("dim_minutes") in DIM_CHOICES:

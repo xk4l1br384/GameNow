@@ -76,8 +76,10 @@ an XInput pad, so:
 
 ## Console features
 
-**Quick menu.** Press **Guide**, or **LB + RB + Start** together, at any time: in a game, an app, a
-website or the launcher. A drawer slides in on the right with:
+**Quick menu.** Press **LB + RB + Menu** together at any time: in a game, an app, a website or the
+launcher. To use other buttons, choose *Settings → Quick menu buttons*, hold the combination you
+want and let go. Pick one Steam and your games don't use, such as View + Menu or LS + RS (Guide on
+its own works too, but Steam opens its own menu on it). A drawer slides in on the right with:
 
 - Back to GameNow, and Volume (left/right to change, A to mute).
 - **Controller as**: Off, Mouse or Keyboard for the app in front (remembered per app).
@@ -85,9 +87,6 @@ website or the launcher. A drawer slides in on the right with:
   GameNow never closes itself or Windows processes.
 - Toggle HDR (sends Windows 11's Win+Alt+B), Windows desktop, Sleep, Restart and Shut down.
   Closing an app and the power items ask for a second A press.
-
-If the Xbox Game Bar or Steam also reacts to Guide, turn off *Settings → Guide button*;
-LB + RB + Start keeps working.
 
 **Mouse mode** is for apps without controller support. The left stick moves the cursor and the right
 stick scrolls. RT or A left-clicks (hold to drag), LT or X right-clicks. B is Escape, the D-pad sends
@@ -140,8 +139,8 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 - **Keyboard and mouse** work fully. Adding and removing games uses standard Windows dialogs, so
   those steps need keyboard or mouse.
 - The icon step runs PowerShell (built into Windows) once per tile.
-- **Guide button** is read through XInput's undocumented `XInputGetStateEx`. If your setup does not
-  report it, use LB + RB + Start.
+- **Guide button** (if you choose it for the quick menu) is read through XInput's undocumented
+  `XInputGetStateEx`. If your setup does not report it, pick other buttons.
 - **YouTube TV** depends on YouTube accepting Edge's TV identity. If it shows the normal site
   instead, tell me and the browser identity can be changed (`TV_USER_AGENT` in `gamenow/launcher.py`).
 - **Not built yet:** audio output switching (Windows has no documented API for it), Plex
