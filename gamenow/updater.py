@@ -136,19 +136,55 @@ def download(info: UpdateInfo, token: str, dest: Path, timeout: float = 60) -> N
     log.write(f"downloaded {info.tag} to {dest} (sha256 {actual})")
 
 
-def build_swap_script(new_exe: Path, target_exe: Path, pid: int) -> str:
-    """Batch file: wait for GameNow to exit, replace the exe, start it again, delete itself."""
-    return (
-        "@echo off\r\n"
-        ":wait\r\n"
-        f'tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL\r\n'
-        "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
-        ":move\r\n"
-        f'move /Y "{new_exe}" "{target_exe}" >NUL 2>&1\r\n'
-        "if errorlevel 1 (timeout /t 1 /nobreak >NUL & goto move)\r\n"
-        f'start "" "{target_exe}"\r\n'
-        'del "%~f0"\r\n'
-    )
+def download_path(target_exe: Path) -> Path:
+    """Where to save the new exe: next to the running one when that folder is writable (so a
+    Defender exclusion on that folder also covers the download, and the swap is a rename),
+    otherwise in %APPDATA%\\GameNow."""
+    folder = target_exe.parent
+    probe = folder / "GameNow.write-test"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+        return folder / "GameNow.new.exe"
+    except OSError:
+        return config.APP_DIR / "GameNow.new.exe"
+
+
+def build_swap_script(new_exe: Path, target_exe: Path, pid: int, log_path: Path = log.LOG_PATH) -> str:
+    """Batch file: wait for GameNow to exit, replace the exe, start it again, delete itself.
+
+    Every wait is bounded and the last step always starts GameNow, so a failed swap (file
+    removed by antivirus, exe still locked) still brings the launcher back on the old version.
+    The helper has no console, where `timeout` fails at once, so `ping` is the one-second sleep.
+    """
+    new, target, logf = f'"{new_exe}"', f'"{target_exe}"', f'"{log_path}"'
+    sleep = "ping -n 2 127.0.0.1 >NUL"
+    return "\r\n".join([
+        "@echo off",
+        "set /a n=0",
+        ":wait",
+        f'tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL',
+        "if errorlevel 1 goto move",
+        "set /a n+=1",
+        f"if %n% geq 60 (echo %date% %time% update: GameNow did not close, keeping the old version>>{logf}& goto start)",
+        sleep,
+        "goto wait",
+        ":move",
+        "set /a n=0",
+        ":moveloop",
+        f"if not exist {new} (echo %date% %time% update: downloaded file is missing, it may have been removed by antivirus>>{logf}& goto start)",
+        f"move /Y {new} {target} >NUL 2>&1",
+        f"if not errorlevel 1 (echo %date% %time% update: new version installed>>{logf}& goto start)",
+        "set /a n+=1",
+        f"if %n% geq 30 (echo %date% %time% update: could not replace the exe, keeping the old version>>{logf}& goto start)",
+        sleep,
+        "goto moveloop",
+        ":start",
+        f'echo %date% %time% update: starting GameNow>>{logf}',
+        f'start "" {target}',
+        'del "%~f0"',
+        "",
+    ])
 
 
 def apply_update(new_exe: Path, target_exe: Path) -> None:

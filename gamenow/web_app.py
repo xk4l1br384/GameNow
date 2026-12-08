@@ -450,7 +450,7 @@ class Api:
             return
 
         self._set_update_status("Downloading...")
-        dest = config.APP_DIR / "GameNow.new.exe"
+        dest = updater.download_path(Path(sys.executable))
         try:
             updater.download(info, token, dest)
         except updater.UpdateError as exc:
