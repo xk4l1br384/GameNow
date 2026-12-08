@@ -162,6 +162,7 @@ class Api:
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             "icon": self._tile_icon(tile),
+            "fullArt": stock.icon_file(tile.id) is not None,  # artwork with its own background
             "color": tile.color, "glyph": None,
         }
 

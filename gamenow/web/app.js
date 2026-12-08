@@ -133,8 +133,7 @@
       $('heroTitle').textContent = emptyTitle(st.section);
       $('heroSub').textContent = emptySub(st.section);
       play.hidden = true;
-      art.style.backgroundImage = 'none';
-      art.style.background = 'linear-gradient(135deg, #1b2333, #0b0f18)';
+      art.style.backgroundImage = 'linear-gradient(135deg, #1b2333, #0b0f18)';
       return;
     }
     $('kicker').textContent = cur.kicker || '';
@@ -142,13 +141,13 @@
     $('heroSub').textContent = cur.description || cur.subtitle || '';
     play.hidden = false;
     play.textContent = cur.kind === 'tile' ? '▶  Launch' : 'Open';
-    if (cur.icon) {
-      art.style.background = 'none';
-      art.style.backgroundImage = `url("${cur.icon}")`;
-    } else {
-      art.style.backgroundImage = 'none';
-      art.style.background = `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18)`;
-    }
+    // Set only background-image: the shorthand would reset the stylesheet's cover sizing
+    // and tile the picture across the banner.
+    // Logo artwork (stock tiles) would blur into a giant wordmark, so those get a glow in the
+    // brand colour instead; game art and icons are blurred into the banner.
+    art.style.backgroundImage = cur.icon && !cur.fullArt
+      ? `url("${cur.icon}")`
+      : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
   }
 
   function renderRow() {
@@ -167,7 +166,7 @@
         ? `<img src="${esc(it.icon)}" alt="">`
         : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`;
       return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
-        `<div class="art">${art}</div><div class="label">${esc(it.name)}</div>` +
+        `<div class="art${it.fullArt ? ' full' : ''}">${art}</div><div class="label">${esc(it.name)}</div>` +
         `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
     }).join('');
     const focused = row.querySelector('.card.focus');
