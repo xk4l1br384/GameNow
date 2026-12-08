@@ -47,6 +47,7 @@
   async function loadOnce() {
     try {
       data = await bridge().state();
+      try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
         if ((data.items.recent || []).length) st = { ...st, section: 'recent', zone: 'row', index: 0 };
@@ -178,10 +179,14 @@
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 
   // --- startup animation ------------------------------------------------------------------
-  // ?boot=intro (built-in), ?boot=video&video=<file URL> (the user's boot.mp4) or ?boot=off.
+  // mode 'intro' (built-in), 'video' (the user's boot.mp4) or 'off'.
 
-  const bootParams = new URLSearchParams(location.search);
-  let booting = bootParams.get('boot') === 'intro' || bootParams.get('boot') === 'video';
+  // The choice comes from the last run (saved in this profile's local storage), because the
+  // page must decide before the backend answers. First run: the built-in intro.
+  let bootPref = { mode: 'intro' };
+  try { bootPref = JSON.parse(localStorage.getItem('gn.boot')) || bootPref; } catch (e) { /* default */ }
+  const bootParams = new Map([['boot', bootPref.mode], ['video', bootPref.video || '']]);
+  let booting = bootPref.mode === 'intro' || (bootPref.mode === 'video' && !!bootPref.video);
   let bootMinUntil = Date.now() + 1800;
   let bootDataReady = false;
   function startBoot() {

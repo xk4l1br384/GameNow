@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from gamenow import config, launcher, padmodes, steam_library, web_app
-from gamenow.web_app import Api, boot_query, played_label
+from gamenow.web_app import Api, boot_info, played_label
 
 LOCALCONFIG = '''
 "UserLocalConfigStore"
@@ -79,13 +79,20 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(played_label(now - 3 * 86400, now), "Played 3 days ago")
         self.assertEqual(played_label(now - 30 * 86400, now), "Played Nov 8")
 
-    def test_boot_query(self):
+    def test_boot_info(self):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "boot.mp4"
-            self.assertEqual(boot_query(False, video), "?boot=off")
-            self.assertEqual(boot_query(True, video), "?boot=intro")
+            self.assertEqual(boot_info(False, video), {"mode": "off"})
+            self.assertEqual(boot_info(True, video), {"mode": "intro"})
             video.write_bytes(b"x")
-            self.assertTrue(boot_query(True, video).startswith("?boot=video&video=file%3A"))
+            info = boot_info(True, video)
+            self.assertEqual(info["mode"], "video")
+            self.assertTrue(info["video"].startswith("file:"))
+
+    def test_launcher_page_url_has_no_query(self):
+        # WebView2 on Windows treats "?..." in a file URL as part of the file name.
+        source = Path(web_app.__file__).read_text(encoding="utf-8")
+        self.assertIn("api.index_url = INDEX_HTML.as_uri()\n", source)
 
 
 class FakeWatch:

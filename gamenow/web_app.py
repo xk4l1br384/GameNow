@@ -172,6 +172,7 @@ class Api:
             "recall": self.recall.registered,
             "recallLabel": hotkey.RECALL_LABEL,
             "sounds": self.settings["sounds"],
+            "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
             "dimMinutes": self.settings["dim_minutes"],
             "menuLabel": "Guide or LB+RB+Start: quick menu" if self.settings["guide_menu"]
                          else "LB+RB+Start: quick menu",
@@ -1418,7 +1419,8 @@ def main() -> None:
     api = Api()
     # A file:// URL loads the page directly. A plain path would make pywebview start its
     # built-in HTTP server on every launch.
-    api.index_url = INDEX_HTML.as_uri() + boot_query(api.settings["boot_animation"], BOOT_VIDEO)
+    # Plain file URL only: WebView2 on Windows reads "?..." as part of the file name.
+    api.index_url = INDEX_HTML.as_uri()
     window = webview.create_window(
         "GameNow", url=api.index_url, js_api=PageApi(api),
         fullscreen=True, on_top=True, background_color="#05070d",
@@ -1447,15 +1449,14 @@ def _since_launch() -> str:
         return "unknown"
 
 
-def boot_query(enabled: bool, video: Path) -> str:
-    """URL query that tells the page which startup animation to play (it has to know before
-    the backend answers). Off when the setting is off; the user's video when it exists."""
-    from urllib.parse import quote
+def boot_info(enabled: bool, video: Path) -> dict:
+    """Which startup animation to play. The page remembers this for the next start (it has
+    to decide before the backend answers): off, the built-in intro, or the user's video."""
     if not enabled:
-        return "?boot=off"
+        return {"mode": "off"}
     if video.is_file():
-        return "?boot=video&video=" + quote(video.as_uri(), safe="")
-    return "?boot=intro"
+        return {"mode": "video", "video": video.as_uri()}
+    return {"mode": "intro"}
 
 
 def played_label(stamp: float, now: float) -> str:
