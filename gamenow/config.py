@@ -10,13 +10,14 @@ from pathlib import Path
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow"
 CONFIG_PATH = APP_DIR / "config.json"
-ICON_DIR = APP_DIR / "icons"
+ICON_DIR = APP_DIR / "icons512"  # 512 px; the old 128 px "icons" folder is no longer used
 
 BIG_PICTURE = "bigpicture"
 STEAM = "steam"
 PROGRAM = "program"
 WEB = "web"
-KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB)
+STORE = "store"  # Microsoft Store app; target is its AppUserModelID ("Family!AppId")
+KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB, STORE)
 
 PALETTE = ["#1a9fff", "#e86a2c", "#4caf50", "#9c27b0", "#f0b400", "#e91e63", "#00897b", "#5c6bc0"]
 
@@ -40,6 +41,8 @@ class Tile:
             raise ValueError("program tile needs a path")
         if self.kind == WEB and not self.target.lower().startswith(("http://", "https://")):
             raise ValueError("website address must start with http:// or https://")
+        if self.kind == STORE and "!" not in self.target:
+            raise ValueError(f"invalid Store app id: {self.target!r}")
 
     @staticmethod
     def from_dict(d: dict) -> "Tile":
@@ -77,13 +80,14 @@ def load(path: Path = CONFIG_PATH) -> list[Tile]:
     return tiles
 
 
-DEFAULT_SETTINGS = {"tile_size": "large", "theme": "dark"}
+DEFAULT_SETTINGS = {"tile_size": "large", "theme": "dark", "hidden_stock": []}
 TILE_SIZES = ("small", "large")
 THEMES = ("dark", "light")
 
 
 def load_settings(path: Path = CONFIG_PATH) -> dict:
     settings = dict(DEFAULT_SETTINGS)
+    settings["hidden_stock"] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -93,6 +97,9 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
         settings["tile_size"] = stored["tile_size"]
     if isinstance(stored, dict) and stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
+    hidden = stored.get("hidden_stock") if isinstance(stored, dict) else None
+    if isinstance(hidden, list):
+        settings["hidden_stock"] = [str(h) for h in hidden]
     return settings
 
 

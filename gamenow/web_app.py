@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import config, hotkey, icons, launcher, log, sections, steam_library, updater, win
+from . import config, hotkey, icons, launcher, log, sections, steam_library, stock, updater, win
 from .build_info import BUILD_ID
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -61,6 +61,8 @@ class Api:
         self.path = config_path
         self.tiles = config.load(config_path)
         self.settings = config.load_settings(config_path)
+        self.tiles = stock.ensure(self.tiles, self.settings["hidden_stock"])
+        self._uri_cache: dict[Path, tuple[float, str | None]] = {}
         self.startup_on = win.startup_enabled()
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
@@ -131,6 +133,13 @@ class Api:
              "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
              "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
              "color": "#4caf50"},
+            {"id": "action:restore", "kind": "action", "name": "Restore stock tiles",
+             "subtitle": (f"{len(self.settings['hidden_stock'])} removed"
+                          if self.settings["hidden_stock"] else "All shown"),
+             "kicker": "Setting", "glyph": "\u21BA",
+             "description": "Brings back Steam Big Picture, Plex, YouTube Music and Netflix "
+                            "if you removed any of them.",
+             "color": "#00897b"},
             {"id": "action:exit", "kind": "action", "name": "Exit GameNow",
              "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
              "description": "Closes GameNow.", "color": "#ff4d6d"},
@@ -143,15 +152,34 @@ class Api:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
         elif tile.kind == config.WEB:
             subtitle, description, kicker = "Website", tile.target, "Website"
+        elif tile.kind == config.STORE:
+            subtitle, description, kicker = "App", f"Opens the {tile.name} app.", "App"
         else:
             subtitle, description, kicker = "Program", tile.target, "Program"
-        path = icons.icon_path(tile)
+        if tile.id == "stock-plex":
+            subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
         return {
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
-            "icon": _icon_data_uri(path) if path.exists() else None,
+            "icon": self._tile_icon(tile),
             "color": tile.color, "glyph": None,
         }
+
+    def _tile_icon(self, tile: config.Tile) -> str | None:
+        """Bundled stock artwork is referenced by URL (it sits next to the page); generated
+        icons are embedded, cached until the file changes so refreshes stay cheap."""
+        if stock.icon_file(tile.id) is not None:
+            return f"stock/{tile.id}.png"
+        path = icons.icon_path(tile)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return None
+        cached = self._uri_cache.get(path)
+        if cached is None or cached[0] != mtime:
+            cached = (mtime, _icon_data_uri(path))
+            self._uri_cache[path] = cached
+        return cached[1]
 
     # --- actions the page calls ----------------------------------------------------------
 
@@ -163,6 +191,11 @@ class Api:
             return {"message": "That item no longer exists.", "refresh": True}
         if tile.kind == config.WEB:
             return self._open_web(tile)
+        if stock.is_stock(tile.id):
+            resolved = self._resolve_stock(tile)
+            if isinstance(resolved, dict):
+                return resolved
+            tile = resolved
         try:
             is_running, timeout = launcher.launch(tile)
         except (OSError, ValueError) as exc:
@@ -171,6 +204,36 @@ class Api:
         self.watch = launcher.RunWatch(is_running, timeout)
         self._hide()
         return {"refresh": False}
+
+    def _resolve_stock(self, tile: config.Tile) -> config.Tile | dict:
+        """Point a stock tile at its installed app, or start installing it when missing.
+        Returns the tile to launch, or the page response when it was not launched."""
+        spec = stock.BY_ID[tile.id]
+        if tile.kind == config.PROGRAM:
+            path = stock.program_path(spec)
+            if path:
+                return config.Tile(kind=tile.kind, name=tile.name, target=path,
+                                   color=tile.color, id=tile.id)
+            log.write(f"{tile.name} is not installed; opening {spec.install_url}")
+            page = config.Tile(kind=config.WEB, name=f"Get {tile.name}",
+                               target=spec.install_url, id=tile.id)
+            result = self._open_web(page)
+            result.setdefault("message", f"{tile.name} is not installed. Download it here, "
+                                         f"install it, then press Back.")
+            return result
+        if tile.kind == config.STORE:
+            family = tile.target.split("!", 1)[0]
+            if win.IS_WINDOWS and not win.store_package_installed(family):
+                log.write(f"{tile.name} is not installed; opening the Microsoft Store")
+                try:
+                    win.open_uri(f"ms-windows-store://pdp/?ProductId={spec.install_store_id}")
+                except OSError as exc:
+                    return {"message": f"Could not open the Microsoft Store: {exc}", "refresh": False}
+                # Stay hidden while the Store is open; come back when it closes.
+                self.watch = launcher.RunWatch(launcher.package_probe("Microsoft.WindowsStore"), 30.0)
+                self._hide()
+                return {"refresh": False}
+        return tile
 
     def _open_web(self, tile: config.Tile) -> dict:
         """Show a website full screen in this window. Press Back on the controller to return."""
@@ -211,6 +274,15 @@ class Api:
         if action == "update":
             threading.Thread(target=self._check_and_update, args=(False,), daemon=True).start()
             return {"refresh": False}
+        if action == "restore":
+            if not self.settings["hidden_stock"]:
+                return {"message": "All stock tiles are already shown."}
+            self.settings["hidden_stock"] = []
+            self.tiles = stock.ensure(self.tiles, [])
+            for tile in self.tiles:
+                self._queue_icon(tile)
+            self._save()
+            return {"message": "Stock tiles restored."}
         if action == "exit":
             if self.window is not None:
                 self.window.destroy()
@@ -280,7 +352,11 @@ class Api:
         if tile is None:
             return {"ok": False}
         self.tiles.remove(tile)
-        icons.remove(tile)
+        if stock.is_stock(tile.id):
+            if tile.id not in self.settings["hidden_stock"]:
+                self.settings["hidden_stock"].append(tile.id)
+        else:
+            icons.remove(tile)
         self._save()
         return {"ok": True}
 
@@ -479,6 +555,8 @@ class Api:
             time.sleep(INPUT_LOOP_FAST)
 
     def _queue_icon(self, tile: config.Tile) -> None:
+        if tile.kind in (config.WEB, config.STORE) or stock.icon_file(tile.id) is not None:
+            return
         if tile.id in self._icon_attempted or icons.icon_path(tile).exists():
             return
         self._icon_attempted.add(tile.id)

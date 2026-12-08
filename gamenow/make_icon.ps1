@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Dst
 )
 
-# Converts an .exe (its icon), .jpg or .png into a 128x128 transparent PNG.
+# Converts an .exe (its icon), .jpg or .png into a 512x512 transparent PNG.
 Add-Type -AssemblyName System.Drawing
 try {
     if ([System.IO.Path]::GetExtension($Src).ToLowerInvariant() -eq '.exe') {
@@ -12,7 +12,7 @@ try {
         $img = [System.Drawing.Image]::FromFile($Src)
     }
 
-    $size = 128
+    $size = 512
     $bmp = New-Object System.Drawing.Bitmap $size, $size
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.Clear([System.Drawing.Color]::Transparent)

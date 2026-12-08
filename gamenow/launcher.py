@@ -88,6 +88,34 @@ def program_probe(pid: int, exe_path: str, started_at: float,
     return probe
 
 
+def package_probe(package_name: str,
+                  processes: Callable[[], Iterable[dict]] = _psutil_processes,
+                  clock: Callable[[], float] = time.time,
+                  interval: float = PROGRAM_SCAN_INTERVAL) -> Callable[[], bool]:
+    """Probe for a Store app: running while any process runs from its package folder
+    (...\\WindowsApps\\<package name>_<version>...), whatever the app's exe is called."""
+    marker = "\\windowsapps\\" + package_name.lower() + "_"
+    cache: dict = {"at": None, "value": False}
+
+    def probe() -> bool:
+        now = clock()
+        if cache["at"] is not None and now - cache["at"] < interval:
+            return cache["value"]
+        value = any(marker in _norm(info.get("exe") or "x") for info in processes())
+        cache["at"] = now
+        cache["value"] = value
+        return value
+
+    return probe
+
+
+def store_package_name(app_id: str) -> str:
+    """Package name from an AppUserModelID, e.g. 4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App
+    gives 4DF9E0F8.Netflix."""
+    family = app_id.split("!", 1)[0]
+    return family.rpartition("_")[0] or family
+
+
 def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
     """Start a tile. Returns (is_running probe, seconds to wait for it to appear).
 
@@ -104,10 +132,15 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         return (lambda: win.running_app_id() == appid), 120.0
 
     if tile.kind == config.PROGRAM:
-        if not os.path.isfile(tile.target):
-            raise FileNotFoundError(f"File not found: {tile.target}")
+        path = os.path.expandvars(tile.target)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"File not found: {path}")
         started_at = time.time()
-        proc = subprocess.Popen([tile.target], cwd=os.path.dirname(tile.target) or None)
-        return program_probe(proc.pid, tile.target, started_at), 20.0
+        proc = subprocess.Popen([path], cwd=os.path.dirname(path) or None)
+        return program_probe(proc.pid, path, started_at), 20.0
+
+    if tile.kind == config.STORE:
+        win.open_store_app(tile.target)
+        return package_probe(store_package_name(tile.target)), 30.0
 
     raise ValueError(f"unknown tile kind: {tile.kind!r}")

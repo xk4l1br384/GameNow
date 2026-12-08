@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamenow import config, sections
+from gamenow import config, sections, stock
 from gamenow.web_app import Api
 
 
@@ -14,6 +14,21 @@ class ApiTests(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def test_stock_tiles_present_by_default(self):
+        names = [t.name for t in self.api.tiles]
+        self.assertEqual(names, ["Steam Big Picture", "Plex", "YouTube Music", "Netflix"])
+        apps = [i["name"] for i in self.api.state()["items"]["apps"]]
+        self.assertEqual(apps, ["Plex", "YouTube Music", "Netflix"])
+
+    def test_removed_stock_tile_stays_removed_until_restored(self):
+        self.api.remove("stock-netflix")
+        reloaded = Api(config_path=self.path, start_threads=False)
+        self.assertNotIn("stock-netflix", [t.id for t in reloaded.tiles])
+        reloaded.activate("action:restore")
+        self.assertIn("stock-netflix", [t.id for t in reloaded.tiles])
+        again = Api(config_path=self.path, start_threads=False)
+        self.assertIn("stock-netflix", [t.id for t in again.tiles])
 
     def test_first_state_marks_page_ready(self):
         # Deferred startup work (icons, update check) waits on this.
@@ -50,7 +65,8 @@ class ApiTests(unittest.TestCase):
         self.api.move(a.id, 1)
         games = [t.name for t in sections.tiles_in(sections.GAMES, self.api.tiles)]
         self.assertEqual(games, ["Steam Big Picture", "B", "A"])  # A moved past B, skipping the program
-        self.assertEqual([t.name for t in sections.tiles_in(sections.APPS, self.api.tiles)], ["P"])
+        self.assertEqual([t.name for t in sections.tiles_in(sections.APPS, self.api.tiles)],
+                         ["Plex", "YouTube Music", "Netflix", "P"])
 
     def test_remove(self):
         self.api.add_tile("steam", "1001", "A")
@@ -65,7 +81,7 @@ class ApiTests(unittest.TestCase):
     def test_add_website_goes_under_apps_with_host_as_default_name(self):
         r = self.api.add_tile("web", "https://www.example.com/watch?v=1", "")
         self.assertTrue(r["ok"])
-        apps = [i for i in self.api.state()["items"]["apps"]]
+        apps = [i for i in self.api.state()["items"]["apps"] if not stock.is_stock(i["id"])]
         self.assertEqual([i["name"] for i in apps], ["www.example.com"])
         self.assertEqual(apps[0]["subtitle"], "Website")
 

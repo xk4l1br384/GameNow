@@ -149,6 +149,47 @@ class Controller:
         return None
 
 
+# --- Microsoft Store apps ----------------------------------------------------------------
+
+_PACKAGES_KEY = (r"Software\Classes\Local Settings\Software\Microsoft\Windows"
+                 r"\CurrentVersion\AppModel\Repository\Packages")
+
+
+def store_package_installed(family: str) -> bool:
+    """True if a Store package (family name "Name_PublisherId") is installed for this user.
+
+    Reads the per-user package repository in the registry, which is fast, instead of
+    starting PowerShell for Get-AppxPackage.
+    """
+    if not IS_WINDOWS:
+        return False
+    import winreg
+
+    name, _, publisher = family.rpartition("_")
+    if not name or not publisher:
+        return False
+    prefix = (name + "_").lower()
+    suffix = ("_" + publisher).lower()
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PACKAGES_KEY) as key:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(key, i).lower()
+                except OSError:
+                    return False
+                if sub.startswith(prefix) and sub.endswith(suffix):
+                    return True
+                i += 1
+    except OSError:
+        return False
+
+
+def open_store_app(app_id: str) -> None:
+    """Start a Store app by its AppUserModelID ("Family!AppId")."""
+    open_uri(f"shell:AppsFolder\\{app_id}")
+
+
 # --- Start with Windows ------------------------------------------------------------------
 
 def startup_enabled() -> bool:
