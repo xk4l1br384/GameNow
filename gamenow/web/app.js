@@ -29,12 +29,18 @@
   // --- data ----------------------------------------------------------------------------
 
   async function load() {
-    data = await bridge().state();
-    document.body.dataset.size = data.tileSize || 'large';
-    document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
-    const n = currentItems().length;
-    st.index = Math.min(st.index, Math.max(0, n - 1));
-    render();
+    try {
+      data = await bridge().state();
+      document.body.dataset.size = data.tileSize || 'large';
+      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
+      const n = currentItems().length;
+      st.index = Math.min(st.index, Math.max(0, n - 1));
+      render();
+    } catch (err) {
+      // Show the failure on screen instead of a blank shell, so it can be reported.
+      $('heroTitle').textContent = 'GameNow could not load its library';
+      $('heroSub').textContent = String((err && (err.message || err)) || err);
+    }
   }
 
   // --- input ---------------------------------------------------------------------------
