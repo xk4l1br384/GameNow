@@ -84,6 +84,7 @@ class Api:
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in sections.ORDER},
             "tileSize": self.settings["tile_size"],
+            "theme": self.settings["theme"],
             "recall": self.recall.registered,
             "recallLabel": hotkey.RECALL_LABEL,
         }
@@ -106,6 +107,10 @@ class Api:
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},
+            {"id": "action:theme", "kind": "action", "name": "Theme",
+             "subtitle": self.settings["theme"].title(), "kicker": "Setting",
+             "glyph": "\u263E" if self.settings["theme"] == "dark" else "\u2600",
+             "description": "Switch between the dark and light theme.", "color": "#5b6b8c"},
             {"id": "action:startup", "kind": "action", "name": "Start with Windows",
              "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
              "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
@@ -182,6 +187,10 @@ class Api:
             return {"open": "add", "refresh": False}
         if action == "size":
             self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
+            self._save()
+            return {}
+        if action == "theme":
+            self.settings["theme"] = "light" if self.settings["theme"] == "dark" else "dark"
             self._save()
             return {}
         if action == "startup":

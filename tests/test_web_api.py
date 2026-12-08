@@ -67,6 +67,13 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.api.add_tile("web", "example.com", "x")["ok"])
         self.assertFalse(self.api.add_tile("web", "javascript:alert(1)", "x")["ok"])
 
+    def test_theme_toggle_persists_and_is_in_state(self):
+        self.assertEqual(self.api.state()["theme"], "dark")
+        self.api.activate("action:theme")
+        self.assertEqual(self.api.state()["theme"], "light")
+        self.assertEqual(config.load_settings(self.path)["theme"], "light")
+        self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
+
     def test_unknown_tile_activation_is_safe(self):
         self.assertIn("message", self.api.activate("nope"))
 

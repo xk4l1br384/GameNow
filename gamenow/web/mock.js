@@ -44,6 +44,7 @@
       ],
       items,
       tileSize: 'large',
+      theme: 'dark',
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
     };

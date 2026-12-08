@@ -77,8 +77,9 @@ def load(path: Path = CONFIG_PATH) -> list[Tile]:
     return tiles
 
 
-DEFAULT_SETTINGS = {"tile_size": "large"}
+DEFAULT_SETTINGS = {"tile_size": "large", "theme": "dark"}
 TILE_SIZES = ("small", "large")
+THEMES = ("dark", "light")
 
 
 def load_settings(path: Path = CONFIG_PATH) -> dict:
@@ -90,6 +91,8 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     stored = data.get("settings", {}) if isinstance(data, dict) else {}
     if isinstance(stored, dict) and stored.get("tile_size") in TILE_SIZES:
         settings["tile_size"] = stored["tile_size"]
+    if isinstance(stored, dict) and stored.get("theme") in THEMES:
+        settings["theme"] = stored["theme"]
     return settings
 
 

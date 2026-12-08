@@ -38,6 +38,12 @@ class ConfigTests(unittest.TestCase):
         config.save(config.default_tiles(), self.path, settings={"tile_size": "small"})
         self.assertEqual(config.load_settings(self.path)["tile_size"], "small")
 
+    def test_theme_setting_round_trip_and_fallback(self):
+        config.save(config.default_tiles(), self.path, settings={"tile_size": "large", "theme": "light"})
+        self.assertEqual(config.load_settings(self.path)["theme"], "light")
+        self.path.write_text(json.dumps({"settings": {"theme": "neon"}}), encoding="utf-8")
+        self.assertEqual(config.load_settings(self.path)["theme"], "dark")
+
     def test_invalid_setting_falls_back(self):
         self.path.write_text(json.dumps({"settings": {"tile_size": "huge"}, "tiles": []}), encoding="utf-8")
         self.assertEqual(config.load_settings(self.path)["tile_size"], "large")

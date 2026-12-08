@@ -31,6 +31,7 @@
   async function load() {
     data = await bridge().state();
     document.body.dataset.size = data.tileSize || 'large';
+    document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
     const n = currentItems().length;
     st.index = Math.min(st.index, Math.max(0, n - 1));
     render();

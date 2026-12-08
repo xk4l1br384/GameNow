@@ -1,11 +1,34 @@
 :root {
-  --bg: #05070d;
-  --glass: rgba(18, 24, 36, .55);
-  --glass-border: rgba(255, 255, 255, .14);
+  --bg: #0c1422;
+  --bg-glow-a: #2f5f8f;
+  --bg-glow-b: #5b3a7d;
+  --glass: rgba(28, 37, 54, .6);
+  --glass-border: rgba(255, 255, 255, .16);
+  --card: rgba(255, 255, 255, .08);
+  --card-focus: rgba(255, 255, 255, .16);
   --text: #f4f7fb;
-  --muted: #98a3b5;
+  --muted: #a6b1c3;
   --accent: #5ee7ff;
+  --on-accent: #04131c;
   --focus: #ffffff;
+  --shadow: rgba(0, 0, 0, .5);
+}
+
+/* Light theme: set by Settings → Theme (body[data-theme="light"]). */
+body[data-theme="light"] {
+  --bg: #e9eef6;
+  --bg-glow-a: #b9e0f4;
+  --bg-glow-b: #e4d2f4;
+  --glass: rgba(255, 255, 255, .6);
+  --glass-border: rgba(20, 30, 50, .12);
+  --card: rgba(255, 255, 255, .7);
+  --card-focus: #ffffff;
+  --text: #111827;
+  --muted: #4b5563;
+  --accent: #0a7ea4;
+  --on-accent: #ffffff;
+  --focus: #0b1220;
+  --shadow: rgba(20, 30, 50, .28);
 }
 
 * { box-sizing: border-box; }
@@ -23,9 +46,9 @@ button { font: inherit; color: inherit; }
 #bg {
   position: fixed; inset: 0; z-index: -1;
   background:
-    radial-gradient(circle at 15% 20%, #1b3a5c 0%, transparent 45%),
-    radial-gradient(circle at 85% 80%, #3b1d4f 0%, transparent 40%),
-    linear-gradient(160deg, #070a12, #0b1020 60%, #05070c);
+    radial-gradient(circle at 15% 20%, var(--bg-glow-a) 0%, transparent 50%),
+    radial-gradient(circle at 85% 80%, var(--bg-glow-b) 0%, transparent 45%),
+    linear-gradient(160deg, var(--bg), var(--bg));
 }
 
 .glass {
@@ -33,7 +56,7 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(24px) saturate(1.2);
   -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  box-shadow: 0 30px 60px rgba(0, 0, 0, .45);
+  box-shadow: 0 24px 48px var(--shadow);
 }
 
 .shell {
@@ -50,19 +73,19 @@ button { font: inherit; color: inherit; }
   padding: 3vh 0;
 }
 .rail-btn {
-  width: 84%; min-height: 9.5vh;
+  width: 74%; aspect-ratio: 1 / 1; min-height: 0; border-radius: 18px !important;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6vh;
   background: transparent; border: 2px solid transparent; border-radius: 999px;
-  color: var(--muted); cursor: pointer; font-size: 1.1vw; padding: 1vh 0;
-  transition: background .18s, color .18s, border-color .18s, transform .18s;
+  color: var(--muted); cursor: pointer; font-size: .95vw; padding: 1vh 0;
+  transition: background .18s, color .18s, border-color .18s, transform .18s, box-shadow .18s;
 }
 .rail-btn svg {
   width: 2.6vw; height: 2.6vw; min-width: 28px; min-height: 28px;
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
-.rail-btn.active { color: #04131c; background: var(--accent); }
-.rail-btn.focus { border-color: var(--focus); transform: scale(1.06); }
-.rail-btn.active.focus { color: #04131c; }
+.rail-btn.active { color: var(--on-accent); background: var(--accent); box-shadow: 0 10px 22px var(--shadow); }
+.rail-btn.focus { border-color: var(--focus); transform: scale(1.06); box-shadow: 0 12px 26px var(--shadow); }
+.rail-btn.active.focus { color: var(--on-accent); }
 
 /* Stage */
 .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3vh; }
@@ -70,11 +93,12 @@ button { font: inherit; color: inherit; }
 .hero {
   flex: 0 0 36vh;
   border-radius: 28px; position: relative; overflow: hidden;
+  box-shadow: 0 22px 44px var(--shadow);
 }
 .hero-art {
   position: absolute; inset: -4%;
   background-size: cover; background-position: center;
-  filter: blur(22px) brightness(.5) saturate(1.1);
+  filter: blur(22px) brightness(.62) saturate(1.1);
   transition: background-image .3s;
 }
 .hero-body {
@@ -83,7 +107,7 @@ button { font: inherit; color: inherit; }
   max-width: 62%;
 }
 .kicker { color: var(--accent); letter-spacing: .18em; text-transform: uppercase; font-size: 1.2vw; }
-#heroTitle { font-size: 4.6vw; line-height: 1.02; margin: 1.6vh 0 1.4vh; letter-spacing: -.02em; font-weight: 700; }
+#heroTitle { font-size: 4.6vw; line-height: 1.02; margin: 1.6vh 0 1.4vh; letter-spacing: -.02em; font-weight: 700; text-shadow: 0 4px 16px var(--shadow); }
 .hero-sub { color: #d6dde8; font-size: 1.35vw; line-height: 1.4; margin: 0 0 3vh; max-width: 46vw; }
 .play {
   align-self: flex-start;
@@ -116,8 +140,9 @@ button { font: inherit; color: inherit; }
   flex: 0 0 14vw;
   border-radius: 22px;
   padding: 1vw;
-  background: rgba(255, 255, 255, .05);
+  background: var(--card);
   border: 2px solid transparent;
+  box-shadow: 0 10px 24px var(--shadow);
   transition: transform .2s, border-color .2s, background .2s, box-shadow .2s;
   cursor: pointer;
 }
@@ -129,17 +154,17 @@ button { font: inherit; color: inherit; }
 .card .art img { width: 100%; height: 100%; object-fit: contain; padding: 1vw; }
 .card .glyph { font-size: 4vw; font-weight: 700; color: #fff; text-shadow: 0 4px 16px rgba(0,0,0,.4); }
 .card .label {
-  margin-top: 1.2vh; font-size: 1.25vw; font-weight: 600;
+  margin-top: 1.2vh; font-size: 1.25vw; font-weight: 600; text-shadow: 0 2px 8px var(--shadow);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .card .sub { color: var(--muted); font-size: .95vw; margin-top: .3vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card.focus {
   transform: scale(1.06);
   border-color: var(--focus);
-  background: rgba(255, 255, 255, .1);
-  box-shadow: 0 24px 50px rgba(0, 0, 0, .5);
+  background: var(--card-focus);
+  box-shadow: 0 22px 46px var(--shadow);
 }
-.card.focus.moving { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(94, 231, 255, .35), 0 24px 50px rgba(0,0,0,.5); }
+.card.focus.moving { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(94, 231, 255, .35), 0 22px 46px var(--shadow); }
 
 body[data-size="small"] .card { flex-basis: 10vw; }
 body[data-size="small"] .card .art { height: 9vw; }
@@ -154,7 +179,8 @@ body[data-size="small"] .card .label { font-size: 1vw; }
 .toast {
   position: fixed; right: 3vw; bottom: 4vh; z-index: 10;
   padding: 1.4vh 1.8vw; border-radius: 14px;
-  background: rgba(10, 14, 22, .9); border: 1px solid var(--glass-border);
+  background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); box-shadow: 0 14px 30px var(--shadow);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   font-size: 1.1vw; max-width: 40vw;
   opacity: 0; transform: translateY(10px); pointer-events: none;
   transition: opacity .25s, transform .25s;
@@ -172,6 +198,7 @@ body[data-size="small"] .card .label { font-size: 1vw; }
 .modal-card p { color: var(--muted); font-size: 1.2vw; line-height: 1.4; margin: 0 0 2.5vh; }
 .modal-card label { display: block; color: var(--muted); font-size: 1.05vw; margin: 1.5vh 0 .6vh; }
 .modal-card input {
+  color-scheme: inherit;
   width: 100%; padding: 1.2vh 1vw; border-radius: 12px;
   border: 1px solid var(--glass-border); background: rgba(0,0,0,.35); color: var(--text);
   font: inherit; font-size: 1.3vw; user-select: text;
@@ -179,8 +206,15 @@ body[data-size="small"] .card .label { font-size: 1vw; }
 .modal-actions { display: flex; gap: 1vw; justify-content: flex-end; margin-top: 3vh; flex-wrap: wrap; }
 .modal-actions button {
   padding: 1.3vh 2vw; border-radius: 14px; border: 2px solid transparent;
-  background: rgba(255,255,255,.08); font-size: 1.2vw; cursor: pointer;
+  background: var(--card); font-size: 1.2vw; cursor: pointer; box-shadow: 0 8px 18px var(--shadow);
 }
-.modal-actions button.focus { border-color: var(--focus); background: rgba(255,255,255,.18); }
-.modal-actions button.primary { background: var(--accent); color: #04131c; font-weight: 600; }
+.modal-actions button.focus { border-color: var(--focus); background: var(--card-focus); }
+.modal-actions button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .modal-actions button.primary.focus { border-color: #fff; }
+
+body[data-theme="light"] .hero-art { filter: blur(22px) brightness(1.5) saturate(.7); opacity: .4; }
+body[data-theme="light"] .hero { background: var(--glass); }
+body[data-theme="light"] .kicker { color: var(--accent); }
+body[data-theme="light"] .hero-body, body[data-theme="light"] #heroTitle { color: var(--text); }
+body[data-theme="light"] .hero-sub { color: #2b3445; }
+body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35); }
