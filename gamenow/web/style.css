@@ -231,3 +231,10 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 
 /* Keep the hidden attribute authoritative even where a class sets display. */
 [hidden] { display: none !important; }
+
+/* SteamGridDB hero art: sharp banner, faded on the left so the title stays readable. */
+.hero-art.sharp { inset: 0; filter: none; }
+.hero-art.sharp::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(5, 7, 13, .88) 0%, rgba(5, 7, 13, .55) 45%, rgba(5, 7, 13, .1) 100%);
+}

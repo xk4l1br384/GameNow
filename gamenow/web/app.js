@@ -75,6 +75,7 @@
     if (e.type === 'activate') {
       bridge().activate(e.id).then((r) => {
         if (r.open === 'add') return openAdd();
+        if (r.open === 'sgdb') return openKey();
         if (r.message) toast(r.message);
         if (r.refresh !== false) return load();
       });
@@ -133,6 +134,7 @@
       $('heroTitle').textContent = emptyTitle(st.section);
       $('heroSub').textContent = emptySub(st.section);
       play.hidden = true;
+      art.classList.remove('sharp');
       art.style.backgroundImage = 'linear-gradient(135deg, #1b2333, #0b0f18)';
       return;
     }
@@ -143,11 +145,16 @@
     play.textContent = cur.kind === 'tile' ? '▶  Launch' : 'Open';
     // Set only background-image: the shorthand would reset the stylesheet's cover sizing
     // and tile the picture across the banner.
-    // Logo artwork (stock tiles) would blur into a giant wordmark, so those get a glow in the
-    // brand colour instead; game art and icons are blurred into the banner.
-    art.style.backgroundImage = cur.icon && !cur.fullArt
-      ? `url("${cur.icon}")`
-      : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
+    // A SteamGridDB hero is banner art: shown sharp, with a fade behind the text.
+    // Stock logos would blur into a giant wordmark, so those get a glow in the brand colour;
+    // other game art and icons are blurred into the banner.
+    const logo = cur.icon && cur.icon.startsWith('stock/');
+    art.classList.toggle('sharp', !!cur.hero);
+    art.style.backgroundImage = cur.hero
+      ? `url("${cur.hero}")`
+      : cur.icon && !logo
+        ? `url("${cur.icon}")`
+        : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
   }
 
   function renderRow() {
@@ -240,6 +247,11 @@
     renderModal();
   }
 
+  function openKey() {
+    modal = { kind: 'key', step: 'key', choice: 0, fields: { key: '' } };
+    renderModal();
+  }
+
   function closeModal() {
     modal = null;
     $('modal').classList.add('hidden');
@@ -269,6 +281,11 @@
         `<label for="fAppid">Steam App ID or link</label><input id="fAppid" value="${esc(modal.fields.appid)}" placeholder="1245620">` +
         `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}" placeholder="Shown on the tile">` +
         `<div class="modal-actions">${button('Cancel', 1)}${button('Add', 0, true)}</div>`;
+    } else if (modal.step === 'key') {
+      body = `<h3>SteamGridDB</h3><p>GameNow downloads tile and banner artwork from SteamGridDB. ` +
+        `Get a free API key at steamgriddb.com: sign in, open Preferences, then API. Paste it here.</p>` +
+        `<label for="fKey">API key</label><input id="fKey" value="${esc(modal.fields.key)}" placeholder="Your SteamGridDB API key">` +
+        `<div class="modal-actions">${button('Cancel', 1)}${button('Save', 0, true)}</div>`;
     } else if (modal.step === 'name') {
       body = `<h3>Name this program</h3><p>${esc(modal.fields.path)}</p>` +
         `<label for="fName">Name</label><input id="fName" value="${esc(modal.fields.name)}">` +
@@ -282,6 +299,7 @@
         if (input.id === 'fAppid') modal.fields.appid = input.value;
         if (input.id === 'fName') modal.fields.name = input.value;
         if (input.id === 'fUrl') modal.fields.url = input.value;
+        if (input.id === 'fKey') modal.fields.key = input.value;
       });
     });
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
@@ -340,6 +358,12 @@
     }
 
     if (modal.choice === 1) return closeModal();
+    if (modal.step === 'key') {
+      return bridge().set_griddb_key(modal.fields.key).then((r) => {
+        toast(r.message);
+        if (r.ok) { closeModal(); load(); }
+      });
+    }
     const submit = modal.step === 'steam'
       ? bridge().add_tile('steam', modal.fields.appid, modal.fields.name)
       : modal.step === 'web'

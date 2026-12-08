@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import config, hotkey, icons, launcher, log, sections, steam_library, stock, updater, win
+from . import config, griddb, hotkey, icons, launcher, log, sections, steam_library, stock, updater, win
 from .build_info import BUILD_ID
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -89,6 +89,9 @@ class Api:
         self._icon_jobs: list[config.Tile] = []
         self._icon_lock = threading.Lock()
         self._icon_attempted: set[str] = set()
+        self._art_jobs: queue.Queue = queue.Queue()
+        self._art_attempted: set[str] = set()
+        self._art_enabled = True   # turned off for the session if the key is rejected
         self._start_threads = start_threads
         self._page_ready = threading.Event()   # set once the page has its first state
         self._t0 = time.monotonic()
@@ -132,6 +135,12 @@ class Api:
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
                  "color": "#2de2a6"},
+                {"id": "action:art", "kind": "action", "name": "Refresh artwork",
+                 "subtitle": "From SteamGridDB" if griddb.read_key() else "Needs a SteamGridDB key",
+                 "kicker": "Utility", "glyph": "\u25A6",
+                 "description": "Downloads tile and banner artwork from SteamGridDB for every game "
+                                "and program again. Stock tiles keep their own artwork.",
+                 "color": "#3a7bd5"},
             ]
         return [
             {"id": "action:size", "kind": "action", "name": "Tile size",
@@ -148,6 +157,12 @@ class Api:
              "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
              "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
              "color": "#4caf50"},
+            {"id": "action:sgdb", "kind": "action", "name": "SteamGridDB",
+             "subtitle": "Key saved" if griddb.read_key() else "Not set up",
+             "kicker": "Setting", "glyph": "SG",
+             "description": "Enter your SteamGridDB API key so GameNow can download tile and banner "
+                            "artwork. Get a free key at steamgriddb.com under Preferences, API.",
+             "color": "#3a7bd5"},
             {"id": "action:restore", "kind": "action", "name": "Restore stock tiles",
              "subtitle": (f"{len(self.settings['hidden_stock'])} removed"
                           if self.settings["hidden_stock"] else "All shown"),
@@ -177,15 +192,34 @@ class Api:
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             "icon": self._tile_icon(tile),
-            "fullArt": stock.icon_file(tile.id) is not None,  # artwork with its own background
+            # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
+            "fullArt": stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
+            "hero": self._art_uri(tile, "hero"),
             "color": tile.color, "glyph": None,
         }
+
+    def _art_uri(self, tile: config.Tile, kind: str) -> str | None:
+        """SteamGridDB art as a file URL. The page is itself a local file, so it can load
+        these directly; embedding banners would push megabytes through every refresh.
+        The modification time busts the cache when the art is replaced."""
+        if stock.is_stock(tile.id):
+            return None
+        path = griddb.art_path(tile.id, kind)
+        if path is None:
+            return None
+        try:
+            return f"{path.as_uri()}?v={int(path.stat().st_mtime)}"
+        except OSError:
+            return None
 
     def _tile_icon(self, tile: config.Tile) -> str | None:
         """Bundled stock artwork is referenced by URL (it sits next to the page); generated
         icons are embedded, cached until the file changes so refreshes stay cheap."""
         if stock.icon_file(tile.id) is not None:
             return f"stock/{tile.id}.png"
+        grid = self._art_uri(tile, "grid")
+        if grid is not None:
+            return grid
         path = icons.icon_path(tile)
         try:
             mtime = path.stat().st_mtime
@@ -368,6 +402,14 @@ class Api:
             return {"message": self.import_steam()}
         if action == "add":
             return {"open": "add", "refresh": False}
+        if action == "sgdb":
+            return {"open": "sgdb", "refresh": False}
+        if action == "art":
+            if not griddb.read_key():
+                return {"open": "sgdb", "refresh": False}
+            self._art_enabled = True
+            count = self._queue_all_art(force=True)
+            return {"message": f"Fetching artwork for {count} tile(s) from SteamGridDB..."}
         if action == "size":
             self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
             self._save()
@@ -414,6 +456,7 @@ class Api:
             self._save()
             for tile in added:
                 self._queue_icon(tile)
+                self._queue_art(tile)
         return f"Found {len(games)} installed game(s). Added {len(added)} new."
 
     def add_tile(self, kind: str, target: str, name: str) -> dict:
@@ -441,6 +484,7 @@ class Api:
         self.tiles.append(tile)
         self._save()
         self._queue_icon(tile)
+        self._queue_art(tile)
         return {"ok": True, "message": f"Added {tile.name}."}
 
     def pick_exe(self) -> str:
@@ -464,8 +508,24 @@ class Api:
                 self.settings["hidden_stock"].append(tile.id)
         else:
             icons.remove(tile)
+            griddb.remove_art(tile.id)
         self._save()
         return {"ok": True}
+
+    def set_griddb_key(self, key: str) -> dict:
+        key = (key or "").strip()
+        if not key:
+            return {"ok": False, "message": "Paste your SteamGridDB API key first."}
+        if len(key) > 200 or any(c.isspace() for c in key):
+            return {"ok": False, "message": "That does not look like a SteamGridDB API key."}
+        try:
+            griddb.save_key(key)
+        except OSError as exc:
+            return {"ok": False, "message": f"Could not save the key: {exc}"}
+        self._art_enabled = True
+        count = self._queue_all_art(force=False)
+        log.write("steamgriddb: key saved")
+        return {"ok": True, "message": f"Key saved. Fetching artwork for {count} tile(s)..."}
 
     def move(self, tile_id: str, delta: int) -> dict:
         """Swap a tile with its nearest neighbour in the same section (X + left/right)."""
@@ -607,7 +667,50 @@ class Api:
         self._page_ready.wait(timeout=60)
         time.sleep(3)
         threading.Thread(target=self._icon_worker, daemon=True).start()
+        threading.Thread(target=self._art_worker, daemon=True).start()
+        self._queue_all_art(force=False)
         self._check_and_update(True)
+
+    # --- SteamGridDB artwork ----------------------------------------------------------------
+
+    def _wants_art(self, tile: config.Tile) -> bool:
+        # Stock tiles bring their own artwork; websites rarely exist on SteamGridDB.
+        return not stock.is_stock(tile.id) and tile.kind in (config.STEAM, config.PROGRAM, config.STORE)
+
+    def _queue_art(self, tile: config.Tile, force: bool = False) -> bool:
+        if not self._wants_art(tile) or not griddb.read_key():
+            return False
+        if not force and (tile.id in self._art_attempted or griddb.art_path(tile.id, "grid")):
+            return False
+        self._art_attempted.add(tile.id)
+        self._art_jobs.put(tile)
+        return True
+
+    def _queue_all_art(self, force: bool) -> int:
+        return sum(1 for tile in list(self.tiles) if self._queue_art(tile, force))
+
+    def _art_worker(self) -> None:
+        while True:
+            tile = self._art_jobs.get()
+            key = griddb.read_key()
+            if not key or not self._art_enabled or self._tile(tile.id) is None:
+                continue
+            try:
+                got_grid, got_hero = griddb.fetch(tile, key)
+            except griddb.GridDBError as exc:
+                log.write(f"steamgriddb: '{tile.name}': {exc}")
+                if "rejected the API key" in str(exc):
+                    self._art_enabled = False
+                    self._toast(str(exc))
+                continue
+            except Exception as exc:  # never let one bad reply stop the worker
+                log.write(f"steamgriddb: '{tile.name}' failed: {exc}")
+                continue
+            log.write(f"steamgriddb: '{tile.name}' grid={'yes' if got_grid else 'no'} "
+                      f"hero={'yes' if got_hero else 'no'}")
+            if got_grid or got_hero:
+                self._run_js("window.gn && window.gn.refresh()")
+            time.sleep(0.3)  # be gentle with the API
 
     def _input_loop(self) -> None:
         controller = win.Controller()
@@ -735,6 +838,9 @@ class PageApi:
 
     def move(self, tile_id: str, delta: int) -> dict:
         return self._api.move(tile_id, delta)
+
+    def set_griddb_key(self, key: str) -> dict:
+        return self._api.set_griddb_key(key)
 
 
 def main() -> None:

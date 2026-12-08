@@ -34,7 +34,8 @@ class ApiTests(unittest.TestCase):
         # pywebview exposes every public attribute of the js_api object to the page, recursively.
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
-        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "remove", "move"})
+        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "remove", "move",
+                                  "set_griddb_key"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "games")
 
     def test_first_state_marks_page_ready(self):
@@ -49,7 +50,8 @@ class ApiTests(unittest.TestCase):
         games = state["items"]["games"]
         self.assertEqual(games[0]["name"], "Steam Big Picture")
         self.assertEqual(games[0]["kind"], "tile")
-        self.assertEqual({a["id"] for a in state["items"]["utilities"]}, {"action:import", "action:add"})
+        self.assertEqual({a["id"] for a in state["items"]["utilities"]},
+                         {"action:import", "action:add", "action:art"})
         self.assertEqual(state["tileSize"], "large")
 
     def test_add_steam_and_program_go_to_right_sections(self):
