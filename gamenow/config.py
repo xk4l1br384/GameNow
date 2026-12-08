@@ -17,7 +17,8 @@ STEAM = "steam"
 PROGRAM = "program"
 WEB = "web"
 STORE = "store"  # Microsoft Store app; target is its AppUserModelID ("Family!AppId")
-KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB, STORE)
+TV = "tv"        # website shown in Microsoft Edge as a TV app (e.g. YouTube's TV interface)
+KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB, STORE, TV)
 
 PALETTE = ["#1a9fff", "#e86a2c", "#4caf50", "#9c27b0", "#f0b400", "#e91e63", "#00897b", "#5c6bc0"]
 
@@ -39,7 +40,7 @@ class Tile:
             raise ValueError(f"invalid Steam App ID: {self.target!r}")
         if self.kind == PROGRAM and not self.target:
             raise ValueError("program tile needs a path")
-        if self.kind == WEB and not self.target.lower().startswith(("http://", "https://")):
+        if self.kind in (WEB, TV) and not self.target.lower().startswith(("http://", "https://")):
             raise ValueError("website address must start with http:// or https://")
         if self.kind == STORE and "!" not in self.target:
             raise ValueError(f"invalid Store app id: {self.target!r}")
@@ -80,26 +81,49 @@ def load(path: Path = CONFIG_PATH) -> list[Tile]:
     return tiles
 
 
-DEFAULT_SETTINGS = {"tile_size": "large", "theme": "dark", "hidden_stock": []}
+DEFAULT_SETTINGS = {
+    "tile_size": "large", "theme": "dark", "hidden_stock": [],
+    "sounds": True,            # navigation sounds
+    "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
+    "boot_animation": True,    # startup animation (or boot.mp4 when present)
+    "guide_menu": True,        # Guide button opens the quick menu (LB+RB+Start always does)
+    "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
+    "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
+}
 TILE_SIZES = ("small", "large")
 THEMES = ("dark", "light")
+DIM_CHOICES = (0, 5, 10, 20)
+PAD_MODES = ("off", "mouse", "keys")
 
 
 def load_settings(path: Path = CONFIG_PATH) -> dict:
-    settings = dict(DEFAULT_SETTINGS)
-    settings["hidden_stock"] = []
+    settings = json.loads(json.dumps(DEFAULT_SETTINGS))  # deep copy
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return settings
     stored = data.get("settings", {}) if isinstance(data, dict) else {}
-    if isinstance(stored, dict) and stored.get("tile_size") in TILE_SIZES:
+    if not isinstance(stored, dict):
+        return settings
+    if stored.get("tile_size") in TILE_SIZES:
         settings["tile_size"] = stored["tile_size"]
-    if isinstance(stored, dict) and stored.get("theme") in THEMES:
+    if stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
-    hidden = stored.get("hidden_stock") if isinstance(stored, dict) else None
+    hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]
+    for flag in ("sounds", "boot_animation", "guide_menu"):
+        if isinstance(stored.get(flag), bool):
+            settings[flag] = stored[flag]
+    if stored.get("dim_minutes") in DIM_CHOICES:
+        settings["dim_minutes"] = stored["dim_minutes"]
+    modes = stored.get("pad_modes")
+    if isinstance(modes, dict):
+        settings["pad_modes"] = {str(k): v for k, v in modes.items() if v in PAD_MODES}
+    recent = stored.get("recent")
+    if isinstance(recent, dict):
+        settings["recent"] = {str(k): int(v) for k, v in recent.items()
+                              if isinstance(v, (int, float)) and v > 0}
     return settings
 
 

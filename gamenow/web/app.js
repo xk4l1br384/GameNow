@@ -3,6 +3,7 @@
   const NAV = window.GN_NAV;
 
   const ICONS = {
+    recent: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/></svg>',
     apps: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
     utilities: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.9 16.9a1.9 1.9 0 0 0 2.7 2.7l5.4-5.4a4 4 0 0 0 5.2-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
@@ -18,6 +19,9 @@
   let st = NAV.initial();       // navigation state
   let modal = null;             // open modal, or null
   let toastTimer = null;
+  let firstLoad = true;         // open on Recent when it has something in it
+  let splashName = null;        // "Launching ..." screen, while an app starts
+  let lastInput = Date.now();   // for the screen dimmer
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
@@ -43,6 +47,12 @@
   async function loadOnce() {
     try {
       data = await bridge().state();
+      if (firstLoad) {
+        firstLoad = false;
+        if ((data.items.recent || []).length) st = { ...st, section: 'recent', zone: 'row', index: 0 };
+        bootReady();
+        refreshStatus();
+      }
       document.body.dataset.size = data.tileSize || 'large';
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
       const n = currentItems().length;
@@ -50,6 +60,8 @@
       render();
     } catch (err) {
       // Show the failure on screen instead of a blank shell, so it can be reported.
+      bootDataReady = true;   // never hide the error behind the intro
+      endBoot();
       $('heroTitle').textContent = 'GameNow could not load its library';
       $('heroSub').textContent = String((err && (err.message || err)) || err);
     }
@@ -62,26 +74,175 @@
     handle(name);
   }
 
+  // Any input wakes a dimmed screen (and does nothing else), and skips the intro.
+  function wake() {
+    lastInput = Date.now();
+    if (skipBoot()) return true;
+    if (!$('dim').classList.contains('hidden')) {
+      $('dim').classList.add('hidden');
+      return true;
+    }
+    return false;
+  }
+
   function handle(name) {
-    if (!data) return;
-    if (modal) return handleModal(name);
+    if (wake() || !data) return;
+    if (splashName) return;   // Python handles B while launching
+    if (modal) {
+      sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
+      return handleModal(name);
+    }
+    const before = JSON.stringify(st);
     const result = NAV.reduce(st, name, { items: data.items });
     st = result.state;
+    if (name === 'a' && result.effects.length) sound('select');
+    else if (name === 'b') sound('back');
+    else if (JSON.stringify(st) !== before) sound('move');
     render();
     result.effects.forEach(runEffect);
   }
 
+  // --- sounds ----------------------------------------------------------------------------
+
+  let audio = null;
+  const TONES = { move: [660, 0.035, 0.05], select: [880, 0.07, 0.08], back: [440, 0.06, 0.07] };
+  function sound(kind) {
+    if (!data || !data.sounds) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const [freq, length, level] = TONES[kind] || TONES.move;
+      const t = audio.currentTime;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.25, t + length);
+      gain.gain.setValueAtTime(level, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + length + 0.02);
+    } catch (e) { /* sound is optional */ }
+  }
+
+  // --- launch screen, status bar, dimmer --------------------------------------------------
+
+  let splashTimer = null;
+  function splash(name) {
+    // The backend clears this within 25 seconds; never let a missed message strand the screen.
+    clearTimeout(splashTimer);
+    if (name) splashTimer = setTimeout(() => splash(null), 35000);
+    splashName = name || null;
+    $('splashName').textContent = name || '';
+    $('splash').classList.toggle('hidden', !splashName);
+  }
+
+  function clockText() {
+    return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  const BATTERY = { full: 4, medium: 3, low: 2, empty: 1, wired: 0, unknown: 0 };
+  function renderStatus(status) {
+    const pads = (status && status.pads) || [];
+    $('hudPads').innerHTML = pads.map((p) => {
+      const bars = BATTERY[p.battery];
+      const level = p.battery === 'wired' ? '<i class="plug">\u26A1</i>'
+        : bars ? `<i class="bat b${bars}" title="${esc(p.battery)}"></i>` : '';
+      return `<span class="pad${p.battery === 'low' || p.battery === 'empty' ? ' warn' : ''}">` +
+        `<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/></svg>` +
+        `${pads.length > 1 ? `<sub>${p.slot}</sub>` : ''}${level}</span>`;
+    }).join('');
+    const net = status && status.network;
+    $('hudNet').innerHTML = net === 'wifi'
+      ? '<svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>'
+      : net === 'ethernet'
+        ? '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="11" rx="2"/><path d="M9 15v4h6v-4M9 8v3M12 8v3M15 8v3"/></svg>'
+        : net === 'offline' ? '<span class="warn">Offline</span>' : '';
+  }
+
+  function refreshStatus() {
+    $('hudClock').textContent = clockText();
+    if (!window.pywebview || !bridge().status) return;
+    bridge().status().then(renderStatus).catch(() => {});
+  }
+
+  setInterval(() => {
+    $('hudClock').textContent = clockText();
+    $('dimClock').textContent = clockText();
+    const minutes = data && data.dimMinutes;
+    if (minutes && !splashName && !modal && Date.now() - lastInput > minutes * 60000) {
+      $('dim').classList.remove('hidden');
+    }
+  }, 10000);
+  setInterval(refreshStatus, 30000);
+  document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
+
+  // --- startup animation ------------------------------------------------------------------
+  // ?boot=intro (built-in), ?boot=video&video=<file URL> (the user's boot.mp4) or ?boot=off.
+
+  const bootParams = new URLSearchParams(location.search);
+  let booting = bootParams.get('boot') === 'intro' || bootParams.get('boot') === 'video';
+  let bootMinUntil = Date.now() + 1800;
+  let bootDataReady = false;
+  function startBoot() {
+    if (!booting) return;
+    const boot = $('boot');
+    boot.classList.remove('hidden');
+    if (bootParams.get('boot') === 'video' && bootParams.get('video')) {
+      const video = $('bootVideo');
+      boot.classList.add('video');
+      video.hidden = false;
+      video.src = bootParams.get('video');
+      video.addEventListener('ended', endBoot);
+      video.addEventListener('error', endBoot);
+      bootMinUntil = Infinity;   // a video plays to the end (or until a button is pressed)
+      video.play().catch(() => { video.muted = true; video.play().catch(endBoot); });
+    }
+  }
+  function bootReady() {
+    bootDataReady = true;
+    if (booting && bootMinUntil !== Infinity) setTimeout(endBoot, Math.max(0, bootMinUntil - Date.now()));
+  }
+  function endBoot() {
+    if (!booting) return;
+    if (!bootDataReady) { bootMinUntil = 0; return; }   // the library is not there yet
+    booting = false;
+    const boot = $('boot');
+    boot.classList.add('done');
+    const video = $('bootVideo');
+    if (!video.hidden) video.pause();
+    setTimeout(() => boot.classList.add('hidden'), 450);
+  }
+  function skipBoot() {
+    if (!booting) return false;
+    bootMinUntil = 0;
+    if (bootDataReady) endBoot();
+    return true;
+  }
+  startBoot();
+  // The built-in intro never outlasts a slow start: the page explains a delay itself.
+  setTimeout(() => {
+    if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
+  }, 12000);
+
   function runEffect(e) {
     if (e.type === 'activate') {
       bridge().activate(e.id).then((r) => {
+        if (r.splash) return splash(r.splash);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
+        if (r.confirm) {
+          const c = r.confirm;
+          return openConfirm({ title: c.title, text: c.text, yes: c.yes },
+            () => runEffect({ type: 'activate', id: c.then }));
+        }
         if (r.message) toast(r.message);
         if (r.refresh !== false) return load();
       });
     } else if (e.type === 'remove') {
-      openConfirm(`Remove "${e.name}" from GameNow? The game itself is not deleted.`,
-        () => bridge().remove(e.id).then(load));
+      openConfirm({ title: 'Remove game', yes: 'Remove',
+        text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
+      () => bridge().remove(e.id).then(load));
     } else if (e.type === 'move') {
       bridge().move(e.id, e.delta).then(load);
     }
@@ -89,6 +250,7 @@
 
   // Keyboard: arrows, Enter, Escape, Delete, X, Tab/Shift+Tab for sections.
   document.addEventListener('keydown', (ev) => {
+    if (wake()) { ev.preventDefault(); return; }
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
@@ -183,8 +345,10 @@
   function renderHint() {
     const parts = [];
     if (st.section === 'games' || st.section === 'apps') parts.push('A launch', 'X move', 'Y remove');
+    else if (st.section === 'recent') parts.push('A launch');
     else parts.push('A select');
     parts.push('LB / RB sections');
+    if (data.menuLabel) parts.push(data.menuLabel);
     if (data.recall) parts.push(data.recallLabel);
     $('hint').textContent = parts.join('   ·   ');
   }
@@ -194,11 +358,12 @@
   }
 
   function emptyTitle(section) {
-    return { games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
+    return { recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
   }
 
   function emptySub(section) {
     return {
+      recent: 'Games and apps you play show up here.',
       games: 'Import your Steam library or add a game from Utilities.',
       apps: 'Add a program (.exe) from Utilities.',
     }[section] || '';
@@ -237,8 +402,8 @@
 
   // --- modals --------------------------------------------------------------------------
 
-  function openConfirm(text, onYes) {
-    modal = { kind: 'confirm', text, onYes, choice: 0 };
+  function openConfirm(opts, onYes) {
+    modal = { kind: 'confirm', title: opts.title, text: opts.text, yes: opts.yes || 'OK', onYes, choice: 0 };
     renderModal();
   }
 
@@ -266,8 +431,8 @@
     const card = $('modalCard');
     let body = '';
     if (modal.kind === 'confirm') {
-      body = `<h3>Remove game</h3><p>${esc(modal.text)}</p>` +
-        `<div class="modal-actions">${button('Cancel', 0)}${button('Remove', 1, true)}</div>`;
+      body = `<h3>${esc(modal.title)}</h3><p>${esc(modal.text)}</p>` +
+        `<div class="modal-actions">${button('Cancel', 0)}${button(modal.yes, 1, true)}</div>`;
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
         `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program (.exe)', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
@@ -386,6 +551,7 @@
     onInput,
     refresh: () => load(),
     toast: (message) => toast(message),
+    splash,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

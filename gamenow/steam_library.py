@@ -53,3 +53,65 @@ def installed_games(steam_root: Path) -> list[tuple[str, str]]:
                 continue
             found.setdefault(appid, name)
     return sorted(found.items(), key=lambda kv: kv[1].lower())
+
+
+# --- recently played -----------------------------------------------------------------------
+
+def _get(d, *keys):
+    """Nested lookup that ignores key case (Steam writes both "apps" and "Apps")."""
+    for key in keys:
+        if not isinstance(d, dict):
+            return None
+        lowered = key.lower()
+        d = next((v for k, v in d.items() if k.lower() == lowered), None)
+    return d
+
+
+def last_played(steam_root: Path) -> dict[str, int]:
+    """App ID -> last played time (Unix seconds) across every Steam account on this PC,
+    from userdata/<account>/config/localconfig.vdf."""
+    result: dict[str, int] = {}
+    try:
+        configs = list((steam_root / "userdata").glob("*/config/localconfig.vdf"))
+    except OSError:
+        return result
+    for path in configs:
+        try:
+            data = vdf.parse(_read(path))
+        except (OSError, ValueError):
+            continue
+        apps = _get(data, "UserLocalConfigStore", "Software", "Valve", "Steam", "apps")
+        if not isinstance(apps, dict):
+            continue
+        for appid, entry in apps.items():
+            stamp = _get(entry, "LastPlayed")
+            if appid.isdigit() and isinstance(stamp, str) and stamp.isdigit() and int(stamp) > 0:
+                result[appid] = max(result.get(appid, 0), int(stamp))
+    return result
+
+
+# --- library artwork -------------------------------------------------------------------------
+
+# Steam's cached store art. Older clients keep flat "<appid>_<name>" files; newer ones use a
+# folder per game, sometimes with one more (hashed) folder inside.
+ART_NAMES = {
+    "portrait": ("library_600x900.jpg", "library_capsule.jpg"),
+    "header": ("header.jpg", "library_header.jpg"),
+    "hero": ("library_hero.jpg",),
+    "logo": ("logo.png",),
+}
+
+
+def library_art(steam_root: Path, appid: str, kind: str) -> Path | None:
+    cache = steam_root / "appcache" / "librarycache"
+    for name in ART_NAMES[kind]:
+        for candidate in (cache / f"{appid}_{name}", cache / appid / name):
+            if candidate.is_file():
+                return candidate
+        try:
+            nested = sorted((cache / appid).glob(f"*/{name}"))
+        except OSError:
+            nested = []
+        if nested:
+            return nested[0]
+    return None

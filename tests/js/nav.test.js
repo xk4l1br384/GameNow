@@ -4,6 +4,7 @@ const { initial, reduce } = require('../../gamenow/web/nav.js');
 
 const ctx = {
   items: {
+    recent: [{ id: 'recent:g1', kind: 'tile', name: 'A', fixed: true }],
     games: [{ id: 'g1', kind: 'tile', name: 'A' }, { id: 'g2', kind: 'tile', name: 'B' }],
     apps: [],
     utilities: [{ id: 'action:add', kind: 'action', name: 'Add' }],
@@ -21,7 +22,8 @@ test('rail up/down changes section and resets index', () => {
 
 test('lb/rb switch sections from either zone and clamp at the ends', () => {
   assert.equal(reduce(initial(), 'rb', ctx).state.section, 'apps');
-  assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'games');
+  assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'recent');
+  assert.equal(reduce({ ...initial(), section: 'recent' }, 'lb', ctx).state.section, 'recent');
   assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
 });
 
@@ -74,4 +76,11 @@ test('moving a tile never leaves the row; up returns to the rail and ends move m
   const up = reduce({ ...initial(), moving: true }, 'up', ctx).state;
   assert.equal(up.zone, 'rail');
   assert.equal(up.moving, false);
+});
+
+test('recent shortcuts launch but cannot be removed or moved', () => {
+  const s = { ...initial(), section: 'recent' };
+  assert.deepEqual(reduce(s, 'a', ctx).effects, [{ type: 'activate', id: 'recent:g1', name: 'A' }]);
+  assert.deepEqual(reduce(s, 'y', ctx).effects, []);
+  assert.equal(reduce(s, 'x', ctx).state.moving, false);
 });

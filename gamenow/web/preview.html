@@ -6,7 +6,7 @@
   <title>GameNow preview</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-size="large">
+<body data-size="large" data-theme="dark">
   <div id="bg"></div>
   <main class="shell">
     <nav class="rail glass" id="rail" aria-label="Sections"></nav>
@@ -15,8 +15,8 @@
         <div class="hero-art" id="heroArt"></div>
         <div class="hero-body">
           <div class="kicker" id="kicker"></div>
-          <h1 id="heroTitle"></h1>
-          <p class="hero-sub" id="heroSub"></p>
+          <h1 id="heroTitle">GameNow</h1>
+          <p class="hero-sub" id="heroSub">Loading your library...</p>
           <button class="play" id="heroPlay" type="button" hidden></button>
         </div>
       </div>
@@ -30,9 +30,33 @@
       </div>
     </section>
   </main>
+  <div class="hud glass" id="hud" aria-label="Status">
+    <span id="hudPads"></span><span id="hudNet"></span><span id="hudClock"></span>
+  </div>
   <div class="toast" id="toast" role="status"></div>
+  <div class="splash hidden" id="splash" role="status">
+    <div class="spinner"></div>
+    <div class="splash-text">Launching <span id="splashName"></span>...</div>
+    <div class="splash-hint">B to step aside</div>
+  </div>
+  <div class="dim hidden" id="dim"><div class="dim-clock" id="dimClock"></div></div>
+  <div class="boot hidden" id="boot">
+    <div class="boot-logo">Game<b>Now</b></div>
+    <video id="bootVideo" playsinline hidden></video>
+  </div>
   <div class="modal hidden" id="modal"><div class="modal-card glass" id="modalCard"></div></div>
 
+  <script>
+    // Show any script failure on the splash instead of leaving a silent blank screen.
+    window.addEventListener('error', function (e) {
+      var title = document.getElementById('heroTitle');
+      var sub = document.getElementById('heroSub');
+      if (!title || !sub) return;
+      title.textContent = 'GameNow could not start';
+      var where = e.filename ? e.filename.split('/').pop() + ':' + e.lineno : (e.target && e.target.src) || '';
+      sub.textContent = (e.message || 'Script error') + (where ? ' (' + where + ')' : '');
+    }, true);
+  </script>
   <!-- Browser preview only: sample data. The real app uses index.html. -->
   <script src="mock.js"></script>
   <script src="nav.js"></script>

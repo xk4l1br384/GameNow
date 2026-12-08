@@ -5,7 +5,7 @@
 // Returns { state, effects }. Effects are requests for the app to carry out:
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
 (function (root) {
-  const SECTIONS = ['games', 'apps', 'utilities', 'settings'];
+  const SECTIONS = ['recent', 'games', 'apps', 'utilities', 'settings'];
 
   function initial() {
     return { section: 'games', zone: 'row', index: 0, moving: false };
@@ -25,7 +25,8 @@
     const items = (ctx && ctx.items && ctx.items[state.section]) || [];
     const n = items.length;
     const cur = items[clamp(state.index, n)];
-    const isTile = !!cur && cur.kind === 'tile';
+    // Recent items are shortcuts (fixed): they launch, but cannot be moved or removed.
+    const isTile = !!cur && cur.kind === 'tile' && !cur.fixed;
     const effects = [];
     const s = { ...state };
 

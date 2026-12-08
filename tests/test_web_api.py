@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from gamenow import config, sections, stock
-from gamenow.web_app import Api, PageApi
+from gamenow.web_app import Api, MenuApi, PageApi
 
 
 class ApiTests(unittest.TestCase):
@@ -17,9 +17,9 @@ class ApiTests(unittest.TestCase):
 
     def test_stock_tiles_present_by_default(self):
         names = [t.name for t in self.api.tiles]
-        self.assertEqual(names, ["Steam Big Picture", "Plex", "YouTube Music", "Netflix"])
+        self.assertEqual(names, ["Steam Big Picture", "Plex", "YouTube Music", "YouTube", "Netflix"])
         apps = [i["name"] for i in self.api.state()["items"]["apps"]]
-        self.assertEqual(apps, ["Plex", "YouTube Music", "Netflix"])
+        self.assertEqual(apps, ["Plex", "YouTube Music", "YouTube", "Netflix"])
 
     def test_removed_stock_tile_stays_removed_until_restored(self):
         self.api.remove("stock-netflix")
@@ -35,8 +35,10 @@ class ApiTests(unittest.TestCase):
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
         self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "remove", "move",
-                                  "set_griddb_key"})
-        self.assertEqual(bridge.state()["sections"][0]["id"], "games")
+                                  "set_griddb_key", "status"})
+        self.assertEqual(bridge.state()["sections"][0]["id"], "recent")
+        menu = MenuApi(self.api)
+        self.assertEqual({n for n in dir(menu) if not n.startswith("_")}, {"state", "action"})
 
     def test_first_state_marks_page_ready(self):
         # Deferred startup work (icons, update check) waits on this.
@@ -75,7 +77,7 @@ class ApiTests(unittest.TestCase):
         games = [t.name for t in sections.tiles_in(sections.GAMES, self.api.tiles)]
         self.assertEqual(games, ["Steam Big Picture", "B", "A"])  # A moved past B, skipping the program
         self.assertEqual([t.name for t in sections.tiles_in(sections.APPS, self.api.tiles)],
-                         ["Plex", "YouTube Music", "Netflix", "P"])
+                         ["Plex", "YouTube Music", "YouTube", "Netflix", "P"])
 
     def test_remove(self):
         self.api.add_tile("steam", "1001", "A")

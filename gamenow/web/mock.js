@@ -26,8 +26,12 @@
   }
 
   function state() {
-    const items = { games: [], apps: [], utilities: [], settings: [] };
+    const items = { recent: [], games: [], apps: [], utilities: [], settings: [] };
     tiles.forEach((t, i) => items[sectionOf(t)].push(item(t, i)));
+    items.recent = [tiles[2], tiles[1], tiles[3]].filter(Boolean).map((t, i) => ({
+      ...item(t, i + 1), id: 'recent:' + t.id, fixed: true, kicker: 'Recently played',
+      subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
+    }));
     items.utilities = [
       { id: 'action:import', kind: 'action', name: 'Import Steam games', subtitle: 'Add every installed game', description: 'Reads your Steam libraries and adds games you do not have yet.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
@@ -39,7 +43,7 @@
     ];
     return {
       sections: [
-        { id: 'games', title: 'Games' }, { id: 'apps', title: 'Apps' },
+        { id: 'recent', title: 'Recent' }, { id: 'games', title: 'Games' }, { id: 'apps', title: 'Apps' },
         { id: 'utilities', title: 'Utilities' }, { id: 'settings', title: 'Settings' },
       ],
       items,
@@ -47,6 +51,9 @@
       theme: 'dark',
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
+      sounds: true,
+      dimMinutes: 10,
+      menuLabel: 'Guide or LB+RB+Start: quick menu',
     };
   }
 
@@ -54,7 +61,13 @@
   window.pywebview = {
     api: {
       state: () => ok(state()),
-      activate: (id) => ok(id.startsWith('action:') ? { refresh: true } : { message: 'Launching (preview only)', refresh: false }),
+      activate: (id) => {
+        if (id.startsWith('action:')) return ok({ refresh: true });
+        const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
+        setTimeout(() => window.gn.splash(null), 2500);
+        return ok({ splash: t ? t.name : 'Game', refresh: false });
+      },
+      status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi' }),
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
         const i = tiles.findIndex((t) => t.id === id);

@@ -21,7 +21,8 @@ class SectionTests(unittest.TestCase):
 
     def test_next_section_clamps(self):
         self.assertEqual(sections.next_section(sections.GAMES, 1), sections.APPS)
-        self.assertEqual(sections.next_section(sections.GAMES, -1), sections.GAMES)
+        self.assertEqual(sections.next_section(sections.GAMES, -1), sections.RECENT)
+        self.assertEqual(sections.next_section(sections.RECENT, -1), sections.RECENT)
         self.assertEqual(sections.next_section(sections.SETTINGS, 1), sections.SETTINGS)
 
 

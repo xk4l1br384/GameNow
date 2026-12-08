@@ -8,6 +8,7 @@ import ctypes
 import os
 import subprocess
 import sys
+import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
@@ -91,14 +92,24 @@ def big_picture_window_open() -> bool:
 BUTTON = {
     "up": 0x0001, "down": 0x0002, "left": 0x0004, "right": 0x0008,
     "start": 0x0010, "back": 0x0020, "lthumb": 0x0040, "rthumb": 0x0080,
-    "lb": 0x0100, "rb": 0x0200, "a": 0x1000, "b": 0x2000, "x": 0x4000, "y": 0x8000,
+    "lb": 0x0100, "rb": 0x0200, "guide": 0x0400,
+    "a": 0x1000, "b": 0x2000, "x": 0x4000, "y": 0x8000,
 }
+
+# Battery levels reported per pad (XInputGetBatteryInformation).
+BATTERY_TYPES = {0: "disconnected", 1: "wired", 2: "battery", 3: "battery", 0xFF: "unknown"}
+BATTERY_LEVELS = {0: "empty", 1: "low", 2: "medium", 3: "full"}
 
 
 class Pad(NamedTuple):
     buttons: int
     lx: float  # -1..1
     ly: float  # -1..1, positive is up
+    rx: float = 0.0
+    ry: float = 0.0
+    lt: float = 0.0  # 0..1
+    rt: float = 0.0
+    index: int = 0
 
 
 class _Gamepad(ctypes.Structure):
@@ -117,11 +128,30 @@ class _XState(ctypes.Structure):
     _fields_ = [("dwPacketNumber", wintypes.DWORD), ("Gamepad", _Gamepad)]
 
 
-class Controller:
-    """Reads the first connected XInput pad. Read-only: it never consumes input from games."""
+class _XBattery(ctypes.Structure):
+    _fields_ = [("BatteryType", ctypes.c_ubyte), ("BatteryLevel", ctypes.c_ubyte)]
 
-    def __init__(self) -> None:
+
+def _axis(value: int) -> float:
+    return max(-1.0, value / 32767.0)
+
+
+class Controller:
+    """Reads XInput pads. Read-only: it never consumes input from games.
+
+    Uses the undocumented XInputGetStateEx (ordinal 100) when present, which also reports
+    the Guide button; falls back to XInputGetState. Empty slots are rechecked only every
+    couple of seconds, because polling a disconnected slot is comparatively slow.
+    """
+
+    RESCAN_EVERY = 2.0
+
+    def __init__(self, clock=time.monotonic) -> None:
         self._xinput = None
+        self._get_state = None
+        self._battery = None
+        self._clock = clock
+        self._empty_until = [0.0] * 4
         if IS_WINDOWS:
             for name in ("xinput1_4", "xinput1_3", "xinput9_1_0"):
                 try:
@@ -130,23 +160,67 @@ class Controller:
                 except OSError:
                     continue
         if self._xinput is not None:
-            fn = self._xinput.XInputGetState
+            try:
+                fn = self._xinput[100]   # XInputGetStateEx: same as XInputGetState plus Guide
+                self.guide = True
+            except (AttributeError, OSError):
+                fn = self._xinput.XInputGetState
+                self.guide = False
             fn.argtypes = [wintypes.DWORD, ctypes.POINTER(_XState)]
             fn.restype = wintypes.DWORD
+            self._get_state = fn
+            try:
+                fn = self._xinput.XInputGetBatteryInformation
+                fn.argtypes = [wintypes.DWORD, ctypes.c_ubyte, ctypes.POINTER(_XBattery)]
+                fn.restype = wintypes.DWORD
+                self._battery = fn
+            except AttributeError:
+                self._battery = None
+        else:
+            self.guide = False
 
     @property
     def available(self) -> bool:
-        return self._xinput is not None
+        return self._get_state is not None
+
+    def _read_slot(self, index: int) -> Pad | None:
+        now = self._clock()
+        if now < self._empty_until[index]:
+            return None
+        state = _XState()
+        if self._get_state(index, ctypes.byref(state)) != 0:
+            self._empty_until[index] = now + self.RESCAN_EVERY
+            return None
+        g = state.Gamepad
+        return Pad(g.wButtons, _axis(g.sThumbLX), _axis(g.sThumbLY), _axis(g.sThumbRX),
+                   _axis(g.sThumbRY), g.bLeftTrigger / 255.0, g.bRightTrigger / 255.0, index)
 
     def read(self) -> Pad | None:
-        if self._xinput is None:
+        """The first connected pad."""
+        if self._get_state is None:
             return None
         for index in range(4):
-            state = _XState()
-            if self._xinput.XInputGetState(index, ctypes.byref(state)) == 0:
-                g = state.Gamepad
-                return Pad(g.wButtons, g.sThumbLX / 32767.0, g.sThumbLY / 32767.0)
+            pad = self._read_slot(index)
+            if pad is not None:
+                return pad
         return None
+
+    def read_all(self) -> list[Pad]:
+        if self._get_state is None:
+            return []
+        return [p for p in (self._read_slot(i) for i in range(4)) if p is not None]
+
+    def battery(self, index: int) -> str:
+        """'wired', 'full', 'medium', 'low', 'empty', 'unknown' or 'disconnected'."""
+        if self._battery is None:
+            return "unknown"
+        info = _XBattery()
+        if self._battery(index, 0, ctypes.byref(info)) != 0:
+            return "unknown"
+        kind = BATTERY_TYPES.get(info.BatteryType, "unknown")
+        if kind == "battery":
+            return BATTERY_LEVELS.get(info.BatteryLevel, "unknown")
+        return kind
 
 
 # --- Microsoft Store apps ----------------------------------------------------------------

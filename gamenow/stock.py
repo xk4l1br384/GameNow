@@ -1,4 +1,4 @@
-"""Stock tiles: entries GameNow always offers (Big Picture, Plex, YouTube Music, Netflix).
+"""Stock tiles: entries GameNow always offers (Big Picture, Plex, YouTube Music, YouTube, Netflix).
 
 They are added automatically, can be removed like any tile, and come back with the
 "Restore stock tiles" setting. Pure Python, so it can be tested anywhere.
@@ -36,6 +36,7 @@ STOCK = (
                       r"%LOCALAPPDATA%\Programs\Plex HTPC\Plex HTPC.exe"),
           install_url="https://www.plex.tv/apps-devices/"),
     Stock("stock-ytmusic", config.WEB, "YouTube Music", "https://music.youtube.com/", "#ff0033"),
+    Stock("stock-youtube", config.TV, "YouTube", "https://www.youtube.com/tv", "#ff0000"),
     Stock("stock-netflix", config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App",
           "#e50914", install_store_id="9WZDNCRFJ3TJ"),
 )

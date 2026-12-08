@@ -33,6 +33,15 @@ class RunWatch:
         self._seen = False
         self._gone_since: float | None = None
 
+    @property
+    def seen(self) -> bool:
+        """The item has been seen running at least once."""
+        return self._seen
+
+    @property
+    def age(self) -> float:
+        return self._clock() - self._started_at
+
     def poll(self) -> bool:
         now = self._clock()
         if self._is_running():
@@ -109,6 +118,69 @@ def package_probe(package_name: str,
     return probe
 
 
+def cmdline_probe(marker: str, exe_name: str,
+                  processes: Callable[[], Iterable[dict]] | None = None,
+                  clock: Callable[[], float] = time.time,
+                  interval: float = PROGRAM_SCAN_INTERVAL) -> Callable[[], bool]:
+    """Probe for a process recognised by its command line (Edge with GameNow's own profile
+    folder): running while any `exe_name` process has `marker` in its arguments."""
+    marker = marker.lower()
+    exe_name = exe_name.lower()
+    cache: dict = {"at": None, "value": False}
+
+    def _default() -> Iterable[dict]:
+        import psutil
+        for proc in psutil.process_iter(["name"]):
+            if (proc.info.get("name") or "").lower() != exe_name:
+                continue
+            try:
+                yield {"name": proc.info["name"], "cmdline": proc.cmdline()}
+            except Exception:
+                continue
+
+    source = processes or _default
+
+    def probe() -> bool:
+        now = clock()
+        if cache["at"] is not None and now - cache["at"] < interval:
+            return cache["value"]
+        value = any((info.get("name") or "").lower() == exe_name
+                    and marker in " ".join(info.get("cmdline") or ()).lower()
+                    for info in source())
+        cache["at"] = now
+        cache["value"] = value
+        return value
+
+    return probe
+
+
+# YouTube only serves its TV interface (youtube.com/tv) to TV browsers.
+TV_USER_AGENT = ("Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) "
+                 "85.0.4183.93/6.0 TV Safari/537.36")
+EDGE_CANDIDATES = (
+    r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+    r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe",
+)
+TV_PROFILE = config.APP_DIR / "edge-tv"
+
+
+def edge_path(exists: Callable[[str], bool] = os.path.isfile) -> str | None:
+    for candidate in EDGE_CANDIDATES:
+        path = ntpath.expandvars(candidate)
+        if exists(path):
+            return path
+    return None
+
+
+def tv_command(edge: str, url: str, profile: str = str(TV_PROFILE)) -> list[str]:
+    """Edge as a full-screen app window with its own profile (so it never joins the user's
+    normal Edge session, and sign-ins stay put) and a TV browser identity."""
+    return [edge, f"--app={url}", "--start-fullscreen", f"--user-data-dir={profile}",
+            f"--user-agent={TV_USER_AGENT}", "--no-first-run", "--no-default-browser-check",
+            "--disable-features=msEdgeSidebarV2,msHubApps"]
+
+
 def store_package_name(app_id: str) -> str:
     """Package name from an AppUserModelID, e.g. 4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App
     gives 4DF9E0F8.Netflix."""
@@ -142,5 +214,13 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
     if tile.kind == config.STORE:
         win.open_store_app(tile.target)
         return package_probe(store_package_name(tile.target)), 30.0
+
+    if tile.kind == config.TV:
+        edge = edge_path()
+        if edge is None:
+            raise FileNotFoundError("Microsoft Edge was not found on this PC")
+        TV_PROFILE.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(tv_command(edge, tile.target))
+        return cmdline_probe(str(TV_PROFILE), "msedge.exe"), 30.0
 
     raise ValueError(f"unknown tile kind: {tile.kind!r}")

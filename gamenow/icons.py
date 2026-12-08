@@ -12,7 +12,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from . import config, log, win
+from . import config, log, steam_library, win
 
 _PS1 = Path(__file__).with_name("make_icon.ps1")
 
@@ -37,12 +37,8 @@ def _source_for(tile: config.Tile) -> Path | None:
         base = win.steam_path()
         if not base:
             return None
-        cache = base / "appcache" / "librarycache"
-        for name in (f"{tile.target}_library_600x900.jpg", f"{tile.target}_header.jpg"):
-            candidate = cache / name
-            if candidate.exists():
-                return candidate
-        return None
+        return (steam_library.library_art(base, tile.target, "portrait")
+                or steam_library.library_art(base, tile.target, "header"))
 
     if tile.kind == config.PROGRAM:
         exe = Path(os.path.expandvars(tile.target))

@@ -1,0 +1,396 @@
+"""System actions for the quick menu and controller modes: synthetic mouse and keyboard input,
+volume, closing apps, power, the HDR shortcut, network state, foreground handling and the
+optional shell replacement.
+
+Windows only. Every function is a harmless no-op elsewhere so the module imports anywhere;
+the pure helpers (network_kind, is_protected) are tested on any platform.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+from pathlib import Path
+
+from . import win
+
+IS_WINDOWS = win.IS_WINDOWS
+
+# Virtual-key codes used here.
+VK = {
+    "enter": 0x0D, "escape": 0x1B, "space": 0x20, "backspace": 0x08, "tab": 0x09,
+    "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+    "pageup": 0x21, "pagedown": 0x22,
+    "alt": 0x12, "lwin": 0x5B, "b": 0x42, "d": 0x44, "f4": 0x73,
+    "volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
+    "media_playpause": 0xB3, "media_next": 0xB0, "media_prev": 0xB1,
+}
+# Keys that need the "extended" flag so apps see the navigation key rather than the numpad one.
+_EXTENDED = {0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5B}
+
+# Processes the quick menu must never close.
+PROTECTED = {
+    "explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "lsass.exe", "services.exe",
+    "smss.exe", "wininit.exe", "system", "svchost.exe", "fontdrvhost.exe", "sihost.exe",
+    "shellexperiencehost.exe", "startmenuexperiencehost.exe", "searchhost.exe",
+    "textinputhost.exe", "lockapp.exe", "logonui.exe", "taskmgr.exe",
+}
+
+WINLOGON_KEY = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
+
+_user32 = None
+
+
+def _u32():
+    global _user32
+    if _user32 is None:
+        _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    return _user32
+
+
+# --- synthetic input ---------------------------------------------------------------------
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    ULONG_PTR = ctypes.c_size_t
+
+    class _MouseInput(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class _KeybdInput(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class _HardwareInput(ctypes.Structure):
+        _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+
+    class _InputUnion(ctypes.Union):
+        _fields_ = [("mi", _MouseInput), ("ki", _KeybdInput), ("hi", _HardwareInput)]
+
+    class _Input(ctypes.Structure):
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
+
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x0001, 0x0002
+MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
+MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
+MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL = 0x0800, 0x1000
+
+
+def _send(*inputs) -> None:
+    if not IS_WINDOWS or not inputs:
+        return
+    array = (_Input * len(inputs))(*inputs)
+    _u32().SendInput(len(inputs), array, ctypes.sizeof(_Input))
+
+
+def _key_input(vk: int, up: bool):
+    flags = (KEYEVENTF_KEYUP if up else 0) | (KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED else 0)
+    item = _Input(type=INPUT_KEYBOARD)
+    item.ki = _KeybdInput(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=0)
+    return item
+
+
+def key(name: str, down: bool) -> None:
+    """Press or release one key by name (see VK)."""
+    if IS_WINDOWS:
+        _send(_key_input(VK[name], up=not down))
+
+
+def tap(*names: str) -> None:
+    """Press keys in order and release them in reverse: tap('lwin', 'alt', 'b')."""
+    if not IS_WINDOWS:
+        return
+    codes = [VK[n] for n in names]
+    _send(*([_key_input(c, False) for c in codes] + [_key_input(c, True) for c in reversed(codes)]))
+
+
+def mouse_button(button: str, down: bool) -> None:
+    if not IS_WINDOWS:
+        return
+    flags = {("left", True): MOUSEEVENTF_LEFTDOWN, ("left", False): MOUSEEVENTF_LEFTUP,
+             ("right", True): MOUSEEVENTF_RIGHTDOWN, ("right", False): MOUSEEVENTF_RIGHTUP}[(button, down)]
+    item = _Input(type=INPUT_MOUSE)
+    item.mi = _MouseInput(dx=0, dy=0, mouseData=0, dwFlags=flags, time=0, dwExtraInfo=0)
+    _send(item)
+
+
+def mouse_wheel(amount: int, horizontal: bool = False) -> None:
+    """amount in wheel units (120 is one notch); positive scrolls up (or right)."""
+    if not IS_WINDOWS or not amount:
+        return
+    item = _Input(type=INPUT_MOUSE)
+    item.mi = _MouseInput(dx=0, dy=0, mouseData=ctypes.c_ulong(amount & 0xFFFFFFFF).value,
+                          dwFlags=MOUSEEVENTF_HWHEEL if horizontal else MOUSEEVENTF_WHEEL,
+                          time=0, dwExtraInfo=0)
+    _send(item)
+
+
+def mouse_move(dx: int, dy: int) -> None:
+    """Move the cursor by whole pixels. SetCursorPos is exact (no pointer acceleration)."""
+    if not IS_WINDOWS or (not dx and not dy):
+        return
+    pt = wintypes.POINT()
+    user32 = _u32()
+    if user32.GetCursorPos(ctypes.byref(pt)):
+        user32.SetCursorPos(pt.x + dx, pt.y + dy)
+
+
+def volume(step: str) -> None:
+    """'up', 'down' or 'mute'. Media keys drive Windows' own volume (and its on-screen flyout)."""
+    tap({"up": "volume_up", "down": "volume_down", "mute": "volume_mute"}[step])
+
+
+def toggle_hdr() -> None:
+    """Windows 11's own HDR toggle shortcut (Win+Alt+B)."""
+    tap("lwin", "alt", "b")
+
+
+# --- windows and processes -----------------------------------------------------------------
+
+def foreground() -> tuple[int, int, str]:
+    """(hwnd, pid, title) of the foreground window, or (0, 0, '')."""
+    if not IS_WINDOWS:
+        return 0, 0, ""
+    user32 = _u32()
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return 0, 0, ""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(hwnd, buf, 256)
+    return int(hwnd), int(pid.value), buf.value
+
+
+def process_name(pid: int) -> str:
+    try:
+        import psutil
+        return psutil.Process(pid).name()
+    except Exception:
+        return ""
+
+
+def is_protected(pid: int, name: str, own_pids: set[int]) -> bool:
+    """True for GameNow itself and for Windows processes that must never be closed."""
+    return pid <= 4 or pid in own_pids or name.lower() in PROTECTED
+
+
+def own_pids() -> set[int]:
+    """GameNow's process, its one-file bootloader parent and its WebView2 children."""
+    pids = {os.getpid()}
+    try:
+        import psutil
+        me = psutil.Process()
+        pids.update(c.pid for c in me.children(recursive=True))
+        parent = me.parent()
+        if parent is not None and parent.name() == me.name():
+            pids.add(parent.pid)
+    except Exception:
+        pass
+    return pids
+
+
+def close_window(hwnd: int) -> None:
+    """Ask a window to close, as its close button would."""
+    if IS_WINDOWS and hwnd:
+        _u32().PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        import psutil
+        return psutil.pid_exists(pid) and psutil.Process(pid).status() != "zombie"
+    except Exception:
+        return False
+
+
+def kill_tree(pid: int) -> None:
+    """End a process and everything it started."""
+    try:
+        import psutil
+        proc = psutil.Process(pid)
+        procs = proc.children(recursive=True) + [proc]
+    except Exception:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except Exception:
+            pass
+
+
+def windows_of(pid: int) -> list[int]:
+    """Visible top-level windows that belong to a process."""
+    if not IS_WINDOWS:
+        return []
+    user32 = _u32()
+    found: list[int] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _cb(hwnd, _lparam):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            found.append(int(hwnd))
+        return True
+
+    user32.EnumWindows(proto(_cb), 0)
+    return found
+
+
+def allow_any_foreground() -> None:
+    """Let whatever GameNow starts next take the foreground (Windows otherwise refuses
+    processes that were not started by the foreground app, such as games started by Steam)."""
+    if IS_WINDOWS:
+        _u32().AllowSetForegroundWindow(-1)  # ASFW_ANY
+
+
+def force_foreground(hwnd: int) -> None:
+    """Bring a window to the front even when another app is foreground."""
+    if not IS_WINDOWS or not hwnd:
+        return
+    user32 = _u32()
+    kernel32 = ctypes.WinDLL("kernel32")
+    fg = user32.GetForegroundWindow()
+    this_thread = kernel32.GetCurrentThreadId()
+    fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    attached = bool(fg_thread and fg_thread != this_thread
+                    and user32.AttachThreadInput(this_thread, fg_thread, True))
+    try:
+        # A key event from this process lifts the foreground lock.
+        tap("alt")
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(this_thread, fg_thread, False)
+
+
+# --- power ----------------------------------------------------------------------------------
+
+def sleep() -> None:
+    if IS_WINDOWS:
+        ctypes.WinDLL("powrprof").SetSuspendState(False, False, False)
+
+
+def restart() -> None:
+    if IS_WINDOWS:
+        subprocess.Popen(["shutdown", "/r", "/t", "0"], creationflags=win.CREATE_NO_WINDOW)
+
+
+def shutdown() -> None:
+    if IS_WINDOWS:
+        subprocess.Popen(["shutdown", "/s", "/t", "0"], creationflags=win.CREATE_NO_WINDOW)
+
+
+# --- network ----------------------------------------------------------------------------------
+
+_WIFI_WORDS = ("wi-fi", "wifi", "wireless", "wlan")
+_SKIP_WORDS = ("loopback", "vethernet", "virtual", "vmware", "virtualbox", "bluetooth",
+               "hyper-v", "tailscale", "zerotier", "vpn", "tap-", "wsl")
+
+
+def network_kind(stats: dict, addrs: dict) -> str:
+    """'ethernet', 'wifi' or 'offline' from psutil.net_if_stats() and net_if_addrs().
+
+    An adapter counts when it is up and has a real IPv4 address (not loopback or the
+    169.254 self-assigned range). Ethernet wins over Wi-Fi when both are connected."""
+    best = "offline"
+    for name, stat in stats.items():
+        lowered = name.lower()
+        if not getattr(stat, "isup", False) or any(w in lowered for w in _SKIP_WORDS):
+            continue
+        has_ip = False
+        for addr in addrs.get(name, ()):
+            ip = str(getattr(addr, "address", ""))
+            if "." in ip and ip.count(".") == 3 and not ip.startswith(("127.", "169.254.", "0.")):
+                has_ip = True
+                break
+        if not has_ip:
+            continue
+        if any(w in lowered for w in _WIFI_WORDS):
+            best = "wifi" if best == "offline" else best
+        else:
+            best = "ethernet"
+    return best
+
+
+def network() -> str:
+    try:
+        import psutil
+        return network_kind(psutil.net_if_stats(), psutil.net_if_addrs())
+    except Exception:
+        return "unknown"
+
+
+# --- shell replacement ---------------------------------------------------------------------
+
+def explorer_running() -> bool:
+    try:
+        import psutil
+        return any((p.info.get("name") or "").lower() == "explorer.exe"
+                   for p in psutil.process_iter(["name"]))
+    except Exception:
+        return True
+
+
+def start_explorer() -> None:
+    """Starts the Windows desktop (taskbar, Start) when it is not running; otherwise opens
+    a File Explorer window."""
+    if IS_WINDOWS:
+        windir = os.environ.get("WINDIR", r"C:\Windows")
+        subprocess.Popen([str(Path(windir) / "explorer.exe")])
+
+
+def shell_value() -> str:
+    """The per-user shell override, or '' when Windows uses the normal desktop."""
+    if not IS_WINDOWS:
+        return ""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINLOGON_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, "Shell")
+            return str(value)
+    except OSError:
+        return ""
+
+
+def set_shell(command: str | None) -> None:
+    """command: run this instead of the Windows desktop at sign-in (this user only).
+    None: remove the override, so the normal desktop starts again. Raises OSError."""
+    if not IS_WINDOWS:
+        return
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WINLOGON_KEY) as key:
+        if command:
+            winreg.SetValueEx(key, "Shell", 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(key, "Shell")
+            except FileNotFoundError:
+                pass
+
+
+def window_title(hwnd: int) -> str:
+    if not IS_WINDOWS or not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(256)
+    _u32().GetWindowTextW(hwnd, buf, 256)
+    return buf.value
+
+
+def place_right(hwnd: int, fraction: float = 0.3, min_width: int = 460) -> None:
+    """Dock a window to the right edge of the primary screen, full height, topmost."""
+    if not IS_WINDOWS or not hwnd:
+        return
+    user32 = _u32()
+    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)   # SM_CXSCREEN, SM_CYSCREEN
+    width = max(min_width, int(sw * fraction))
+    HWND_TOPMOST, SWP_SHOWWINDOW = -1, 0x0040
+    user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(HWND_TOPMOST), sw - width, 0, width, sh,
+                        SWP_SHOWWINDOW)

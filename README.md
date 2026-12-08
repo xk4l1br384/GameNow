@@ -74,6 +74,56 @@ an XInput pad, so:
    **Non-Steam Game** (*Games → Add a Non-Steam Game*) and set its controller config in Steam. Steam
    Input then applies to GameNow the same way it does to your games.
 
+## Console features
+
+**Quick menu.** Press **Guide**, or **LB + RB + Start** together, at any time: in a game, an app, a
+website or the launcher. A drawer slides in on the right with:
+
+- Back to GameNow, and Volume (left/right to change, A to mute).
+- **Controller as**: Off, Mouse or Keyboard for the app in front (remembered per app).
+- Close the app in front. It's asked to close first; if it's still running after 4 seconds, it's ended.
+  GameNow never closes itself or Windows processes.
+- Toggle HDR (sends Windows 11's Win+Alt+B), Windows desktop, Sleep, Restart and Shut down.
+  Closing an app and the power items ask for a second A press.
+
+If the Xbox Game Bar or Steam also reacts to Guide, turn off *Settings → Guide button*;
+LB + RB + Start keeps working.
+
+**Mouse mode** is for apps without controller support. The left stick moves the cursor and the right
+stick scrolls. RT or A left-clicks (hold to drag), LT or X right-clicks. B is Escape, the D-pad sends
+arrow keys and Start is Enter. Netflix and the Windows desktop start in mouse mode; switch any app
+from the quick menu. It turns off when you return to GameNow.
+
+**Keyboard mode** is for TV-style apps: the D-pad or left stick sends arrow keys, A is Enter, B is
+Escape, X is Space, LB/RB are Page Up/Down and Start is play/pause.
+
+**Launch screen.** "Launching *name*..." covers the launcher until the game or app is on screen,
+instead of flashing the desktop. Press B to dismiss it early. When the app exits, GameNow comes back
+to the front.
+
+**YouTube (TV).** The YouTube tile opens YouTube's TV interface in Microsoft Edge, full screen, with
+its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close it from the quick
+menu.
+
+**Recent.** The first rail section shows your five most recently played games and apps: Steam's own
+history (installed games only) plus launches from GameNow, with Steam's cover art.
+
+**Status bar.** Shown top right: connected controllers with their battery level, Wi-Fi, Ethernet or
+offline, and the time.
+
+**Sounds and dimming.** Navigation clicks can be turned off in Settings. After 10 minutes without input,
+the launcher dims to a drifting clock to protect OLED TVs. Choose Off, 5, 10 or 20 minutes; any
+button wakes it.
+
+**Startup animation.** A short intro plays while the library loads. To use your own video, save it as
+`%APPDATA%\GameNow\boot.mp4`. Any button skips it, and Settings turns it off.
+
+**Replace Windows desktop** (Settings, off by default) makes GameNow start instead of the taskbar and
+desktop when you sign in, for this Windows account only. The quick menu's *Windows desktop* item
+starts the normal desktop when you need it. Turning the setting off restores the usual desktop at
+the next sign-in. If GameNow ever fails to start: press Ctrl+Alt+Delete, open Task Manager, choose
+*Run new task* and type `explorer`.
+
 ## Limitations and things to check on your PC
 
 This was written on Linux, where the Windows-specific parts can't be run. The pure logic (config,
@@ -90,6 +140,13 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 - **Keyboard and mouse** work fully. Adding and removing games uses standard Windows dialogs, so
   those steps need keyboard or mouse.
 - The icon step runs PowerShell (built into Windows) once per tile.
+- **Guide button** is read through XInput's undocumented `XInputGetStateEx`. If your setup does not
+  report it, use LB + RB + Start.
+- **YouTube TV** depends on YouTube accepting Edge's TV identity. If it shows the normal site
+  instead, tell me and the browser identity can be changed (`TV_USER_AGENT` in `gamenow/launcher.py`).
+- **Not built yet:** audio output switching (Windows has no documented API for it), Plex
+  *Continue Watching* (needs your Plex server address and token), and automatic per-app HDR or
+  resolution changes.
 
 ## Files
 

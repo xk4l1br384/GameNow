@@ -238,3 +238,78 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(90deg, rgba(5, 7, 13, .88) 0%, rgba(5, 7, 13, .55) 45%, rgba(5, 7, 13, .1) 100%);
 }
+
+/* Status bar: controllers and battery, network, clock (top right, over the banner). */
+.hud {
+  position: fixed; top: 4.5vh; right: 4vw; z-index: 5;
+  display: flex; align-items: center; gap: 1.2vw;
+  padding: .9vh 1.4vw; border-radius: 999px; font-size: 1.15vw; font-weight: 600;
+  box-shadow: 0 10px 24px var(--shadow);
+}
+.hud:empty { display: none; }
+.hud span { display: inline-flex; align-items: center; gap: .5vw; }
+.hud svg {
+  width: 1.7vw; height: 1.7vw; min-width: 18px; min-height: 18px;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.hud .pad { position: relative; }
+.hud .pad sub { font-size: .7em; color: var(--muted); }
+.hud .warn { color: #ff6b6b; }
+.hud i { font-style: normal; }
+.hud .bat {
+  display: inline-block; width: 1.5vw; min-width: 16px; height: .8vw; min-height: 8px;
+  border: 2px solid currentColor; border-radius: 3px; position: relative;
+}
+.hud .bat::after {
+  content: ""; position: absolute; left: 1px; top: 1px; bottom: 1px; background: currentColor; border-radius: 1px;
+}
+.hud .bat.b4::after { right: 1px; }
+.hud .bat.b3::after { width: 62%; }
+.hud .bat.b2::after { width: 34%; background: #ffb020; }
+.hud .bat.b1::after { width: 12%; background: #ff4d4d; }
+
+/* Launch screen: covers the launcher while an app starts. */
+.splash {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh;
+  background: radial-gradient(circle at 50% 45%, rgba(20, 30, 48, .92), rgba(3, 5, 9, .97));
+  color: #fff;
+}
+.splash-text { font-size: 2.4vw; font-weight: 600; letter-spacing: -.01em; }
+.splash-hint { color: #8b96a8; font-size: 1.05vw; }
+.spinner {
+  width: 5vw; height: 5vw; min-width: 48px; min-height: 48px; border-radius: 50%;
+  border: .45vw solid rgba(255, 255, 255, .15); border-top-color: var(--accent);
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Screen dimmer (OLED care). */
+.dim {
+  position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .92);
+  display: grid; place-items: center; cursor: none;
+}
+.dim-clock { color: #3a4352; font-size: 5vw; font-weight: 300; animation: drift 90s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: translate(-20vw, -15vh); } to { transform: translate(20vw, 15vh); } }
+
+/* Startup animation. */
+.boot {
+  position: fixed; inset: 0; z-index: 50; background: #000;
+  display: grid; place-items: center; transition: opacity .45s;
+}
+.boot.done { opacity: 0; }
+.boot-logo {
+  font-size: 6vw; color: #fff; letter-spacing: -.03em; font-weight: 300;
+  animation: bootIn 1.4s cubic-bezier(.2, .8, .2, 1) both;
+}
+.boot-logo b {
+  font-weight: 800;
+  background: linear-gradient(90deg, #3b82f6, #ec4899); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+@keyframes bootIn {
+  0% { opacity: 0; transform: scale(.86); filter: blur(12px); letter-spacing: .2em; }
+  60% { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; transform: none; letter-spacing: -.03em; }
+}
+.boot.video .boot-logo { display: none; }
+.boot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }

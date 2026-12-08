@@ -30,7 +30,20 @@
       </div>
     </section>
   </main>
+  <div class="hud glass" id="hud" aria-label="Status">
+    <span id="hudPads"></span><span id="hudNet"></span><span id="hudClock"></span>
+  </div>
   <div class="toast" id="toast" role="status"></div>
+  <div class="splash hidden" id="splash" role="status">
+    <div class="spinner"></div>
+    <div class="splash-text">Launching <span id="splashName"></span>...</div>
+    <div class="splash-hint">B to step aside</div>
+  </div>
+  <div class="dim hidden" id="dim"><div class="dim-clock" id="dimClock"></div></div>
+  <div class="boot hidden" id="boot">
+    <div class="boot-logo">Game<b>Now</b></div>
+    <video id="bootVideo" playsinline hidden></video>
+  </div>
   <div class="modal hidden" id="modal"><div class="modal-card glass" id="modalCard"></div></div>
 
   <script>

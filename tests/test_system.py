@@ -1,0 +1,55 @@
+import unittest
+from types import SimpleNamespace as NS
+
+from gamenow import system
+
+
+def stat(up=True):
+    return NS(isup=up)
+
+
+def addr(ip):
+    return NS(address=ip)
+
+
+class NetworkTests(unittest.TestCase):
+    def test_ethernet_beats_wifi(self):
+        stats = {"Wi-Fi": stat(), "Ethernet": stat()}
+        addrs = {"Wi-Fi": [addr("192.168.1.5")], "Ethernet": [addr("192.168.1.6")]}
+        self.assertEqual(system.network_kind(stats, addrs), "ethernet")
+
+    def test_wifi_only(self):
+        self.assertEqual(system.network_kind({"Wi-Fi": stat()}, {"Wi-Fi": [addr("10.0.0.2")]}), "wifi")
+
+    def test_self_assigned_or_down_is_offline(self):
+        stats = {"Ethernet": stat(), "Wi-Fi": stat(up=False)}
+        addrs = {"Ethernet": [addr("169.254.3.4"), addr("fe80::1")], "Wi-Fi": [addr("10.0.0.2")]}
+        self.assertEqual(system.network_kind(stats, addrs), "offline")
+
+    def test_virtual_adapters_ignored(self):
+        stats = {"vEthernet (WSL)": stat(), "Loopback Pseudo-Interface 1": stat()}
+        addrs = {"vEthernet (WSL)": [addr("172.20.0.1")], "Loopback Pseudo-Interface 1": [addr("127.0.0.1")]}
+        self.assertEqual(system.network_kind(stats, addrs), "offline")
+
+
+class ProtectedTests(unittest.TestCase):
+    def test_gamenow_and_windows_processes_are_protected(self):
+        self.assertTrue(system.is_protected(1234, "GameNow.exe", {1234}))
+        self.assertTrue(system.is_protected(500, "explorer.exe", set()))
+        self.assertTrue(system.is_protected(4, "System", set()))
+        self.assertFalse(system.is_protected(900, "eldenring.exe", {1234}))
+
+
+class OffWindowsTests(unittest.TestCase):
+    def test_actions_are_harmless_off_windows(self):
+        if system.IS_WINDOWS:
+            self.skipTest("Windows")
+        system.tap("lwin", "alt", "b")
+        system.mouse_move(5, 5)
+        system.volume("up")
+        self.assertEqual(system.foreground(), (0, 0, ""))
+        self.assertEqual(system.shell_value(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

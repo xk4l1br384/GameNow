@@ -1,5 +1,7 @@
 """Sections shown in the left rail. Pure logic, no UI imports.
 
+Recent: the five most recently played games and apps (Steam's own history plus launches
+from GameNow). Built on the fly; nothing is stored as a tile.
 Games: Steam Big Picture and game-centric tiles (Steam games).
 Apps: program tiles (.exe), e.g. Plex, YouTube Music, Pocket Casts later on.
 Utilities: actions that add things (import Steam games, add a game).
@@ -9,12 +11,13 @@ from __future__ import annotations
 
 from . import config
 
+RECENT = "recent"
 GAMES = "games"
 APPS = "apps"
 UTILITIES = "utilities"
 SETTINGS = "settings"
-ORDER = (GAMES, APPS, UTILITIES, SETTINGS)
-TITLES = {GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
+ORDER = (RECENT, GAMES, APPS, UTILITIES, SETTINGS)
+TITLES = {RECENT: "Recent", GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
 
 UTILITY_ACTIONS = (("import", "Import Steam games"), ("add", "Add game"))
 SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("exit", "Exit GameNow"))
