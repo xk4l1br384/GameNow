@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { initial, reduce } = require('../../web/nav.js');
+const { initial, reduce } = require('../../gamenow/web/nav.js');
 
 const ctx = {
   items: {

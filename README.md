@@ -29,7 +29,7 @@ Install the dependencies: `py -m pip install -r requirements.txt` (pywebview for
 
 Tests: `python -m unittest discover -s tests` and `node --test tests/js/nav.test.js`.
 
-To preview the screen in a browser without the Windows backend, open `web/index.html`. It uses `web/mock.js` for sample data.
+To preview the screen in a browser without the Windows backend, open `gamenow/web/index.html`. It uses `gamenow/web/mock.js` for sample data.
 
 ## Build a standalone .exe
 
@@ -89,8 +89,8 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
 | `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
 | `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
-| `web/index.html`, `web/style.css`, `web/app.js` | The screen |
-| `web/nav.js` | Navigation logic (pure, tested in Node) |
-| `web/mock.js` | Browser-only sample data for previews |
+| `gamenow/web/index.html`, `gamenow/web/style.css`, `gamenow/web/app.js` | The screen |
+| `gamenow/web/nav.js` | Navigation logic (pure, tested in Node) |
+| `gamenow/web/mock.js` | Browser-only sample data for previews |
 | `requirements.txt` | pywebview and psutil (both bundled into the exe) |
 | `tests/` | Python unit tests and `tests/js/` Node tests |
