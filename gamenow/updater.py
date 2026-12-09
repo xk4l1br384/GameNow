@@ -59,9 +59,29 @@ def parse_release(data: dict) -> UpdateInfo | None:
     return UpdateInfo(tag, str(assets[0].get("url") or ""), match.group(1).lower() if match else "")
 
 
-def is_newer(build_id: str, tag: str) -> bool:
-    """True when the published build is not the one this copy was built from."""
-    return tag != f"build-{build_id[:7]}"
+_TAG_RE = re.compile(r"^build-(\d+)-([0-9a-f]{7})$")
+
+
+def tag_number(tag: str) -> int:
+    """The build number in a "build-<number>-<sha7>" tag; 0 for older "build-<sha7>" tags."""
+    match = _TAG_RE.match(tag)
+    return int(match.group(1)) if match else 0
+
+
+def tag_sha(tag: str) -> str:
+    match = _TAG_RE.match(tag)
+    if match:
+        return match.group(2)
+    return tag[len("build-"):] if tag.startswith("build-") else ""
+
+
+def is_newer(build_id: str, tag: str, build_number: int = 0) -> bool:
+    """True when the published build should replace this one. Numbered builds compare
+    numbers, so an older release is never offered as an update (no downgrades). Source runs
+    and pre-numbering builds offer anything that is not themselves."""
+    if build_number > 0:
+        return tag_number(tag) > build_number
+    return tag != f"build-{build_id[:7]}" and tag_sha(tag) != build_id[:7]
 
 
 def _headers(token: str, accept: str) -> dict:
@@ -101,7 +121,10 @@ _no_redirect = urllib.request.build_opener(_NoRedirect)
 
 
 def download(info: UpdateInfo, token: str, dest: Path, timeout: float = 60) -> None:
-    """Download the release exe to dest and check its SHA-256. Raises UpdateError on failure."""
+    """Download the release exe to dest and check its SHA-256. Raises UpdateError on failure,
+    including when the release lists no checksum (nothing unverified is installed)."""
+    if not re.fullmatch(r"[0-9a-f]{64}", info.sha256 or ""):
+        raise UpdateError("This release has no checksum, so it was not installed.")
     req = urllib.request.Request(info.asset_url, headers=_headers(token, "application/octet-stream"))
     try:
         try:
@@ -129,7 +152,7 @@ def download(info: UpdateInfo, token: str, dest: Path, timeout: float = 60) -> N
         raise UpdateError(f"Download failed: {exc}") from exc
 
     actual = digest.hexdigest()
-    if info.sha256 and actual != info.sha256:
+    if actual != info.sha256:
         dest.unlink(missing_ok=True)
         log.write(f"update checksum mismatch: expected {info.sha256}, got {actual}")
         raise UpdateError("The download did not match the published checksum. Nothing was installed.")
@@ -158,6 +181,7 @@ def build_swap_script(new_exe: Path, target_exe: Path, pid: int, log_path: Path 
     The helper has no console, where `timeout` fails at once, so `ping` is the one-second sleep.
     """
     new, target, logf = f'"{new_exe}"', f'"{target_exe}"', f'"{log_path}"'
+    old_exe = target_exe.with_name(target_exe.stem + ".old" + target_exe.suffix)
     sleep = "ping -n 2 127.0.0.1 >NUL"
     return "\r\n".join([
         "@echo off",
@@ -170,6 +194,8 @@ def build_swap_script(new_exe: Path, target_exe: Path, pid: int, log_path: Path 
         sleep,
         "goto wait",
         ":move",
+        # Keep the version being replaced, for a rollback if the new one never works.
+        f'copy /Y {target} "{old_exe}" >NUL 2>&1',
         "set /a n=0",
         ":moveloop",
         f"if not exist {new} (echo %date% %time% update: downloaded file is missing, it may have been removed by antivirus>>{logf}& goto start)",
@@ -222,8 +248,10 @@ def restart(target_exe: Path) -> None:
 AFTER_UPDATE_ARG = "--after-update"
 
 
-def install_and_restart(new_exe: Path, target_exe: Path) -> str:
-    """Install the downloaded exe and start it. Returns how ("in place" or "helper").
+def install_and_restart(new_exe: Path, target_exe: Path, supervised: bool = False) -> str:
+    """Install the downloaded exe and start it. Returns how ("in place", "helper", or
+    "supervised": the exe was swapped and the supervisor will start it when GameNow exits
+    with the restart code).
 
     The in-place swap needs no extra process, which matters because antivirus tools tend to
     stop a script that replaces and starts an exe. The batch helper remains as a fallback
@@ -236,6 +264,8 @@ def install_and_restart(new_exe: Path, target_exe: Path) -> str:
         apply_update(new_exe, target_exe)
         return "helper"
     log.write(f"update: new version installed, previous exe kept as {old.name}; restarting")
+    if supervised:
+        return "supervised"
     restart(target_exe)
     return "in place"
 

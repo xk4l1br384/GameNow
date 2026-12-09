@@ -30,9 +30,17 @@ jobs:
         shell: pwsh
         run: node --test (Get-ChildItem tests/js/*.test.js).FullName
 
-      - name: Stamp build id
+      - name: Stamp build id and number
         shell: pwsh
-        run: Set-Content -Path gamenow\build_info.py -Value "BUILD_ID = '$env:GITHUB_SHA'" -Encoding ascii
+        run: Set-Content -Path gamenow\build_info.py -Value "BUILD_ID = '$env:GITHUB_SHA'`nBUILD_NUMBER = $env:GITHUB_RUN_NUMBER" -Encoding ascii
+
+      # The supervisor first: it is packed inside GameNow.exe, which installs it.
+      - name: Build supervisor
+        run: >
+          python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
+          --name GameNowSupervisor --distpath supervisor-dist --workpath build-supervisor
+          --exclude-module tkinter --exclude-module webview --exclude-module psutil
+          GameNowSupervisor.pyw
 
       - name: Build exe
         run: >
@@ -41,7 +49,19 @@ jobs:
           --exclude-module tkinter
           --add-data "gamenow\make_icon.ps1;gamenow"
           --add-data "gamenow\web;gamenow\web"
+          --add-data "supervisor-dist\GameNowSupervisor.exe;."
           GameNow.pyw
+
+      # Start the exes that were just built (not the source) and check they work.
+      - name: Self-test the built exes
+        shell: pwsh
+        run: |
+          $sup = Start-Process supervisor-dist\GameNowSupervisor.exe -ArgumentList "--self-test","sup.json" -Wait -PassThru
+          Get-Content sup.json
+          if ($sup.ExitCode -ne 0) { throw "supervisor self-test failed ($($sup.ExitCode))" }
+          $app = Start-Process dist\GameNow.exe -ArgumentList "--self-test","app.json" -Wait -PassThru
+          Get-Content app.json
+          if ($app.ExitCode -ne 0) { throw "GameNow self-test failed ($($app.ExitCode))" }
 
       - name: Upload GameNow.exe
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
@@ -68,7 +88,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $sha = $env:GITHUB_SHA
-          $tag = "build-$($sha.Substring(0,7))"
+          # build-<run number>-<sha7>: the number only grows, so updates never go backwards.
+          $tag = "build-$env:GITHUB_RUN_NUMBER-$($sha.Substring(0,7))"
           $hash = (Get-FileHash dist\GameNow.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path notes.md -Value "Automated build from $sha`n`nSHA256: $hash"
           gh release create $tag dist\GameNow.exe --repo ${{ github.repository }} --target $sha --title "GameNow $tag" --notes-file notes.md

@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 
 from .. import config, griddb, log, padmodes, stock, system, updater, win
-from ..build_info import BUILD_ID
+from .. import supervision
+from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
 
 
@@ -111,23 +112,64 @@ class SettingsMixin:
                 return {"message": "Only the GameNow.exe build can replace the desktop."}
             return {"refresh": False, "confirm": {
                 "title": "Replace the Windows desktop?",
-                "text": "At your next sign-in GameNow starts instead of the taskbar and desktop. "
-                        "Use the quick menu's Windows desktop item to reach Windows, and turn this "
-                        "setting off to go back. If GameNow ever fails to start, press "
-                        "Ctrl+Alt+Delete, open Task Manager, choose Run new task and type explorer.",
+                "text": "At your next sign-in GameNow starts instead of the taskbar and desktop, "
+                        "watched by GameNow's supervisor: if GameNow crashes it is restarted, a "
+                        "failed update is rolled back, and if nothing works the Windows desktop "
+                        "starts. To reach Windows at any time use the quick menu's Windows desktop "
+                        "item, or hold View + Menu on the controller while the PC starts.",
                 "yes": "Replace", "then": "action:shell-confirm"}}
         if action == "shell-confirm":
             if not updater.is_frozen():
                 return {"message": "Only the GameNow.exe build can replace the desktop."}
+            command = supervision.command("shell")
+            if command is None:
+                # Without the supervisor nothing would recover a crash: refuse rather than risk
+                # a black screen.
+                return {"message": "The supervisor that keeps GameNow running could not be "
+                                   "installed, so the desktop was not replaced. See gamenow.log."}
             try:
-                system.set_shell(f'"{sys.executable}"')
+                system.set_shell(command)
             except OSError as exc:
                 return {"message": f"Could not change the setting: {exc}"}
-            log.write(f"shell: GameNow set as the sign-in shell ({sys.executable})")
+            log.write(f"shell: GameNow (supervised) set as the sign-in shell: {command}")
             return {"message": "GameNow will start instead of the Windows desktop at your next sign-in."}
         if action == "exit":
             if self._shell_on() and not system.explorer_running():
                 system.start_explorer()   # never leave a black screen behind
+            self.exit_code = 0            # a chosen exit: the supervisor does not restart it
+            if self.window is not None:
+                self.window.destroy()
+            return {"refresh": False}
+        if action.startswith("safe-"):
+            return self._safe_action(action)
+        return {"message": "Unknown action."}
+
+    def _safe_action(self, action: str) -> dict:
+        """Safe mode's choices (see the page's safe mode dialog)."""
+        if action == "safe-restart":        # try the normal GameNow again
+            self.exit_code = supervision.restart_code()
+            if self.window is not None:
+                self.window.destroy()
+            return {"refresh": False}
+        if action == "safe-desktop":
+            system.start_explorer()
+            return {"message": "The Windows desktop is starting. GameNow stays open."}
+        if action == "safe-reset":
+            from .. import safeio
+            moved = safeio.quarantine(self.path) if self.path.exists() else None
+            log.write(f"safe mode: settings set aside as {moved}")
+            self.exit_code = supervision.restart_code()
+            if self.window is not None:
+                self.window.destroy()
+            return {"refresh": False}
+        if action == "safe-rollback":
+            from .. import supervisor
+            app = Path(sys.executable)
+            if not supervisor.previous_exe(app).exists():
+                return {"message": "There is no previous version to go back to."}
+            if not supervisor.roll_back(app, self.path.parent, log.write):
+                return {"message": "Could not go back to the previous version. See gamenow.log."}
+            self.exit_code = supervision.restart_code()
             if self.window is not None:
                 self.window.destroy()
             return {"refresh": False}
@@ -139,7 +181,7 @@ class SettingsMixin:
     def _toggle_startup(self) -> str:
         new_state = not self.startup_on
         try:
-            win.set_startup(new_state, startup_command())
+            win.set_startup(new_state, (supervision.command("startup") or startup_command()) if new_state else "")
         except OSError as exc:
             return f"Could not change startup setting: {exc}"
         self.startup_on = new_state
@@ -164,7 +206,11 @@ class SettingsMixin:
             if not auto:
                 self._toast("No published build was found on GitHub.")
             return
-        if not updater.is_newer(BUILD_ID, info.tag):
+        if updater.tag_sha(info.tag) in {b[:7] for b in supervision.skipped_builds()}:
+            self._set_update_status("Up to date")
+            log.write(f"update: {info.tag} was rolled back before; not offered again")
+            return
+        if not updater.is_newer(BUILD_ID, info.tag, BUILD_NUMBER):
             self._set_update_status("Up to date")
             if not auto:
                 self._toast("GameNow is up to date.")
@@ -191,11 +237,13 @@ class SettingsMixin:
         self._toast("Update downloaded. GameNow will restart.")
         time.sleep(1.5)  # give the toast a moment on screen
         try:
-            updater.install_and_restart(dest, Path(sys.executable))
+            how = updater.install_and_restart(dest, Path(sys.executable), supervision.supervised())
         except OSError as exc:
             log.write(f"update: could not install: {exc}")
             self._set_update_status("Install failed")
             self._toast(f"Could not install the update: {exc}")
             return
+        if how == "supervised":
+            self.exit_code = supervision.restart_code()   # the supervisor starts the new version
         if self.window is not None:
             self.window.destroy()

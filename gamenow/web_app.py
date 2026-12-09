@@ -11,7 +11,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, log, system, updater, win
+from . import config, log, supervision, system, updater, win
+from .build_info import BUILD_ID
 from .api import Api, MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.common import (  # noqa: F401  (re-exported)
     BOOT_VIDEO,
@@ -49,19 +50,72 @@ from .services.common import (  # noqa: F401  (re-exported)
 )
 
 
+def self_test(report: Path) -> int:
+    """`GameNow.exe --self-test <file>`: check the build can start (every module imports,
+    the page files and the bundled supervisor are there, Windows encryption works), write
+    the results to <file> and exit 0 when all passed. Used by CI on the built exe."""
+    import importlib
+    import json
+    import pkgutil
+
+    from . import secret
+    results = {}
+
+    def check(name, fn):
+        try:
+            value = fn()
+            results[name] = {"ok": value is not False, "detail": "" if value in (None, True) else str(value)}
+        except Exception as exc:   # noqa: BLE001 (report everything)
+            results[name] = {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+
+    import gamenow
+    for mod in pkgutil.walk_packages(gamenow.__path__, "gamenow."):
+        check(f"import {mod.name}", lambda m=mod.name: importlib.import_module(m) and True)
+    check("import webview", lambda: importlib.import_module("webview") and True)
+    check("import psutil", lambda: importlib.import_module("psutil") and True)
+    for name in ("index.html", "app.js", "nav.js", "osk.js", "search.js", "pick.js", "style.css",
+                 "menu.html", "menu.js", "remote.html", "pad.js"):
+        check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
+    if updater.is_frozen():
+        check("bundled supervisor", lambda: supervision.bundled() is not None)
+    check("DPAPI round trip", lambda: secret.reveal(secret.protect("self-test")) == "self-test")
+    check("config round trip", _config_round_trip)
+    ok = all(r["ok"] for r in results.values())
+    report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "results": results}, indent=2), encoding="utf-8")
+    return 0 if ok else 1
+
+
+def _config_round_trip() -> bool:
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "config.json"
+        config.save(config.default_tiles(), path)
+        return config.open_config(path).status == "ok"
+
+
 def main() -> None:
+    if "--self-test" in sys.argv:
+        i = sys.argv.index("--self-test")
+        report = Path(sys.argv[i + 1]) if i + 1 < len(sys.argv) else Path("self-test.json")
+        sys.exit(self_test(report))
     import webview
 
     log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
+    safe = supervision.safe_mode()
     if updater.is_frozen():
         updater.wait_for_previous(sys.argv)
-        updater.cleanup_old(Path(sys.executable))
+        # The previous version is deleted only once this one has proved itself (see
+        # Api._become_healthy); a new build's first run also keeps the settings from before it.
+        if not safe:
+            supervision.started(BUILD_ID)
+        if supervision.is_healthy(BUILD_ID):
+            updater.cleanup_old(Path(sys.executable))
     win.set_dpi_aware()
     system.repair_taskbar()
     import atexit
     atexit.register(system.repair_taskbar)
-    api = Api()
+    api = Api(safe_mode=safe)
     # A file:// URL loads the page directly. A plain path would make pywebview start its
     # built-in HTTP server on every launch.
     # Plain file URL only: WebView2 on Windows reads "?..." as part of the file name.
@@ -77,6 +131,8 @@ def main() -> None:
     storage = config.APP_DIR / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     webview.start(api.on_started, private_mode=False, storage_path=str(storage))
+    # 0: a chosen exit; 75: restart me (the supervisor does, after an update or safe mode).
+    sys.exit(api.exit_code)
 
 
 def _since_launch() -> str:

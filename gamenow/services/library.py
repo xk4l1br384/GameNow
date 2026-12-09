@@ -66,6 +66,7 @@ class LibraryMixin:
             "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
             "dimMinutes": self.settings["dim_minutes"],
             "notice": self._config_notice,
+            "safeMode": ({"rollback": self._can_roll_back()} if self.safe_mode else None),
             "idleScreen": self.settings["idle_screen"],
             "ambient": self._ambient_slides() if self.settings["idle_screen"] == "screensaver" else [],
             "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
@@ -352,6 +353,12 @@ class LibraryMixin:
             cached = (key, {k: total // count for k, (total, count) in sums.items()})
             self._avg_cache = cached
         return cached[1]
+
+    def _can_roll_back(self) -> bool:
+        import sys
+        from pathlib import Path as _Path
+        from .. import supervisor
+        return supervisor.previous_exe(_Path(sys.executable)).exists()
 
     def _week_subtitle(self) -> str:
         week = stats.summarize(self.playlog, {}, {})["week"]

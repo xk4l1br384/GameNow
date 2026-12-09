@@ -106,8 +106,13 @@
       // Shelves come and go (a first favourite, a new category): stay on a real one.
       if (st.section === 'home') st.shelf = Math.min(st.shelf || 0, Math.max(0, (data.shelves || []).length - 1));
       render();
+      // Safe mode (the supervisor saw GameNow crash repeatedly): offer ways out, once.
+      if (data.safeMode && !safeShown && !modal) {
+        safeShown = true;
+        openSafe();
+      }
       // The settings file was damaged and recovered (or reset): say so once, by controller.
-      if (data.notice && !modal) {
+      else if (data.notice && !modal) {
         bridge().activate('action:notice-seen');
         openConfirm({ title: 'Settings recovered', text: data.notice, yes: 'OK', no: 'Close', choice: 1 });
       }
@@ -1174,6 +1179,36 @@
       `<div class="pick-result"><b>${esc(c.name)}</b><span>${esc([c.subtitle, PICK.reason(c, now)].filter(Boolean).join(' · '))}</span></div>`;
   }
 
+  // --- Safe mode ---------------------------------------------------------------------------
+
+  let safeShown = false;
+  function safeEntries() {
+    const out = [{ act: null, label: 'Continue in safe mode' },
+      { act: 'action:safe-restart', label: 'Try GameNow normally again' }];
+    if (data && data.safeMode && data.safeMode.rollback) out.push({ act: 'action:safe-rollback', label: 'Go back to the previous version' });
+    out.push({ act: 'action:safe-reset', label: 'Start with fresh settings (the old ones are kept)' },
+      { act: 'action:safe-desktop', label: 'Open the Windows desktop' });
+    return out;
+  }
+
+  function openSafe() {
+    modal = { kind: 'safe', choice: 0 };
+    renderModal();
+  }
+
+  function handleSafe(name) {
+    const entries = safeEntries();
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(entries.length - 1, modal.choice + 1);
+    else if (name === 'b') return closeModal();
+    else if (name === 'a') {
+      const entry = entries[modal.choice];
+      if (!entry.act) return closeModal();
+      return bridge().activate(entry.act).then((r) => { if (r && r.message) toast(r.message); });
+    } else return;
+    renderModal();
+  }
+
   // --- Phone remote -----------------------------------------------------------------------
 
   function openRemote(info) {
@@ -1475,6 +1510,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats') return [['b', 'Close']];
+    if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
       const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
@@ -1518,6 +1554,11 @@
       body = renderSearch();
     } else if (modal.kind === 'import') {
       body = renderImport();
+    } else if (modal.kind === 'safe') {
+      body = `<h3>Safe mode</h3><p>GameNow stopped working several times in a row, so it started with ` +
+        `only the essentials. Choose what to do. Details are in gamenow.log.</p><div class="options">` +
+        safeEntries().map((en, i) => `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+          `<span>${esc(en.label)}</span></button>`).join('') + `</div>`;
     } else if (modal.kind === 'stats') {
       body = renderStats();
     } else if (modal.kind === 'remote') {
@@ -1567,6 +1608,7 @@
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
+        if (modal.kind === 'safe') return handleSafe('a');
         activateModal();
       });
     });
@@ -1589,6 +1631,7 @@
     if (modal.osk) return handleOsk(name);
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats') return (name === 'a' || name === 'b') ? closeModal() : undefined;
+    if (modal.kind === 'safe') return handleSafe(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);

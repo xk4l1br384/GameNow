@@ -294,6 +294,19 @@ def startup_enabled() -> bool:
         return False
 
 
+def startup_value() -> str:
+    """The sign-in command currently registered, or ''."""
+    if not IS_WINDOWS:
+        return ""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return str(winreg.QueryValueEx(key, RUN_NAME)[0])
+    except OSError:
+        return ""
+
+
 def set_startup(enabled: bool, command: str = "") -> None:
     if not IS_WINDOWS:
         return

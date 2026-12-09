@@ -70,8 +70,28 @@ Notes:
 
 GameNow can update itself. Every push to the branch publishes a GitHub Release with the new `GameNow.exe`.
 
-- **Settings → Update GameNow** checks for a newer build, downloads it, checks its SHA-256, and restarts GameNow on the new version.
+- **Settings → Update GameNow** checks for a newer build, downloads it, checks its SHA-256, and restarts GameNow on the new version. A release without a checksum is refused.
+- Releases are numbered (`build-<number>-<commit>`): only a higher number is offered, so an update never goes backwards.
 - GameNow also checks once at startup and shows a notice if an update is available.
+- **Rollback:** the previous `GameNow.exe` is kept as `GameNow.old.exe` until the new version has run for 2 minutes. If the new version keeps crashing before that, the supervisor (below) puts the previous version back, with the settings from before the update, and that build is not offered again.
+- **Not yet:** releases are not code-signed. The checksum only proves the download is the file GitHub published; signing needs a certificate or key the owner controls (see the review notes).
+
+## Recovery: the supervisor and safe mode
+
+`GameNow.exe` carries a small second program, `GameNowSupervisor.exe`, which it installs to `%LOCALAPPDATA%\GameNow\`. **Start with Windows** and **Replace Windows desktop** start the supervisor, which starts GameNow and watches it:
+
+- GameNow crashes or stops responding for 45 s: it is restarted.
+- Three crashes in two minutes: a just-installed update is rolled back if it never ran properly; otherwise GameNow starts in **safe mode** (only the essentials), which offers: try again, go back to the previous version, start with fresh settings (the old ones are kept), or open the Windows desktop.
+- Safe mode crashes too, GameNow is missing, or you choose Exit GameNow while it replaces the desktop: the Windows desktop starts. The TV is never left on a black screen.
+- **Hold View + Menu on the controller while the PC starts** to go straight to the Windows desktop.
+
+The GameNow updater never replaces the supervisor in the same step as GameNow, so a bad update cannot break its own recovery. Settings made before this version (a sign-in entry or desktop replacement that starts `GameNow.exe` directly) are moved to the supervisor automatically.
+
+## Your data
+
+- `config.json` is written to a temporary file, flushed to disk and then swapped in, so a crash or power cut leaves the old or the new file, never half of one.
+- A copy of the last file that loaded correctly is kept as `config.bak.json`. If `config.json` cannot be read, it is moved aside as `config.corrupt-<time>.json` (never deleted), the last good copy is used, and GameNow tells you.
+- The Plex token, SteamGridDB key and phone remote key are encrypted for your Windows account (DPAPI).
 
 **The repo is public, so updates need no token.** If you ever make the repo private again, create a fine-grained personal access token with *Contents: Read-only* on `xk4l1br384/GameNow` and save it as one line in `%APPDATA%\GameNow\update_token.txt`.
 
@@ -179,6 +199,10 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | Path | Purpose |
 |---|---|
 | `GameNow.pyw` | Entry point |
+| `GameNowSupervisor.pyw`, `gamenow/supervisor.py` | The supervisor (watchdog, safe mode, rollback); standard library only |
+| `gamenow/supervision.py` | GameNow's side of it: installing the supervisor, health, update rollback data |
+| `gamenow/safeio.py` | Crash-safe writing of every stored file |
+| `gamenow/secret.py` | DPAPI encryption of stored secrets |
 | `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
 | `gamenow/web_app.py` | Entry point: creates the pywebview window |
 | `gamenow/api.py` | `Api`, the back end the pages call, built from the services below |
@@ -192,7 +216,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/sections.py` | Rail sections: Games, Apps, Utilities, Settings |
 | `gamenow/launcher.py` | Starts tiles and watches for them to finish |
 | `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
-| `gamenow/config.py` | Tile, setting and per-item storage in `%APPDATA%\GameNow\config.json` (schema version 3; an older file is copied to `config.v2.json` once before it is upgraded) |
+| `gamenow/config.py` | Tile, setting and per-item storage in `%APPDATA%\GameNow\config.json` (schema version 4; an older file is copied to `config.v<N>.json` once before it is upgraded) |
 | `gamenow/items.py` | The unified item model: `Item` (category, launch method, controller support, play history, favourite) and `ItemStore` (per-item state) |
 | `gamenow/providers/` | Where items come from: Steam, GameNow's built-in apps, and anything added by hand. New sources plug in here |
 | `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |

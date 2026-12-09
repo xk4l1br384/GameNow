@@ -7,7 +7,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, hotkey, launcher, log, providers, steamstore, stock, updater, win
+import sys
+
+from . import config, hotkey, launcher, log, providers, steamstore, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -23,12 +25,20 @@ from .services.settings_actions import SettingsMixin
 class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
-    def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True) -> None:
+    def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
+                 safe_mode: bool = False) -> None:
         self.window = None
         self.path = config_path
+        # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
+        # (no artwork, Plex, updates, phone remote or library checks) and the page offers ways out.
+        self.safe_mode = safe_mode
+        self.exit_code = 0   # what the process exits with (75 asks the supervisor to restart it)
         # One read and one parse; a damaged file is moved aside and the last good copy used.
         loaded = config.open_config(config_path)
         self.config_status, self._config_notice = loaded.status, loaded.notice
+        rolled_back = supervision.rolled_back_notice(config_path.parent)
+        if rolled_back:
+            self._config_notice = (self._config_notice + " " + rolled_back).strip()
         self.tiles = config.tiles_from(loaded.data)
         self.settings = config.settings_from(loaded.data)
         self.tiles = stock.ensure(self.tiles, self.settings["hidden_stock"])
@@ -108,6 +118,9 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
         log.write(f"startup: window created after {self._elapsed()} (build {BUILD_ID[:7]})")
         threading.Thread(target=self._input_loop, daemon=True).start()
+        if self.safe_mode:
+            log.write("startup: safe mode (only the essentials run)")
+            return
         if self._start_threads and self.settings["remote"]:
             self._remote_start()
         if self._start_threads:
@@ -118,6 +131,35 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         if not getattr(self, "_logged_page_load", False):
             self._logged_page_load = True
             log.write(f"startup: page loaded after {self._elapsed()}")
+            if self._start_threads and not self.safe_mode and updater.is_frozen():
+                threading.Thread(target=self._become_healthy, daemon=True).start()
+
+    def _become_healthy(self) -> None:
+        """After running for a while, this build counts as working: only then is the previous
+        version deleted (until then the supervisor can roll back to it)."""
+        time.sleep(supervision.HEALTHY_AFTER)
+        supervision.mark_healthy(BUILD_ID)
+        updater.cleanup_old(Path(sys.executable))
+        supervision.cleanup_installed()
+        self._move_to_supervisor()
+
+    def _move_to_supervisor(self) -> None:
+        """Sign-in and shell settings from before the supervisor existed start GameNow
+        directly; point them at the supervisor so crashes are recovered."""
+        try:
+            if self.startup_on and supervision.SUPERVISOR_EXE.lower() not in win.startup_value().lower():
+                command = supervision.command("startup")
+                if command:
+                    win.set_startup(True, command)
+                    log.write("supervisor: Start with Windows now goes through the supervisor")
+            shell = system.shell_value()
+            if "gamenow" in shell.lower() and supervision.SUPERVISOR_EXE.lower() not in shell.lower():
+                command = supervision.command("shell")
+                if command:
+                    system.set_shell(command)
+                    log.write("supervisor: the desktop replacement now goes through the supervisor")
+        except OSError as exc:
+            log.write(f"supervisor: could not update the sign-in settings: {exc}")
 
     def _deferred_start(self) -> None:
         """Icon builds (PowerShell) and the update check (network) wait until the library is
