@@ -128,6 +128,9 @@
       }
       document.body.dataset.size = data.tileSize || 'large';
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
+      document.body.dataset.text = data.textSize || 'normal';
+      document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
+      document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
       const n = currentItems().length;
       st.index = Math.min(st.index, Math.max(0, n - 1));
       // Shelves come and go (a first favourite, a new category): stay on a real one.
@@ -691,7 +694,12 @@
 
   function renderHint() {
     $('hint').innerHTML = hintParts().map(([key, label]) =>
-      `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('');
+      `<span class="h">${PAD_BADGES[badgeKey(key)]}${esc(label)}</span>`).join('');
+  }
+  // Swap A and B (accessibility): show the button that actually does it.
+  function badgeKey(key) {
+    if (!(data && data.swapAB)) return key;
+    return key === 'a' ? 'b' : key === 'b' ? 'a' : key;
   }
 
 

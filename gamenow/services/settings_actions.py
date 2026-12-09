@@ -84,9 +84,16 @@ class SettingsMixin:
                                                           -1 if direction == "back" else 1)
             self._save()
             return {}
-        if action in ("sounds", "boot", "edgeweb", "systems"):
+        if action == "textsize":
+            sizes = config.TEXT_SIZES
+            i = sizes.index(self.settings["text_size"]) if self.settings["text_size"] in sizes else 0
+            self.settings["text_size"] = sizes[(i + 1) % len(sizes)]
+            self._save()
+            return {}
+        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge",
-                   "systems": "system_shelves"}[action]
+                   "systems": "system_shelves", "contrast": "high_contrast",
+                   "motion": "reduce_motion", "swapab": "swap_ab"}[action]
             self.settings[key] = not self.settings[key]
             self._save()
             return {}

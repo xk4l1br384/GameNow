@@ -127,6 +127,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SwapTests(unittest.TestCase):
+    def test_swap_ab(self):
+        from gamenow import navinput
+        self.assertEqual(navinput.swap_ab(BUTTON["a"]), BUTTON["b"])
+        self.assertEqual(navinput.swap_ab(BUTTON["b"] | BUTTON["x"]), BUTTON["a"] | BUTTON["x"])
+        self.assertEqual(navinput.swap_ab(BUTTON["a"] | BUTTON["b"]), BUTTON["a"] | BUTTON["b"])
+        self.assertEqual(navinput.swap_ab(0), 0)
+
+
 class PresenceTests(unittest.TestCase):
     def setUp(self):
         from gamenow import navinput

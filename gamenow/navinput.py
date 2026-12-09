@@ -127,3 +127,14 @@ class PadPresence:
             self.lost = True
             return "lost"
         return None
+
+
+def swap_ab(buttons: int) -> int:
+    """A and B exchanged (the Swap A and B accessibility setting)."""
+    a, b = win.BUTTON["a"], win.BUTTON["b"]
+    out = buttons & ~(a | b)
+    if buttons & a:
+        out |= b
+    if buttons & b:
+        out |= a
+    return out

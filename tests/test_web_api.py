@@ -107,6 +107,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
         self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
 
+    def test_accessibility_settings_cycle_persist_and_reach_the_page(self):
+        st = self.api.state()
+        self.assertEqual((st["textSize"], st["highContrast"], st["reduceMotion"], st["swapAB"]),
+                         ("normal", False, False, False))
+        self.api.activate("action:textsize")
+        self.api.activate("action:contrast")
+        self.api.activate("action:motion")
+        self.api.activate("action:swapab")
+        st = self.api.state()
+        self.assertEqual((st["textSize"], st["highContrast"], st["reduceMotion"], st["swapAB"]),
+                         ("large", True, True, True))
+        saved = config.load_settings(self.path)
+        self.assertEqual(saved["text_size"], "large")
+        self.assertTrue(saved["high_contrast"] and saved["reduce_motion"] and saved["swap_ab"])
+        self.api.activate("action:textsize")
+        self.api.activate("action:textsize")
+        self.assertEqual(self.api.state()["textSize"], "normal")      # wraps round
+
+    def test_bad_accessibility_values_fall_back(self):
+        settings = config.settings_from({"settings": {"text_size": "huge", "high_contrast": "yes"}})
+        self.assertEqual(settings["text_size"], "normal")
+        self.assertFalse(settings["high_contrast"])
+
     def test_unknown_tile_activation_is_safe(self):
         self.assertIn("message", self.api.activate("nope"))
 

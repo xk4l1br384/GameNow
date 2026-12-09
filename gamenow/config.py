@@ -158,6 +158,11 @@ DEFAULT_SETTINGS = {
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
+    # Accessibility
+    "text_size": "normal",     # TEXT_SIZES: scales all launcher text
+    "high_contrast": False,    # solid panels, strong outlines, a yellow focus ring
+    "reduce_motion": False,    # no sliding, zooming or moving backgrounds
+    "swap_ab": False,          # B confirms and A goes back, in GameNow only (not in games)
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     # Mouse mode: which stick moves the cursor, speed, dead zone, response (padmodes.MOUSE_CHOICES)
     "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
@@ -169,6 +174,7 @@ DEFAULT_SETTINGS = {
 }
 TILE_SIZES = ("small", "large")
 THEMES = ("dark", "light")
+TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
 PAD_MODES = ("off", "mouse", "keys")
@@ -193,7 +199,10 @@ def settings_from(data) -> dict:
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons
-    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote"):
+    if stored.get("text_size") in TEXT_SIZES:
+        settings["text_size"] = stored["text_size"]
+    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote",
+                 "high_contrast", "reduce_motion", "swap_ab"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if isinstance(stored.get("mouse"), dict):

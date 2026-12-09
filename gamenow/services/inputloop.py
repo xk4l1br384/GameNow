@@ -45,6 +45,8 @@ class InputMixin:
             now = time.monotonic()
             dt, last = now - last, now
             pad = controller.read()
+            if pad is not None and self.settings["swap_ab"]:
+                pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
             buttons = pad.buttons if pad is not None else 0
             pressed = buttons & ~prev_buttons
             combo = self.settings["menu_buttons"]
