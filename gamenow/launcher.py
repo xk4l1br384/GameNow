@@ -33,6 +33,15 @@ class RunWatch:
         self._started_at = clock()
         self._seen = False
         self._gone_since: float | None = None
+        self._first_seen: float | None = None
+        self._last_seen: float | None = None
+
+    @property
+    def played(self) -> float:
+        """Seconds from when it was first seen running to when it was last seen running."""
+        if self._first_seen is None or self._last_seen is None:
+            return 0.0
+        return self._last_seen - self._first_seen
 
     @property
     def seen(self) -> bool:
@@ -48,6 +57,9 @@ class RunWatch:
         if self._is_running():
             self._seen = True
             self._gone_since = None
+            if self._first_seen is None:
+                self._first_seen = now
+            self._last_seen = now
             return False
         if self._seen:
             if self._gone_since is None:

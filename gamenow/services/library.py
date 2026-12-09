@@ -16,6 +16,7 @@ from .. import (
     providers,
     sections,
     shortcuts,
+    stats,
     steam_library,
     stock,
     win,
@@ -120,6 +121,11 @@ class LibraryMixin:
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
                  "color": "#2de2a6"},
+                {"id": "action:stats", "kind": "action", "name": "Play time",
+                 "subtitle": self._week_subtitle(), "kicker": "Utility", "glyph": "\u25F7",
+                 "description": "How long you have played this week, your most-played games and "
+                                "your longest recent session.",
+                 "color": "#ff7043"},
                 {"id": "action:art", "kind": "action", "name": "Refresh artwork",
                  "subtitle": "From SteamGridDB" if griddb.read_key() else "Needs a SteamGridDB key",
                  "kicker": "Utility", "glyph": "\u25A6",
@@ -253,7 +259,37 @@ class LibraryMixin:
         item = self.registry.item(tile, self.item_state.get(tile.id))
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
-                "playCount": item.play_count, "padMode": self._pad_mode(tile)}
+                "playCount": item.play_count, "padMode": self._pad_mode(tile),
+                "playSeconds": self._total_seconds(tile)}
+
+    # --- play time ----------------------------------------------------------------------------
+
+    def _total_seconds(self, tile: config.Tile) -> int:
+        """All-time play time: GameNow's own count, or Steam's when it knows more."""
+        own = self.item_state.get(tile.id).play_seconds
+        if tile.kind == config.STEAM:
+            return max(own, self._steam_minutes.get(tile.target, 0) * 60)
+        return own
+
+    def _week_subtitle(self) -> str:
+        week = stats.summarize(self.playlog, {}, {})["week"]
+        return f"{week['text']} this week" if week["seconds"] >= 60 else "Nothing yet this week"
+
+    def _record_play(self, item_id: str, seconds: float) -> None:
+        if self._tile(item_id) is None or not stats.add_session(self.playlog, item_id, seconds):
+            return
+        self.item_state.add_play_time(item_id, seconds)
+        log.write(f"stats: {item_id} played {stats.duration(int(seconds))}")
+        self._save()
+
+    def _stats(self) -> dict:
+        totals = {t.id: self._total_seconds(t) for t in self.tiles}
+        names = {t.id: {"name": t.name, "color": t.color} for t in self.tiles}
+        summary = stats.summarize(self.playlog, totals, names)
+        for entry in summary["top"]:   # icons only for what is shown
+            tile = self._tile(entry["id"])
+            entry["icon"] = self._tile_icon(tile) if tile else None
+        return summary
 
     # Categories the player can pick from the options menu (System is GameNow's own).
     PICKABLE_CATEGORIES = (items.GAME, items.VIDEO, items.MUSIC, items.APP)
@@ -357,6 +393,7 @@ class LibraryMixin:
         try:
             names = dict(steam_library.installed_games(root))
             played = steam_library.last_played(root)
+            self._steam_minutes = steam_library.playtime(root)
         except Exception as exc:
             log.write(f"recent: could not read Steam history: {exc}")
             return
@@ -595,7 +632,8 @@ class LibraryMixin:
             # Keep the legacy mirrors current in memory too (config.save writes the same).
             self.settings["recent"] = self.item_state.legacy_recent()
             self.settings["pad_modes"] = self.item_state.legacy_pad_modes()
-            config.save(self.tiles, self.path, settings=self.settings, items=self.item_state)
+            config.save(self.tiles, self.path, settings=self.settings, items=self.item_state,
+                        playlog=self.playlog)
         except OSError:
             pass  # the page keeps working; the change is not persisted
 

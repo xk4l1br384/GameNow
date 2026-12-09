@@ -287,6 +287,7 @@
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'import') return openImport();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
+        if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -587,6 +588,12 @@
   }
 
 
+  function playTime(seconds) {
+    const m = Math.floor(seconds / 60);
+    if (m < 60) return `${m} min`;
+    return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`;
+  }
+
   function initials(name) {
     return String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
   }
@@ -707,7 +714,8 @@
   function optionDetail(it) {
     if (!it || it.kind !== 'tile') return it ? it.description || '' : '';
     const plays = it.playCount ? `Played ${it.playCount} time${it.playCount === 1 ? '' : 's'} from GameNow` : 'Not played from GameNow yet';
-    return [it.kicker, plays].filter(Boolean).join(' · ');
+    const time = it.playSeconds >= 60 ? playTime(it.playSeconds) + ' in total' : '';
+    return [it.kicker, plays, time].filter(Boolean).join(' · ');
   }
 
   function activateOption() {
@@ -1011,6 +1019,44 @@
     return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
+  // --- Play time ------------------------------------------------------------------------
+
+  function openStats(data) {
+    modal = { kind: 'stats', data: data || {} };
+    renderModal();
+  }
+
+  function renderStats() {
+    const d = modal.data;
+    const week = d.week || { seconds: 0, text: '' };
+    const days = d.days || [];
+    const max = Math.max(1, ...days.map((x) => x.seconds));
+    const change = week.previous
+      ? `${week.seconds >= week.previous ? '▲' : '▼'} vs ${esc(week.previousText)} last week`
+      : 'Nothing last week';
+    const tiles = [
+      ['This week', week.seconds >= 60 ? week.text : '0 min', change],
+      ['Sessions', String(week.sessions || 0), 'this week'],
+      ['Streak', `${d.streak || 0} day${d.streak === 1 ? '' : 's'}`, 'in a row'],
+    ].map(([k, v, sub]) => `<div class="stat"><span>${esc(k)}</span><b>${esc(v)}</b><em>${sub}</em></div>`).join('');
+    const bars = days.map((x) =>
+      `<div class="day${x.label === 'Today' ? ' today' : ''}"><em>${esc(x.text)}</em>` +
+      `<i style="height:${Math.round((x.seconds / max) * 100)}%"></i><span>${esc(x.label)}</span></div>`).join('');
+    const top = d.top || [];
+    const topMax = Math.max(1, ...top.map((x) => x.seconds));
+    const rows = top.length ? top.map((x) =>
+      `<div class="top"><span class="result-art" style="--c:${esc(x.color || '#1a9fff')}">` +
+      `${x.icon ? `<img src="${esc(x.icon)}" alt="">` : esc(initials(x.name))}</span>` +
+      `<div class="top-main"><div class="top-name"><b>${esc(x.name)}</b><em>${esc(x.text)}</em></div>` +
+      `<i><b style="width:${Math.round((x.seconds / topMax) * 100)}%"></b></i></div></div>`).join('')
+      : '<p class="picker-empty">Play something from GameNow and it shows up here.</p>';
+    const longest = d.longest
+      ? `<p class="longest">Longest session lately: <b>${esc(d.longest.name)}</b>, ${esc(d.longest.text)} on ${esc(d.longest.date)}</p>` : '';
+    return `<h3>Play time</h3><div class="stats-tiles">${tiles}</div>` +
+      `<div class="stats-cols"><div><h4>Last 7 days</h4><div class="week">${bars}</div>${longest}</div>` +
+      `<div><h4>Most played</h4><div class="tops">${rows}</div></div></div>`;
+  }
+
   // --- Plex: link with a code entered on a phone ------------------------------------------
 
   function openPlexLink(code, url) {
@@ -1201,6 +1247,7 @@
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
+    if (modal.kind === 'stats') return [['b', 'Close']];
     return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
   }
 
@@ -1238,6 +1285,8 @@
       body = renderSearch();
     } else if (modal.kind === 'import') {
       body = renderImport();
+    } else if (modal.kind === 'stats') {
+      body = renderStats();
     } else if (modal.kind === 'plexlink') {
       body = `<h3>Link Plex</h3><p>On your phone or computer, go to <b>${esc(modal.url)}</b>, ` +
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
@@ -1254,7 +1303,7 @@
         `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -1301,6 +1350,7 @@
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
     if (modal.kind === 'search') return handleSearch(name);
+    if (modal.kind === 'stats') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);

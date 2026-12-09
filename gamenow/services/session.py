@@ -206,6 +206,7 @@ class SessionMixin:
         if self.web_mode:
             return {"refresh": False}
         self.web_mode = True
+        self._web_started = (tile.id, time.monotonic())
         # Create the window after this call has returned to the page, not while pywebview
         # is still answering it.
         threading.Timer(0.05, self._create_web_window, args=(tile,)).start()
@@ -303,6 +304,9 @@ class SessionMixin:
             except Exception as exc:
                 log.write(f"could not close website window: {exc}")
         log.write("closed website")
+        started, self._web_started = self._web_started, None
+        if started is not None:
+            self._record_play(started[0], time.monotonic() - started[1])
         if self._plex_token_for_web:   # back from Plex: its progress has changed
             self._plex_token_for_web = None
             self._plex_wake.set()
@@ -319,6 +323,8 @@ class SessionMixin:
 
     def _restore(self) -> None:
         focus, self._focus_after = self._focus_after, None
+        if self.watch is not None and self.active_tile is not None:
+            self._record_play(self.active_tile.id, self.watch.played)
         self.hidden = False
         self.watch = None
         self.launching = None

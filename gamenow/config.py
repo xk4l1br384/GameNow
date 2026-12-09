@@ -205,8 +205,15 @@ def backup_before_upgrade(path: Path) -> Path | None:
     return backup
 
 
+def load_playlog(path: Path = CONFIG_PATH) -> list[dict]:
+    """The play session log (stats.py); empty for configs from before it existed."""
+    from . import stats
+    data = _read(path)
+    return stats.clean_log(data.get("playlog") if isinstance(data, dict) else None)
+
+
 def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = None,
-         items=None) -> None:
+         items=None, playlog: list[dict] | None = None) -> None:
     """Write atomically so a crash mid-save cannot corrupt the config.
 
     `items` is an items.ItemStore; when given, it is stored under "items" and mirrored into
@@ -222,11 +229,15 @@ def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = No
     else:
         existing = _read(path)
         item_json = existing.get("items", {}) if isinstance(existing, dict) else {}
+    if playlog is None:
+        existing = _read(path)
+        playlog = existing.get("playlog", []) if isinstance(existing, dict) else []
     payload = {
         "version": SCHEMA_VERSION,
         "settings": settings,
         "tiles": [t.to_dict() for t in tiles],
         "items": item_json,
+        "playlog": playlog,
     }
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")

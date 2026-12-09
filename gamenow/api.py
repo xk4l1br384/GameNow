@@ -29,6 +29,9 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         self.settings = config.load_settings(config_path)
         self.tiles = stock.ensure(self.tiles, self.settings["hidden_stock"])
         self.item_state = config.load_items(config_path)   # per-item history and choices
+        self.playlog = config.load_playlog(config_path)     # play sessions, 90 days (stats.py)
+        self._steam_minutes: dict[str, int] = {}            # Steam's own playtime per App ID
+        self._web_started: tuple[str, float] | None = None  # website tile id, monotonic start
         self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}
         self.startup_on = win.startup_enabled()

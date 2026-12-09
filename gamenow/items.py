@@ -45,6 +45,7 @@ class ItemState:
     favorite: bool = False
     category: str = ""       # the player's choice; "" = the provider's default
     pad_mode: str = ""       # controller mode while it runs; "" = the default for the item
+    play_seconds: int = 0    # time spent in it, launched from GameNow (stats.py)
 
     @staticmethod
     def from_dict(d) -> "ItemState":
@@ -62,6 +63,8 @@ class ItemState:
             s.category = d["category"]
         if d.get("pad_mode") in PAD_MODES:
             s.pad_mode = d["pad_mode"]
+        if _number(d.get("play_seconds")) and d["play_seconds"] > 0:
+            s.play_seconds = int(d["play_seconds"])
         return s
 
     def to_dict(self) -> dict:
@@ -106,6 +109,12 @@ class ItemStore:
         state.last_played = int(when)
         state.play_count += 1
         self._prune()
+
+    def add_play_time(self, item_id: str, seconds: float) -> None:
+        self._edit(item_id).play_seconds += int(seconds)
+
+    def play_seconds(self) -> dict[str, int]:
+        return {k: s.play_seconds for k, s in self._states.items() if s.play_seconds}
 
     def set_pad_mode(self, item_id: str, mode: str) -> None:
         if mode not in PAD_MODES:

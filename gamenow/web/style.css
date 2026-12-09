@@ -613,3 +613,29 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .plex-code { font-size: 4.2vw !important; letter-spacing: .35em; text-align: center; }
 .combo-note .spin { display: inline-block; width: 1vw; height: 1vw; margin-right: .5vw; vertical-align: -.15vw; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Play time */
+.stats-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2vw; margin-bottom: 3vh; }
+.stat { background: var(--card); border-radius: 16px; padding: 2vh 1.4vw; display: flex; flex-direction: column; gap: .5vh; }
+.stat span { color: var(--muted); font-size: 1vw; text-transform: uppercase; letter-spacing: .08em; }
+.stat b { font-size: 2.6vw; font-weight: 700; }
+.stat em { font-style: normal; color: var(--muted); font-size: 1vw; }
+.stats-cols { display: grid; grid-template-columns: 1fr 1.2fr; gap: 2.4vw; }
+.stats-cols h4 { margin: 0 0 1.6vh; font-size: 1.2vw; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.week { display: flex; align-items: flex-end; gap: .9vw; height: 26vh; padding-top: 3vh; }
+.day { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: .8vh; }
+.day i { width: 100%; min-height: 3px; border-radius: 8px 8px 3px 3px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.day.today i { background: var(--accent); }
+.day em { font-style: normal; font-size: .85vw; color: var(--muted); white-space: nowrap; }
+.day span { font-size: 1vw; color: var(--muted); }
+.day.today span { color: var(--text); font-weight: 700; }
+.longest { margin-top: 2.4vh !important; font-size: 1.1vw !important; }
+.longest b { color: var(--text); }
+.tops { display: flex; flex-direction: column; gap: 1.4vh; }
+.top { display: flex; align-items: center; gap: 1vw; }
+.top-main { flex: 1; min-width: 0; }
+.top-name { display: flex; justify-content: space-between; gap: 1vw; font-size: 1.2vw; margin-bottom: .7vh; }
+.top-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-name em { font-style: normal; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.top-main i { display: block; height: .7vh; min-height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.top-main i b { display: block; height: 100%; background: var(--accent); border-radius: inherit; }

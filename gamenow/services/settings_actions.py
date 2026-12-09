@@ -64,6 +64,8 @@ class SettingsMixin:
             return {"message": f"Quick menu: {padmodes.combo_label(padmodes.CHORD)}."}
         if action == "plex" or action.startswith("plex-"):
             return self._plex_action(action)
+        if action == "stats":
+            return {"open": "stats", "stats": self._stats(), "refresh": False}
         if action == "mouse":
             return {"open": "mouse", "refresh": False}
         if action.startswith("mouse-"):

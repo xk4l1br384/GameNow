@@ -104,6 +104,28 @@ def last_played(steam_root: Path) -> dict[str, int]:
     return result
 
 
+def playtime(steam_root: Path) -> dict[str, int]:
+    """App ID -> minutes played, as Steam records it (largest across accounts on this PC)."""
+    result: dict[str, int] = {}
+    try:
+        configs = list((steam_root / "userdata").glob("*/config/localconfig.vdf"))
+    except OSError:
+        return result
+    for path in configs:
+        try:
+            data = vdf.parse(_read(path))
+        except (OSError, ValueError):
+            continue
+        apps = _get(data, "UserLocalConfigStore", "Software", "Valve", "Steam", "apps")
+        if not isinstance(apps, dict):
+            continue
+        for appid, entry in apps.items():
+            minutes = _get(entry, "Playtime")
+            if appid.isdigit() and isinstance(minutes, str) and minutes.isdigit() and int(minutes) > 0:
+                result[appid] = max(result.get(appid, 0), int(minutes))
+    return result
+
+
 # --- library artwork -------------------------------------------------------------------------
 
 # Steam's cached store art. Older clients keep flat "<appid>_<name>" files; newer ones use a

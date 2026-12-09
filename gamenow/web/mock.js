@@ -77,6 +77,7 @@
     }));
     items.utilities = [
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
+      { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
     items.settings = [
@@ -122,6 +123,22 @@
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
+        if (id === 'action:stats') {
+          const days = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Today'];
+          const secs = [3600, 0, 9000, 12600, 1800, 0, 5400];
+          return ok({ open: 'stats', refresh: false, stats: {
+            week: { seconds: 32400, text: '9 h', previous: 25200, previousText: '7 h', sessions: 7 },
+            days: days.map((label, i) => ({ label, seconds: secs[i], text: secs[i] ? (secs[i] >= 3600 ? Math.floor(secs[i] / 3600) + ' h' + (secs[i] % 3600 ? ' ' + (secs[i] % 3600) / 60 + ' min' : '') : secs[i] / 60 + ' min') : '' })),
+            top: [
+              { id: 't2', name: 'Neon Drift', seconds: 151200, text: '42 h', color: '#2de2a6' },
+              { id: 't3', name: 'Iron Hollow', seconds: 99000, text: '27 h 30 min', color: '#e86a2c' },
+              { id: 't4', name: 'Sky Harbor', seconds: 46800, text: '13 h', color: '#9c27b0' },
+              { id: 't6', name: 'Pixel Quest', seconds: 12600, text: '3 h 30 min', color: '#e91e63' },
+            ],
+            longest: { id: 't3', name: 'Iron Hollow', seconds: 11400, text: '3 h 10 min', date: 'Sat 05 Dec' },
+            streak: 3,
+          } });
+        }
         if (id === 'action:plex') {
           if (plexLinked) return ok({ refresh: false, confirm: { title: 'Unlink Plex?', text: 'Continue Watching disappears from Home.', yes: 'Unlink', then: 'action:plex-unlink' } });
           setTimeout(() => { plexLinked = true; window.gn.plexLinked({ ok: true, message: 'Plex linked to Living Room.' }); }, 3000);
