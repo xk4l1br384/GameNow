@@ -49,16 +49,17 @@ def next_section(current: str, delta: int) -> str:
 # --- Home shelves ------------------------------------------------------------------------------
 
 JUMP_BACK_IN, FAVORITES, CONTINUE_WATCHING, COUCH_COOP, WATCHLIST = "jump", "favorites", "plex", "coop", "watchlist"
+PLEX_RECENT = "plexnew"
 # Category shelves, in their order when nothing has been played yet (items.CATEGORIES ids).
 CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", "Music"), ("app", "Apps"))
 SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", CONTINUE_WATCHING: "Continue Watching", FAVORITES: "Favorites",
-                COUCH_COOP: "Couch Co-op", WATCHLIST: "Watchlist",
+                COUCH_COOP: "Couch Co-op", WATCHLIST: "Watchlist", PLEX_RECENT: "Recently Added on Plex",
                 **dict(CATEGORY_SHELVES)}
 
 
 def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: bool = True,
                  watching: list[dict] | None = None, coop: bool = False,
-                 watchlist: list[dict] | None = None) -> list[dict]:
+                 watchlist: list[dict] | None = None, plex_recent: list[dict] | None = None) -> list[dict]:
     """Home's shelves. `recent` are Jump Back In cards (newest first); `cards` are
     (card, last played) for every tile, in library order, each card carrying its "category"
     and "favorite". Within a shelf the most recently played come first (ties keep library
@@ -87,6 +88,9 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
     if watchlist:
         shelves.append({"id": WATCHLIST, "title": SHELF_TITLES[WATCHLIST],
                         "items": [{**card, "fixed": True} for card in watchlist]})
+    if plex_recent:
+        shelves.append({"id": PLEX_RECENT, "title": SHELF_TITLES[PLEX_RECENT],
+                        "items": [{**card, "fixed": True} for card in plex_recent]})
     favorites = [(c, t) for c, t in cards if c.get("favorite")]
     if favorites:
         shelves.append(shelf(FAVORITES, favorites))

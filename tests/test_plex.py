@@ -52,6 +52,8 @@ class FakeHttp:
         self.cw_path = cw_path
         self.watchlist_down = False
         self.discover_down = False
+        self.recent = []
+        self.recent_down = False
 
     def __call__(self, method, url, hdrs, timeout=10):
         self.calls.append((method, url, dict(hdrs)))
@@ -81,6 +83,11 @@ class FakeHttp:
         if path.startswith("/library/all?guid="):
             guid = urllib.parse.unquote(path.split("=", 1)[1])
             return {"MediaContainer": {"Metadata": [{"ratingKey": "901"}] if guid == "plex://show/local" else []}}
+        if path.startswith("/library/recentlyAdded"):
+            assert hdrs["X-Plex-Token"] == "server-token"
+            if self.recent_down:
+                raise urllib.error.URLError("down")
+            return {"MediaContainer": {"Metadata": self.recent}}
         if path == self.cw_path:
             assert hdrs["X-Plex-Token"] == "server-token"
             return {"MediaContainer": {"Metadata": self.cw}}
@@ -199,6 +206,28 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(first["kind"], "plex")
         card = next(i for i in self.api.state()["items"]["settings"] if i["id"] == "action:plex")
         self.assertEqual(card["subtitle"], "Linked · Living Room")
+
+    def test_recently_added_shelf(self):
+        season = {"ratingKey": "300", "type": "season", "title": "Season 3", "parentTitle": "Harbor Lights",
+                  "thumb": "/library/metadata/300/thumb/1"}
+        new_movie = {"ratingKey": "301", "type": "movie", "title": "Paper Moons", "year": 2026,
+                     "thumb": "/library/metadata/301/thumb/1"}
+        self.http.recent = [season, MOVIE, new_movie]          # MOVIE is already in Continue Watching
+        self.link()
+        shelves = self.api.expand_shelves(self.api.state())
+        recent = next(s for s in shelves if s["id"] == sections.PLEX_RECENT)
+        self.assertEqual([(i["name"], i["subtitle"]) for i in recent["items"]],
+                         [("Harbor Lights", "Season 3"), ("Paper Moons", "2026")])
+        with mock.patch.object(self.api, "_open_web", return_value={"refresh": False}) as open_web:
+            self.api.activate("plexr:301")
+        self.assertEqual(open_web.call_args[0][0].target, plex.web_url("abc123", "301"))
+        # The server stops answering for that list: the last one stays.
+        self.http.recent_down = True
+        self.api._plex_refresh(self.http, self.fetch)
+        self.assertEqual(len(self.api.plex_recent()), 2)
+        with mock.patch.object(self.api, "_open_web", return_value={"refresh": False}) as open_web:
+            self.api.activate("plexr:301")
+        open_web.assert_called_once()
 
     def test_play_opens_web_player_signed_in(self):
         self.link()

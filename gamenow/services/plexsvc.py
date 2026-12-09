@@ -22,6 +22,7 @@ class PlexMixin:
         self._plex_art = base / "plex_art"
         self._plex_cards: list[dict] = []
         self._plex_watchlist: list[dict] = []
+        self._plex_recent: list[dict] = []
         self._plex_urls: dict[str, str] = {}   # item id -> web player URL
         self._plex_pin: dict | None = None     # the code being entered, while linking
         self._plex_wake = threading.Event()
@@ -52,6 +53,9 @@ class PlexMixin:
     def plex_watchlist(self) -> list[dict]:
         return list(self._plex_watchlist)
 
+    def plex_recent(self) -> list[dict]:
+        return list(self._plex_recent)
+
     # --- linking ---------------------------------------------------------------------------
 
     def _plex_action(self, action: str) -> dict:
@@ -80,6 +84,7 @@ class PlexMixin:
                 self._plex_pin = None
                 plex.unlink(self._plex_store)
                 self._plex_cards, self._plex_urls, self._plex_watchlist = [], {}, []
+                self._plex_recent = []
                 self._plex_art_paths = {}
             plex.clear_images(self._plex_art)   # the account's posters go too
             log.write("plex: unlinked")
@@ -180,18 +185,30 @@ class PlexMixin:
                 "category": "video", "provider": "plex", "fixed": True,
             })
             urls[item_id] = plex.web_url(server["machine"], c["key"])
+        recent, recent_urls = self._plex_read_recent(server, client, http, fetch, keep, art,
+                                                     {c["id"].split(":", 1)[1] for c in cards})
+        urls.update(recent_urls)
         watch, watch_urls = self._plex_read_watchlist(client, token, server, http, fetch, keep, art)
         with self._plex_lock:
             if self._plex_gen != gen:
                 return   # unlinked or relinked while this ran: publish nothing
+            if recent is None:   # the server stopped answering midway: keep the last list
+                for c in self._plex_recent:
+                    art[c["id"]] = self._plex_art_paths.get(c["id"], [])
+                    keep.update(art[c["id"]])
+                    if c["id"] in self._plex_urls:
+                        urls[c["id"]] = self._plex_urls[c["id"]]
             if watch is None:   # plex.tv did not answer: the kept watchlist keeps its artwork
                 for c in self._plex_watchlist:
                     art[c["id"]] = self._plex_art_paths.get(c["id"], [])
                     keep.update(art[c["id"]])
-            changed = cards != self._plex_cards or (watch is not None and watch != self._plex_watchlist)
+            changed = (cards != self._plex_cards or (watch is not None and watch != self._plex_watchlist)
+                       or (recent is not None and recent != self._plex_recent))
             self._plex_set(cards, {**urls, **watch_urls})
             if watch is not None:
                 self._plex_watchlist = watch
+            if recent is not None:
+                self._plex_recent = recent
             self._plex_art_paths = art
         plex.prune_images(keep, self._plex_art)
         if changed:
@@ -207,6 +224,33 @@ class PlexMixin:
             if self._plex_gen != gen:
                 return False
             return plex.update(change, self._plex_store).get("server") == server
+
+    def _plex_read_recent(self, server, client, http, fetch, keep, art, skip: set[str]):
+        """(cards, urls) for the Recently Added shelf; (None, {}) when the server did not answer."""
+        try:
+            items = plex.recently_added(server["uri"], client, server["token"], http)
+        except OSError as exc:
+            log.write(f"plex: recently added not reachable: {exc}")
+            return None, {}
+        cards, urls = [], {}
+        for meta in items[:20]:
+            c = plex.card(meta)
+            if not c["key"] or not c["name"] or c["key"] in skip:
+                continue
+            item_id = f"plexr:{c['key']}"
+            poster = self._plex_image(server, c["poster"], 360, 540, fetch)
+            hero = self._plex_image(server, c["art"], 1280, 720, fetch)
+            art[item_id] = [p for p in (poster, hero) if p is not None]
+            keep.update(art[item_id])
+            cards.append({
+                "id": item_id, "kind": "plex", "name": c["name"], "subtitle": c["subtitle"],
+                "description": "New on your Plex server.", "kicker": "Recently Added", "progress": 0,
+                "icon": poster.as_uri() if poster else None, "fullArt": poster is not None,
+                "hero": hero.as_uri() if hero else None, "color": COLOR, "glyph": None,
+                "category": "video", "provider": "plex", "fixed": True,
+            })
+            urls[item_id] = plex.web_url(server["machine"], c["key"])
+        return cards, urls
 
     def _plex_read_watchlist(self, client, token, server, http, fetch, keep, art):
         """(cards, urls) for the Watchlist shelf; (None, kept urls) when plex.tv did not answer,
@@ -274,7 +318,8 @@ class PlexMixin:
 
     def _plex_play(self, item_id: str) -> dict:
         url = self._plex_urls.get(item_id)
-        card = next((c for c in self._plex_cards + self._plex_watchlist if c["id"] == item_id), None)
+        card = next((c for c in self._plex_cards + self._plex_watchlist + self._plex_recent
+                     if c["id"] == item_id), None)
         if not url or card is None:
             return {"message": "That item is no longer on your Plex shelves.", "refresh": True}
         self._focus_after = item_id

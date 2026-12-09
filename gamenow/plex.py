@@ -192,6 +192,16 @@ def continue_watching(uri: str, client: str, token: str, http=http_json) -> list
     return []
 
 
+def recently_added(uri: str, client: str, token: str, http=http_json) -> list[dict]:
+    """Newest additions to the server's libraries (movies, episodes, seasons). Raises OSError
+    when the server did not answer."""
+    try:
+        return _metadata(http("GET", f"{uri}/library/recentlyAdded?X-Plex-Container-Start=0"
+                                     f"&X-Plex-Container-Size=30", headers(client, token)))
+    except (ValueError, urllib.error.URLError) as exc:
+        raise OSError(f"Plex server did not answer: {exc}") from exc
+
+
 def minutes_left(meta: dict) -> int | None:
     duration, offset = int(meta.get("duration") or 0), int(meta.get("viewOffset") or 0)
     if not duration or not offset:
@@ -204,7 +214,11 @@ def card(meta: dict) -> dict:
     duration, offset = int(meta.get("duration") or 0), int(meta.get("viewOffset") or 0)
     left = minutes_left(meta)
     left_text = (f"{left // 60} h {left % 60} min left" if left and left >= 60 else f"{left} min left") if left else ""
-    if meta.get("type") == "episode":
+    if meta.get("type") == "season":
+        name = str(meta.get("parentTitle") or meta.get("title") or "")
+        subtitle = str(meta.get("title") or "")
+        poster = meta.get("thumb") or meta.get("parentThumb")
+    elif meta.get("type") == "episode":
         name = str(meta.get("grandparentTitle") or meta.get("title") or "")
         episode = f"S{meta.get('parentIndex', '?')} E{meta.get('index', '?')}"
         subtitle = " · ".join(p for p in (episode, left_text or str(meta.get("title") or "")) if p)
