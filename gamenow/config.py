@@ -101,6 +101,7 @@ DEFAULT_SETTINGS = {
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "idle_screen": "screensaver",   # what idle shows: "screensaver" (artwork) or "dim"
+    "remote": False,           # phone remote server on the home network (remote.py)
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
@@ -139,7 +140,7 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons
-    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves"):
+    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if isinstance(stored.get("mouse"), dict):

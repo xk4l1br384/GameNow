@@ -14,12 +14,13 @@ from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.inputloop import InputMixin
 from .services.library import LibraryMixin
 from .services.plexsvc import PlexMixin
+from .services.remotesvc import RemoteMixin
 from .services.quickmenu import QuickMenuMixin
 from .services.session import SessionMixin
 from .services.settings_actions import SettingsMixin
 
 
-class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin):
+class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True) -> None:
@@ -73,6 +74,7 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         self._steam_played: dict[str, int] = {}
         self._steam_names: dict[str, str] = {}
         self._plex_init()
+        self._remote_init()
         for tile in self.tiles:
             self._queue_icon(tile)
 
@@ -96,6 +98,8 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
         log.write(f"startup: window created after {self._elapsed()} (build {BUILD_ID[:7]})")
         threading.Thread(target=self._input_loop, daemon=True).start()
+        if self._start_threads and self.settings["remote"]:
+            self._remote_start()
         if self._start_threads:
             threading.Thread(target=self._deferred_start, daemon=True).start()
 

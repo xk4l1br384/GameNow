@@ -171,6 +171,12 @@ class LibraryMixin:
                             "artwork. Get a free key at steamgriddb.com under Preferences, API.",
              "color": "#3a7bd5"},
             self._plex_card(),
+            {"id": "action:remote", "kind": "action", "name": "Phone remote",
+             "subtitle": "On" if self.settings["remote"] else "Off", "kicker": "Setting", "glyph": "\u260E",
+             "description": "Use your phone as a remote: buttons, typing into any text box, your "
+                            "library and volume. Scan the code shown here with the phone's camera "
+                            "(same Wi-Fi as this PC).",
+             "color": "#29b6f6"},
             {"id": "action:restore", "kind": "action", "name": "Restore stock tiles",
              "subtitle": (f"{len(self.settings['hidden_stock'])} removed"
                           if self.settings["hidden_stock"] else "All shown"),

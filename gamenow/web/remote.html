@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1018">
+  <meta name="referrer" content="no-referrer">
+  <title>GameNow Remote</title>
+  <style>
+    :root { --bg: #0b1018; --card: #172131; --card2: #1f2b3e; --text: #f4f7fb; --muted: #8e9bb0; --accent: #5ee7ff; --danger: #ff5c7a; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { padding: max(14px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; user-select: none; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    header b { font-size: 20px; }
+    #status { color: var(--muted); font-size: 14px; text-align: right; }
+    #status.bad { color: var(--danger); }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--card); border-radius: 14px; padding: 4px; margin-bottom: 18px; }
+    .tabs button { border: 0; border-radius: 10px; padding: 10px; background: none; color: var(--muted); font: inherit; font-weight: 600; }
+    .tabs button.on { background: var(--card2); color: var(--text); }
+    .hidden { display: none !important; }
+    button.k { border: 0; color: var(--text); background: var(--card); font: inherit; font-weight: 700; border-radius: 16px; touch-action: manipulation; }
+    button.k:active { transform: scale(.95); filter: brightness(1.4); }
+    .dpad { position: relative; width: min(78vw, 300px); aspect-ratio: 1; margin: 6px auto 22px; }
+    .dpad button { position: absolute; width: 34%; height: 34%; font-size: 26px; }
+    .dpad .up { left: 33%; top: 0; } .dpad .down { left: 33%; bottom: 0; }
+    .dpad .left { left: 0; top: 33%; } .dpad .right { right: 0; top: 33%; }
+    .dpad .ok { left: 33%; top: 33%; border-radius: 50%; background: #107c10; font-size: 22px; }
+    .row { display: grid; gap: 10px; margin-bottom: 12px; }
+    .row.four { grid-template-columns: repeat(4, 1fr); } .row.three { grid-template-columns: repeat(3, 1fr); } .row.two { grid-template-columns: 1fr 1fr; }
+    .row button { height: 56px; font-size: 17px; }
+    .b { background: #8e1d17 !important; } .x { background: #124e96 !important; } .y { background: #8a6508 !important; }
+    .type { display: flex; gap: 8px; margin: 18px 0 8px; }
+    input { flex: 1; min-width: 0; width: 100%; padding: 14px; border-radius: 14px; border: 1px solid #2a3a52; background: var(--card); color: var(--text); font: inherit; font-size: 17px; }
+    .type button { padding: 0 18px; background: var(--accent); color: #062026; }
+    .hint { color: var(--muted); font-size: 13px; text-align: center; margin: 4px 0 0; }
+    .vol { display: grid; grid-template-columns: 56px 1fr 56px 56px; gap: 10px; align-items: center; margin-top: 18px; }
+    .vol button { height: 52px; font-size: 22px; }
+    .bar { height: 10px; border-radius: 99px; background: var(--card); overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+    .bar.muted i { background: var(--muted); }
+    #list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    #list button { text-align: left; padding: 14px 16px; border-radius: 14px; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+    #list button em { font-style: normal; color: var(--muted); font-weight: 400; font-size: 14px; }
+    .msg { position: fixed; left: 16px; right: 16px; bottom: max(18px, env(safe-area-inset-bottom)); background: var(--card2); border-radius: 14px; padding: 14px; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .msg.show { opacity: 1; }
+    .pair { text-align: center; color: var(--muted); margin-top: 30vh; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header><b>GameNow</b><span id="status">Connecting…</span></header>
+  <div id="unpaired" class="pair hidden">This phone is not paired.<br>On the TV, open Settings › Phone remote and scan the code.</div>
+  <main id="app" class="hidden">
+    <div class="tabs"><button id="tabRemote" class="on">Remote</button><button id="tabLibrary">Library</button></div>
+    <section id="remote">
+      <div class="dpad">
+        <button class="k up" data-b="up">▲</button><button class="k left" data-b="left">◀</button>
+        <button class="k ok" data-b="a">A</button>
+        <button class="k right" data-b="right">▶</button><button class="k down" data-b="down">▼</button>
+      </div>
+      <div class="row three"><button class="k b" data-b="b">B</button><button class="k x" data-b="x">X</button><button class="k y" data-b="y">Y</button></div>
+      <div class="row four"><button class="k" data-b="lb">LB</button><button class="k" data-b="rb">RB</button><button class="k" data-b="view">View</button><button class="k" data-b="menu">Menu</button></div>
+      <form class="type" id="typeForm"><input id="typeBox" placeholder="Type here" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="k" type="submit">Send</button></form>
+      <p class="hint">Fills the text box on the TV, or searches GameNow when none is open.</p>
+      <div class="vol"><button class="k" data-v="down">−</button><div class="bar" id="vol"><i></i></div><button class="k" data-v="up">+</button><button class="k" data-v="mute">🔇</button></div>
+    </section>
+    <section id="library" class="hidden">
+      <input id="filter" placeholder="Find a game or app" autocomplete="off" spellcheck="false">
+      <div id="list"></div>
+    </section>
+  </main>
+  <div class="msg" id="msg"></div>
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      // The pairing key arrives in the link's #fragment (never sent to the server in the URL);
+      // it is kept on the phone so the page can be reopened from a bookmark.
+      const hashKey = new URLSearchParams(location.hash.slice(1)).get('k');
+      let key = hashKey;
+      try {
+        if (hashKey) localStorage.setItem('gamenowKey', hashKey); else key = localStorage.getItem('gamenowKey');
+      } catch (e) { /* private browsing: the key lives only in this page */ }
+      if (hashKey) history.replaceState(null, '', location.pathname);
+
+      let msgTimer = null;
+      function say(text) {
+        $('msg').textContent = text;
+        $('msg').classList.add('show');
+        clearTimeout(msgTimer);
+        msgTimer = setTimeout(() => $('msg').classList.remove('show'), 2500);
+      }
+
+      async function call(method, path, body) {
+        const res = await fetch(path, {
+          method, headers: { 'X-GameNow-Key': key || '', 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
+        });
+        if (res.status === 401) { showUnpaired(); throw new Error('unpaired'); }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'error');
+        return data;
+      }
+
+      function showUnpaired() {
+        $('app').classList.add('hidden');
+        $('unpaired').classList.remove('hidden');
+        $('status').textContent = 'Not paired';
+        $('status').className = 'bad';
+      }
+
+      function buzz() { try { navigator.vibrate && navigator.vibrate(12); } catch (e) { /* not supported */ } }
+
+      // Buttons: a tap sends one press; holding the D-pad repeats like a controller.
+      function press(b) { buzz(); call('POST', '/api/press', { button: b }).catch(offline); }
+      document.querySelectorAll('[data-b]').forEach((el) => {
+        let timer = null;
+        const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; };
+        el.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          press(el.dataset.b);
+          if (['up', 'down', 'left', 'right'].includes(el.dataset.b)) {
+            timer = setTimeout(() => { timer = setInterval(() => press(el.dataset.b), 130); }, 420);
+          }
+        });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => el.addEventListener(t, stop));
+      });
+
+      document.querySelectorAll('[data-v]').forEach((el) => el.addEventListener('click', () => {
+        buzz();
+        call('POST', '/api/volume', { change: el.dataset.v }).then((r) => showVolume(r.volume)).catch(offline);
+      }));
+
+      function showVolume(v) {
+        if (!v) return;
+        $('vol').querySelector('i').style.width = `${v.level}%`;
+        $('vol').classList.toggle('muted', !!v.muted);
+      }
+
+      $('typeForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const text = $('typeBox').value;
+        if (!text) return;
+        call('POST', '/api/text', { text }).then(() => { $('typeBox').value = ''; say('Sent'); }).catch(offline);
+      });
+
+      // Library
+      let items = [];
+      function renderList() {
+        const q = $('filter').value.trim().toLowerCase();
+        const shown = items.filter((it) => !q || it.name.toLowerCase().includes(q));
+        $('list').innerHTML = shown.map((it) =>
+          `<button class="k" data-id="${esc(it.id)}">${esc(it.name)}<em>${it.section === 'games' ? 'Game' : 'App'}</em></button>`).join('')
+          || '<p class="hint">Nothing matches.</p>';
+      }
+      $('filter').addEventListener('input', renderList);
+      $('list').addEventListener('click', (ev) => {
+        const btn = ev.target.closest('[data-id]');
+        if (!btn) return;
+        buzz();
+        call('POST', '/api/launch', { id: btn.dataset.id })
+          .then((r) => say(r.ok ? 'Starting on the TV' : r.message)).catch(offline);
+      });
+
+      function tab(which) {
+        $('tabRemote').classList.toggle('on', which === 'remote');
+        $('tabLibrary').classList.toggle('on', which === 'library');
+        $('remote').classList.toggle('hidden', which !== 'remote');
+        $('library').classList.toggle('hidden', which !== 'library');
+        if (which === 'library') call('GET', '/api/library').then((r) => { items = r.items || []; renderList(); }).catch(offline);
+      }
+      $('tabRemote').addEventListener('click', () => tab('remote'));
+      $('tabLibrary').addEventListener('click', () => tab('library'));
+
+      function offline(err) {
+        if (err && err.message === 'unpaired') return;
+        $('status').textContent = 'TV not reachable';
+        $('status').className = 'bad';
+      }
+
+      function refresh() {
+        if (!key) return showUnpaired();
+        call('GET', '/api/state').then((s) => {
+          $('app').classList.remove('hidden');
+          $('status').className = '';
+          $('status').textContent = s.menu ? 'Quick menu' : s.screen === 'home' ? 'GameNow' : `Playing: ${s.title}`;
+          showVolume(s.volume);
+        }).catch(offline);
+      }
+      refresh();
+      setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    })();
+  </script>
+</body>
+</html>

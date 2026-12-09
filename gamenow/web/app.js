@@ -357,6 +357,7 @@
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'pick') return openPick();
+        if (r.open === 'remote') return openRemote(r);
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -1168,6 +1169,78 @@
       `<div class="pick-result"><b>${esc(c.name)}</b><span>${esc([c.subtitle, PICK.reason(c, now)].filter(Boolean).join(' · '))}</span></div>`;
   }
 
+  // --- Phone remote -----------------------------------------------------------------------
+
+  function openRemote(info) {
+    const buttons = info.on ? [['Turn off', 'action:remote-off'], ['New code', 'action:remote-newkey'], ['Close', null]]
+      : [['Turn on', 'action:remote-on'], ['Close', null]];
+    modal = { kind: 'remote', info, buttons, choice: info.on ? buttons.length - 1 : 0 };
+    renderModal();
+  }
+
+  function renderRemote() {
+    const info = modal.info;
+    const note = info.message ? `<p class="remote-note">${esc(info.message)}</p>` : '';
+    const body = info.on && info.qr
+      ? `<div class="remote-pair"><div class="remote-qr">${info.qr}</div><div class="remote-steps">` +
+        `<p>Point your phone's camera at the code and open the link. The phone needs to be on the same Wi-Fi as this PC.</p>` +
+        `<p>On the phone: a D-pad and buttons, typing into any text box, your library and volume.</p>` +
+        `<p class="remote-addr">${esc(info.address || '')}</p></div></div>`
+      : info.on ? ''
+        : `<p>Use your phone as a remote: buttons, typing into GameNow's text boxes and into apps, your library and volume.</p>` +
+          `<p>Turning it on starts a small web server on this PC for phones on your home network. ` +
+          `Windows may ask once whether to allow GameNow on private networks: choose Allow.</p>`;
+    const row = modal.buttons.map(([label], i) => button(label, i, i === 0 && !modal.info.on)).join('');
+    return `<h3>Phone remote</h3>${note}${body}<div class="modal-actions">${row}</div>`;
+  }
+
+  function handleRemote(name) {
+    if (name === 'b') return closeModal();
+    if (name === 'left') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'right') modal.choice = Math.min(modal.buttons.length - 1, modal.choice + 1);
+    else if (name === 'a') return activateRemote();
+    else return;
+    renderModal();
+  }
+
+  function activateRemote() {
+    const action = modal.buttons[modal.choice][1];
+    if (!action) return closeModal();
+    return bridge().activate(action).then((r) => { if (r && r.open === 'remote') openRemote(r); load(); });
+  }
+
+  // Text typed on the phone: into the box being edited, or a search when nothing is open.
+  function remoteText(text) {
+    if (!data) return;
+    wake();
+    if (modal && modal.osk) {
+      setFieldValue(modal.osk.field, text);
+      modal.osk.state = { ...modal.osk.state, value: text };
+      return renderModal();
+    }
+    if (modal && form() && modal.row < form().fields.length) {
+      modal.fields[form().fields[modal.row].id] = text;
+      return renderModal();
+    }
+    if (!modal) {
+      openSearch();
+      modal.query = text;
+      modal.osk = null;
+      modal.index = 0;
+      renderModal();
+    }
+  }
+
+  // A game chosen in the phone's library: exactly like choosing its tile here.
+  function remoteLaunch(id) {
+    if (!data || splashName) return;
+    wake();
+    const it = SEARCH.collect(data.items).find((x) => x.id === id);
+    if (!it) return;
+    if (modal) closeModal();
+    openResult(it);
+  }
+
   // --- Play time ------------------------------------------------------------------------
 
   function openStats(data) {
@@ -1397,6 +1470,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats') return [['b', 'Close']];
+    if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
       const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
       if (modal.filters.length > 1) parts.push(['leftright', 'Filter']);
@@ -1441,6 +1515,8 @@
       body = renderImport();
     } else if (modal.kind === 'stats') {
       body = renderStats();
+    } else if (modal.kind === 'remote') {
+      body = renderRemote();
     } else if (modal.kind === 'pick') {
       body = renderPick();
     } else if (modal.kind === 'plexlink') {
@@ -1485,6 +1561,7 @@
         modal.choice = Number(btn.dataset.choice);
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
+        if (modal.kind === 'remote') return activateRemote();
         activateModal();
       });
     });
@@ -1508,6 +1585,7 @@
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'pick') return handlePick(name);
+    if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);
@@ -1569,6 +1647,8 @@
     launchFailed,
     restored,
     plexLinked,
+    remoteText,
+    remoteLaunch,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

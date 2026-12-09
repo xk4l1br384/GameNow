@@ -62,6 +62,8 @@ class SettingsMixin:
             self.settings["menu_buttons"] = padmodes.CHORD
             self._save()
             return {"message": f"Quick menu: {padmodes.combo_label(padmodes.CHORD)}."}
+        if action == "remote" or action.startswith("remote-"):
+            return self._remote_action(action)
         if action == "plex" or action.startswith("plex-"):
             return self._plex_action(action)
         if action == "pick":

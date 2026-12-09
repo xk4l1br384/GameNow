@@ -100,6 +100,30 @@ def key(name: str, down: bool) -> None:
         _send(_key_input(VK[name], up=not down))
 
 
+KEYEVENTF_UNICODE = 0x0004
+
+
+def type_text(text: str) -> None:
+    """Type text into whatever has focus, as if from a keyboard (any language: each character
+    is sent as itself, not as a key on a layout). Newlines press Enter."""
+    if not IS_WINDOWS or not text:
+        return
+    inputs = []
+    for ch in text[:500]:
+        if ch == "\n":
+            inputs += [_key_input(VK["enter"], False), _key_input(VK["enter"], True)]
+            continue
+        units = ch.encode("utf-16-le")
+        for i in range(0, len(units), 2):   # characters beyond U+FFFF go as two halves
+            code = int.from_bytes(units[i:i + 2], "little")
+            for up in (False, True):
+                item = _Input(type=INPUT_KEYBOARD)
+                item.ki = _KeybdInput(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE | (KEYEVENTF_KEYUP if up else 0),
+                                      time=0, dwExtraInfo=0)
+                inputs.append(item)
+    _send(*inputs)
+
+
 def tap(*names: str) -> None:
     """Press keys in order and release them in reverse: tap('lwin', 'alt', 'b')."""
     if not IS_WINDOWS:
