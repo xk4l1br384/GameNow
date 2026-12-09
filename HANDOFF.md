@@ -13,10 +13,10 @@ _Last updated: 2026-12-09, during the Obsidian interface redesign._
   - checked in headless Chromium at four resolutions, three themes, high contrast and larger text, with empty, single-game and large libraries;
   - not seen in WebView2 on the TV.
 - **Next:**
-  1. The owner reviews the before/after screenshots.
-  2. On approval, merge `ui-obsidian` into `ccr-116640f8-8ttxpi` (this publishes one release).
-  3. Watch CI.
-  4. The owner works through the "Obsidian redesign" section of `VALIDATION.md`.
+  1. Review the follow-up branch `ui-obsidian-chatgpt` and run full tests before merging.
+  2. Confirm isolated preview testing or use a safe test machine. Do not run an experimental exe alongside production.
+  3. Only with owner approval, merge the reviewed changes into the release branch and watch CI.
+  4. Complete the Obsidian and refinement sections of `VALIDATION.md` on the TV.
 - **How screenshots were made:** a script serialises real `Api(...).state()` and `menu_state()` output with synthetic art, then a Playwright harness drives the page with `window.gn.onInput` and the menu with `window.ov.onInput`. It is described in CLAUDE.md, "Commands". The harness itself lived in the session scratchpad and is not in the repo.
 
 ## Current state (release branch)

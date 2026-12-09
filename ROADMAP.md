@@ -22,7 +22,7 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 
 ## Next (in order)
 
-1. **Owner review of the Obsidian redesign**, from screenshots. On approval, merge `ui-obsidian` into the release branch, which publishes one build. Then try the "Obsidian redesign" section of `VALIDATION.md` on the TV.
+1. **Review `ui-obsidian-chatgpt`**, which extends `ui-obsidian` with the Games library and accessibility fixes. Validate the preview and full automated suites, then obtain owner approval before merging into the release branch. Do not run an experimental exe alongside production until preview-data isolation is implemented.
 2. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 3. **Small fixes already known** (see `KNOWN_ISSUES.md`):
    - non-English Wi-Fi authentication values;

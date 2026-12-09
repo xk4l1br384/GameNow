@@ -580,7 +580,8 @@
       return `<button type="button" class="tab${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}"` +
         `${active ? ' aria-current="page"' : ''}>${esc(sec.title)}</button>`;
     };
-    $('rail').innerHTML = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
+    const railHtml = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
+    if ($('rail').innerHTML !== railHtml) $('rail').innerHTML = railHtml;
     $('stage').classList.toggle('settings', st.section === 'settings');
     $('stage').classList.toggle('games', st.section === 'games');
   }
@@ -606,8 +607,9 @@
     setBackdrop(st.section === 'games' ? null : cur);
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
-      $('heroTitle').textContent = emptyTitle(st.section);
-      $('heroSub').textContent = emptySub(st.section);
+      const filtered = st.section === 'games' && libraryFavourites;
+      $('heroTitle').textContent = filtered ? 'No favourites yet' : emptyTitle(st.section);
+      $('heroSub').textContent = filtered ? 'Choose All games to return to your library.' : emptySub(st.section);
       play.hidden = true;
       $('heroAlt').innerHTML = '';
       return;
@@ -948,8 +950,8 @@
   }
 
   function renderHint() {
-    $('hint').innerHTML = hintParts().map(([key, label]) =>
-      `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('');
+    const html = hintParts().map(([key, label]) => `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('');
+    if ($('hint').innerHTML !== html) $('hint').innerHTML = html;
   }
 
 

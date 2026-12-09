@@ -121,8 +121,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   keep one layout. Type sizes have a pixel floor and are multiplied by `--ts` (Settings → Text
   size).
   - The tokens are declared on `:root, body`, because `body[data-text]` changes `--ts` on body.
-  - Themes override the tokens: `body[data-theme]` is obsidian (default), dark (shown as
-    Classic) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
+  - Themes override the tokens: `body[data-theme]` is obsidian (default) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
   - `menu.css` repeats the token set for the Control Centre window (a 560×1000 reference).
 - **Page layout.** `index.html` is laid out as:
   - a background (`#bg`: a colour glow plus two crossfading art layers, with
@@ -230,3 +229,5 @@ When supervised, the install exits with code 75.
 | `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
+
+**Obsidian refinement:** `nav.js` owns the Games library projection, grid/toolbar navigation and card signatures. `app.js` recomputes the projection on data/filter changes, remembers selected IDs on section changes and refreshes, and retains section-card DOM when its rendering signature is unchanged. `zone: 'tools'` identifies the toolbar; saved game ordering remains backend-owned. No new bridge methods or dependencies.

@@ -11,7 +11,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Import Steam games**: reads your installed Steam games from every library folder. Already-added games are skipped.
 - **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
 - **Sections across the top**: Home, Games (Steam games and Big Picture), Apps (programs, websites and media apps), Utilities (import games, add a game, play time, captures, storage) and Settings. Switch with LB/RB or Tab; Up from the first row reaches the tabs, where left/right also switch.
-- **Look (GameNow Obsidian)**: a dark, cinematic design: the selected game's artwork and colour fill the background, cards show edge-to-edge art, and the bottom bar lists only the buttons that do something here. **Settings → Theme** offers Obsidian, Classic (the earlier look, with its wallpaper) and Light; **Settings → Dynamic background** turns the moving background off. Settings are grouped rows with a description of the selected one on the right.
+- **Look (GameNow Obsidian)**: a dark, cinematic design: the selected game's artwork and colour fill the background, cards show edge-to-edge art, and the bottom bar lists only the buttons that do something here. **Settings → Theme** offers Obsidian and Light palettes; **Settings → Dynamic background** turns the moving background off. Settings are grouped rows with a description of the selected one on the right.
 - **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Wi-Fi** (Settings): nearby networks with signal strength; pick one and type its password with the on-screen keyboard. GameNow adds it the way Windows' own Wi-Fi menu does (Windows stores the password encrypted), so it reconnects by itself later. Saved and open networks connect straight away. Networks with a company sign-in (Enterprise) still need Windows' settings. GameNow never writes network names or passwords to its log.
@@ -225,3 +225,5 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `docs/reviews/` | The independent code reviews behind milestones 18–39 |
 | `VALIDATION.md` | Checklist for trying each feature on the PC and TV |
 | `HANDOFF.md`, `CLAUDE.md`, `AGENTS.md` | Notes for AI coding sessions working on GameNow |
+
+**Games library:** Obsidian shows games in a portrait grid with a compact selection header. Up from the first row reaches Search, Sort and All games / Favourites only; Up again reaches the section tabs. Sort cycles My order, A–Z, Recently played and Most played. LT/RT skip two rows; X opens options. Move is available only in My order with All games. Apps use square artwork. Sorting and filtering are session-only.

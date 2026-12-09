@@ -66,7 +66,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] LB/RB switch sections. From the first row, Up reaches the tabs, and left/right there also switch. Down or A goes back into the row.
 - [ ] The focus ring is easy to see from the sofa on every screen: cards, tabs, Settings rows, dialog options, keyboard keys and Control Centre tiles.
 - [ ] Settings: grouped rows, a switch or value on each, and the description on the right. The last row (Exit GameNow) is fully visible when selected.
-- [ ] Settings → **Theme** cycles Obsidian → Classic → Light. **Dynamic background** Off gives a plain dark background.
+- [ ] Settings → **Theme** cycles Obsidian → Light. **Dynamic background** Off gives a plain dark background.
 - [ ] **Text size** Large and Larger make the text bigger everywhere, Control Centre included. **High contrast** and **Reduce motion** still work.
 - [ ] Control Centre (View + LB + RB) in a game:
   - the slider changes the volume;
@@ -88,3 +88,4 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Search, sort and favourites work using only controller, including an empty filter. Sorting never changes saved order; Move only works with My order and All games.
 - [ ] Selection survives section switches and refreshes. Search can find a game hidden by favourites filter. Options works by mouse and controller.
 - [ ] Artwork, progress and favourite status update; reduced motion stops smooth scrolling. Test long libraries and larger text/high contrast at TV resolution.
+- [ ] Legacy Classic/dark preferences migrate to Obsidian and Light remains selectable. With Swap A/B, Control Centre confirmation labels match input. Repeated Enter does not confirm destructive actions.

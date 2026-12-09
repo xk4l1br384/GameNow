@@ -117,7 +117,7 @@
       ],
       items,
       tileSize: 'large',
-      theme: 'dark',
+      theme: 'obsidian',
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,

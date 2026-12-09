@@ -51,3 +51,7 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
 
 - `gamenow/web/app.js` (about 2,150 lines after the redesign) is one file. Every new dialog touches 5–6 `modal.kind` branches (`runEffect`, `renderModal`, `handleModal`, `modalHints`, the wide-card list, `closeModal`). A dialog registry is the planned fix (DECISIONS D-29).
 - `gamenow/web/mock.js` / `preview.html` (the browser preview) don't include the newer screens (Storage, Wi-Fi, Bluetooth, Captures, Profiles, Recently Added). `menu-preview.html` was rebuilt for the Control Centre and is current.
+
+## Obsidian refinement
+- Browser and WebView2 verification pending for the Games grid, toolbar, sorting, focus restoration and rendering-cache changes. Windows performance has not been measured.
+- Experimental exe still shares production app data. Separate preview mode and build-only CI remain open. The full browser fixture update, dialog refactor and bottom dock remain separate tasks.
