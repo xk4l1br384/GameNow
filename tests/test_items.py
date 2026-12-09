@@ -302,7 +302,7 @@ class HomeStateTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def shelves(self):
-        return {s["id"]: [i["id"] for i in s["items"]] for s in self.api.state()["shelves"]}
+        return {s["id"]: [i["id"] for i in s["items"]] for s in self.api.expand_shelves(self.api.state())}
 
     def test_home_is_first_and_built_from_the_library(self):
         state = self.api.state()
@@ -333,7 +333,7 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual(shelves["favorites"], ["stock-plex"])
         self.assertIn("stock-plex", shelves["music"])
         self.assertNotIn("stock-plex", shelves["video"])
-        self.assertTrue(all(i["fixed"] for s in self.api.state()["shelves"] for i in s["items"]))
+        self.assertTrue(all(i["fixed"] for s in self.api.expand_shelves(self.api.state()) for i in s["items"]))
 
     def test_home_items_launch_like_their_tiles(self):
         from gamenow import launcher

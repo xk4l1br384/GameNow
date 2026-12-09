@@ -89,9 +89,36 @@
     return loading;
   }
 
+  // Generated icons arrive as "gnicon:<id>:<version>" references: each is fetched once and
+  // kept here, so refreshes stay small however big the library is.
+  const iconCache = new Map();
+  async function resolveIcons(lists) {
+    const items = lists.flat().filter((it) => it && typeof it.icon === 'string' && it.icon.startsWith('gnicon:'));
+    const missing = [...new Set(items.map((it) => it.icon).filter((ref) => !iconCache.has(ref)))];
+    if (missing.length && bridge().icons) {
+      try {
+        const got = await bridge().icons(missing);
+        missing.forEach((ref) => iconCache.set(ref, (got && got[ref]) || null));
+      } catch (e) { /* the glyph is shown instead */ }
+    }
+    items.forEach((it) => { it.icon = iconCache.get(it.icon) || null; });
+  }
+
+  // Home shelves name library items by id; fill them in from the item lists.
+  function expandShelves(d) {
+    const byId = new Map();
+    Object.values(d.items || {}).forEach((list) => (list || []).forEach((it) => byId.set(it.id, it)));
+    return (d.shelves || []).map((sh) => ({ ...sh,
+      items: sh.items.map((c) => (typeof c === 'string' ? (byId.has(c) ? { ...byId.get(c), fixed: true } : null) : c))
+        .filter(Boolean) }));
+  }
+
   async function loadOnce() {
     try {
-      data = await bridge().state();
+      const fresh = await bridge().state();
+      await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
+      fresh.shelves = expandShelves(fresh);
+      data = fresh;
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
@@ -1283,9 +1310,9 @@
 
   // --- Play time ------------------------------------------------------------------------
 
-  function openStats(data) {
-    modal = { kind: 'stats', data: data || {} };
-    renderModal();
+  function openStats(stats) {
+    const show = () => { modal = { kind: 'stats', data: stats || {} }; renderModal(); };
+    resolveIcons([(stats && stats.top) || []]).then(show, show);
   }
 
   function renderStats() {

@@ -57,7 +57,7 @@ class LibraryMixin:
         return {
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
-            "shelves": self._home_shelves(),
+            "shelves": self._compact_shelves(self._home_shelves()),
             "tileSize": self.settings["tile_size"],
             "theme": self.settings["theme"],
             "recall": self.recall.registered,
@@ -71,6 +71,21 @@ class LibraryMixin:
             "ambient": self._ambient_slides() if self.settings["idle_screen"] == "screensaver" else [],
             "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
         }
+
+    @staticmethod
+    def expand_shelves(state: dict) -> list[dict]:
+        """Shelves with their cards filled in, as the page does it (app.js expandShelves)."""
+        by_id = {it["id"]: it for items in state["items"].values() for it in items}
+        return [{**sh, "items": [{**by_id[c], "fixed": True} if isinstance(c, str) else c for c in sh["items"]]}
+                for sh in state["shelves"]]
+
+    def _compact_shelves(self, shelves: list[dict]) -> list[dict]:
+        """Home shelves refer to library items by id (the page fills them in from "items"),
+        so the same card is not sent twice. Cards that exist only on Home (Recent, Plex,
+        Surprise me) are sent whole."""
+        ids = {t.id for t in self.tiles}
+        return [{**sh, "items": [c["id"] if c.get("kind") == "tile" and c.get("id") in ids else c
+                                 for c in sh["items"]]} for sh in shelves]
 
     def _items(self, section: str) -> list[dict]:
         items = self._section_items(section)
@@ -549,9 +564,12 @@ class LibraryMixin:
         except OSError:
             return None
 
+    ICON_REF = "gnicon:"
+
     def _tile_icon(self, tile: config.Tile) -> str | None:
-        """Bundled stock artwork is referenced by URL (it sits next to the page); generated
-        icons are embedded, cached until the file changes so refreshes stay cheap."""
+        """Bundled stock artwork is referenced by URL (it sits next to the page). Generated
+        icons are sent by reference ("gnicon:<id>:<mtime>"): the page asks for each one once
+        through icons() and keeps it, so a refresh no longer carries every icon's bytes."""
         if stock.icon_file(tile.id) is not None:
             return f"stock/{tile.id}.png"
         grid = self._art_uri(tile, "grid")
@@ -559,14 +577,33 @@ class LibraryMixin:
             return grid
         path = icons.icon_path(tile)
         try:
-            mtime = path.stat().st_mtime
+            mtime = int(path.stat().st_mtime)
         except OSError:
             return None
-        cached = self._uri_cache.get(path)
-        if cached is None or cached[0] != mtime:
-            cached = (mtime, _icon_data_uri(path))
-            self._uri_cache[path] = cached
-        return cached[1]
+        return f"{self.ICON_REF}{tile.id}:{mtime}"
+
+    def icons(self, refs: list) -> dict:
+        """The icons behind "gnicon:" references, as data URIs (unknown ones are left out)."""
+        out = {}
+        for ref in list(refs or [])[:2000]:
+            ref = str(ref)
+            if not ref.startswith(self.ICON_REF):
+                continue
+            tile = self._tile(ref[len(self.ICON_REF):].rsplit(":", 1)[0])
+            if tile is None:
+                continue
+            path = icons.icon_path(tile)
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            cached = self._uri_cache.get(path)
+            if cached is None or cached[0] != mtime:
+                cached = (mtime, _icon_data_uri(path))
+                self._uri_cache[path] = cached
+            if cached[1]:
+                out[ref] = cached[1]
+        return out
 
     def _discovered(self) -> list[tuple[str, config.Tile]]:
         """(source label, tile) for every game the stores report as installed."""

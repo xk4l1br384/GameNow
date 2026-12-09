@@ -198,7 +198,8 @@ class QuickMenuMixin:
         if action == "refresh":
             return self._cycle_refresh(step)
         if action == "status":
-            return {"status": self.status()}
+            # Only while the quick menu is open (a hidden page may keep its timer running).
+            return {"status": self.status()} if self.menu_open else {}
         if action == "hdr":
             direct = self._switch_hdr()
             if direct is not None:
@@ -316,6 +317,10 @@ class QuickMenuMixin:
         """Controllers with battery level, and the network connection, for the status bar."""
         at, cached = self._status
         if cached and time.monotonic() - at < STATUS_EVERY:
+            return cached
+        if cached and self.hidden and not self.menu_open:
+            # A game or app is in front and nothing shows the status: no process scans,
+            # performance counters or netsh runs while it plays.
             return cached
         pads = []
         controller = self.controller

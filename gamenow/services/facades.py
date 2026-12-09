@@ -29,6 +29,9 @@ class PageApi:
     def programs(self) -> dict:
         return self._api.programs()
 
+    def icons(self, refs: list) -> dict:
+        return self._api.icons([str(r) for r in (refs or [])][:2000])
+
     def scan_games(self) -> dict:
         return self._api.scan_games()
 

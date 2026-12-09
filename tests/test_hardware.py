@@ -139,8 +139,53 @@ class MenuTests(unittest.TestCase):
         timer.assert_called_once()
 
     def test_status_action_includes_perf(self):
+        self.api.menu_open = True
         self.assertIn("perf", self.api.menu_action("status")["status"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PollingTests(unittest.TestCase):
+    """PR-1: nothing measures the system while a game plays and no one is looking."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_hidden_status_is_not_recomputed(self):
+        with mock.patch.object(telemetry, "sample", return_value={"cpu": 1}) as sample, \
+                mock.patch("gamenow.system.network", return_value="ethernet"):
+            self.api.status()
+            self.api._status = (0.0, self.api._status[1])   # long expired
+            self.api.hidden, self.api.menu_open = True, False
+            self.api.status()
+            self.assertEqual(sample.call_count, 1)
+            self.api.menu_open = True
+            self.api.status()
+            self.assertEqual(sample.call_count, 2)
+
+    def test_menu_status_only_while_open(self):
+        self.api.menu_open = False
+        self.assertEqual(self.api.menu_action("status"), {})
+
+
+class PayloadTests(unittest.TestCase):
+    """GN-07: the page's data stays small with a big library."""
+
+    def test_500_games(self):
+        import json as _json
+        from gamenow import config as _config
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
+            for i in range(500):
+                api.tiles.append(_config.Tile(_config.STEAM, f"Game {i}", str(10_000 + i), id=f"g{i}"))
+            for i in range(0, 500, 7):
+                api.item_state.mark_played(f"g{i}", 1_700_000_000 + i)
+            text = _json.dumps(api.state())
+        self.assertLess(len(text), 300 * 1024)
+        self.assertNotIn("data:image", text)

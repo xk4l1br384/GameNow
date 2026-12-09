@@ -177,6 +177,6 @@ class PickFieldsTests(unittest.TestCase):
         stats.add_session(self.api.playlog, tile.id, 1200)
         item = next(i for i in self.api.state()["items"]["games"] if i["id"] == tile.id)
         self.assertEqual((item["lastPlayed"], item["avgSession"]), (1_700_000_000, 900))
-        first = self.api.state()["shelves"][0]
+        first = self.api.expand_shelves(self.api.state())[0]
         self.assertEqual(first["items"][-1]["id"], "action:pick")
         self.assertEqual(self.api.activate("action:pick")["open"], "pick")

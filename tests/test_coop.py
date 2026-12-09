@@ -106,9 +106,9 @@ class ApiTests(unittest.TestCase):
 
     def test_shelf_only_with_two_controllers(self):
         with mock.patch.object(self.api, "_pad_count", return_value=1):
-            self.assertNotIn(sections.COUCH_COOP, [s["id"] for s in self.api.state()["shelves"]])
+            self.assertNotIn(sections.COUCH_COOP, [s["id"] for s in self.api.expand_shelves(self.api.state())])
         with mock.patch.object(self.api, "_pad_count", return_value=2):
-            shelves = self.api.state()["shelves"]
+            shelves = self.api.expand_shelves(self.api.state())
         self.assertEqual(shelves[0]["id"], sections.COUCH_COOP)
         self.assertEqual([i["name"] for i in shelves[0]["items"] if i["kind"] == "tile"], ["Split Racer"])
 
