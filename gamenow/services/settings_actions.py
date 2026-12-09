@@ -72,6 +72,10 @@ class SettingsMixin:
         if action == "notice-seen":
             self._config_notice = ""
             return {"refresh": False}
+        if action == "bluetooth":
+            return {"open": "bluetooth", "bluetooth": self._bluetooth(), "refresh": False}
+        if action == "bt-pair":
+            return self._open_bluetooth_settings()
         if action == "wifi":
             return {"open": "wifi", "refresh": False}
         if action == "storage":

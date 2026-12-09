@@ -118,6 +118,12 @@ class CardsMixin:
              "description": "Nearby Wi-Fi networks. Pick one and type its password with the "
                             "on-screen keyboard; Windows remembers it from then on.",
              "color": "#1e88e5"},
+            {"id": "action:bluetooth", "kind": "action", "name": "Bluetooth",
+             "subtitle": "Devices and pairing", "kicker": "Setting", "glyph": "\u16D2",
+             "description": "Your paired controllers, headsets and other Bluetooth devices, and "
+                            "whether each is connected. Pair a new one in Windows' Bluetooth page, "
+                            "with the controller as a mouse.",
+             "color": "#0082fc"},
             {"id": "action:remote", "kind": "action", "name": "Phone remote",
              "subtitle": "On" if self.settings["remote"] else "Off", "kicker": "Setting", "glyph": "\u260E",
              "description": "Use your phone as a remote: buttons, typing into any text box, your "

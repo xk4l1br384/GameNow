@@ -398,6 +398,7 @@
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'storage') return openStorage(r.storage);
         if (r.open === 'wifi') return openWifi();
+        if (r.open === 'bluetooth') return openBluetooth(r.bluetooth);
         if (r.open === 'pick') return openPick();
         if (r.open === 'remote') return openRemote(r);
         if (r.open === 'capture') return openCapture(r.label);
@@ -1445,6 +1446,43 @@
     });
   }
 
+  // --- Bluetooth: paired devices; pairing happens in Windows' own page -------------------
+
+  function openBluetooth(bt) {
+    modal = { kind: 'bluetooth', data: bt || {}, choice: bt && bt.available ? 1 : 0 };
+    renderModal();
+  }
+
+  function renderBluetooth() {
+    const d = modal.data;
+    if (!d.available) {
+      return '<h3>Bluetooth</h3><p>This PC has no Bluetooth, or it is turned off. Turn it on in Windows\' ' +
+        'Bluetooth page.</p>' + `<div class="modal-actions active">${button('Open Bluetooth settings', 0, true)}</div>`;
+    }
+    const rows = (d.devices || []).map((x) =>
+      `<div class="bt-row"><span class="bt-icon">${esc(x.icon)}</span><b>${esc(x.name)}</b>` +
+      `<em class="${x.connected ? 'on' : ''}">${x.connected ? 'Connected' : 'Not connected'}</em></div>`).join('')
+      || '<p class="picker-empty">No Bluetooth devices are paired yet.</p>';
+    return `<h3>Bluetooth</h3><div class="bt-list">${rows}</div>` +
+      '<p class="form-text">To pair a controller or headset, put it in pairing mode, then choose Pair a new device. ' +
+      'Windows\' Bluetooth page opens with the controller as a mouse; close it to come back.</p>' +
+      `<div class="modal-actions active">${button('Close', 0)}${button('Pair a new device', 1, true)}</div>`;
+  }
+
+  function handleBluetooth(name) {
+    const count = modal.data.available ? 2 : 1;
+    if (name === 'b') return closeModal();
+    if (name === 'left') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'right') modal.choice = Math.min(count - 1, modal.choice + 1);
+    else if (name === 'a') {
+      const pair = !modal.data.available || modal.choice === 1;
+      if (!pair) return closeModal();
+      closeModal();
+      return bridge().activate('action:bt-pair').then((r) => { if (r && r.message) toast(r.message); });
+    } else return;
+    renderModal();
+  }
+
   // --- Plex: link with a code entered on a phone ------------------------------------------
 
   function openPlexLink(code, url) {
@@ -1636,6 +1674,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
+    if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
@@ -1692,6 +1731,8 @@
       body = renderStorage();
     } else if (modal.kind === 'wifi') {
       body = renderWifi();
+    } else if (modal.kind === 'bluetooth') {
+      body = renderBluetooth();
     } else if (modal.kind === 'remote') {
       body = renderRemote();
     } else if (modal.kind === 'pick') {
@@ -1764,6 +1805,7 @@
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
     if (modal.kind === 'wifi') return handleWifi(name);
+    if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);

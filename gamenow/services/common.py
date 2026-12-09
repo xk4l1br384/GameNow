@@ -25,7 +25,7 @@ STATUS_EVERY = 5.0        # seconds between controller battery / network checks
 WIFI_EVERY = 30.0         # seconds between Wi-Fi name / signal checks
 # Apps known to lack controller support start in a controller mode (changeable in the menu).
 # (Items whose provider marks them "mouse_fallback", such as Netflix, start in mouse mode too.)
-DEFAULT_PAD_MODES = {"desktop": padmodes.MOUSE}
+DEFAULT_PAD_MODES = {"desktop": padmodes.MOUSE, "windows-settings": padmodes.MOUSE}
 DESKTOP = config.Tile(config.PROGRAM, "Windows desktop", "explorer.exe", "#0078d4", id="desktop")
 
 INPUT_LOOP_FAST = 0.016   # seconds, while visible

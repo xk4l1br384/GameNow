@@ -14,6 +14,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Wi-Fi** (Settings): nearby networks with signal strength; pick one and type its password with the on-screen keyboard. GameNow adds it the way Windows' own Wi-Fi menu does (Windows stores the password encrypted), so it reconnects by itself later. Saved and open networks connect straight away. Networks with a company sign-in (Enterprise) still need Windows' settings. GameNow never writes network names or passwords to its log.
+- **Bluetooth** (Settings): your paired controllers, headsets and other devices, and which are connected. **Pair a new device** opens Windows' own Bluetooth page with the controller working as a mouse; close it and GameNow comes back. (Pairing itself stays in Windows: it needs Windows Runtime APIs and sometimes a PIN prompt.)
 - **Storage** (Utilities): free space on each drive (drives under 10% free are flagged), your biggest Steam games, and what Steam is downloading, updating or has paused, with progress. The Storage card shows how many Steam downloads are running.
 - **Accessibility** (Settings): **Text size** (Normal, Large, Larger), **High contrast** (solid panels, strong outlines, a yellow highlight), **Reduce motion** (no sliding, zooming or moving backgrounds) and **Swap A and B** (B selects and A goes back, in GameNow only; games are not affected).
 - **Controller**: works with Xbox pads (XInput), a Steam Controller running through Steam Input, and — without Steam — DualSense, DualShock 4, Switch Pro and most other gamepads (through the bundled SDL3 library). Several controllers can drive GameNow at once. On PlayStation pads the touchpad click works as **View**. If every controller disconnects while GameNow is on screen, a banner says so until one is back (the phone remote, keyboard and mouse keep working). GameNow only reads them: it does not change rumble, lights or the controller's mode, so games and Steam see the pad exactly as before.
@@ -214,6 +215,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/api.py` | `Api`, the back end the pages call, built from the services below |
 | `gamenow/services/library.py` | State for the page, Home shelves, items and their options, recent play, saving |
 | `gamenow/wifi.py`, `gamenow/services/network.py` | Wi-Fi: nearby networks, joining one (`netsh wlan`, a temporary profile file deleted at once) |
+| `gamenow/bluetooth.py` | Paired Bluetooth devices and their connection state (read-only) |
 | `gamenow/services/storage.py` | The Storage screen: drives, biggest games, Steam downloads |
 | `gamenow/services/cards.py` | The Utilities and Settings cards |
 | `gamenow/services/artwork.py` | Tile icons and artwork (Steam, SteamGridDB, generated icons) |
