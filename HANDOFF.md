@@ -7,7 +7,7 @@ _Last updated: 2026-12-09, after milestone 39 and the documentation set._
 ## Current state
 
 - **Branch:** `ccr-116640f8-8ttxpi`, which is also the repo's HEAD branch and the release branch. Working tree clean; everything is pushed.
-- **Last application commit:** `61f6588` (milestone 39). CI build and release passed. After it comes this documentation commit (docs only; it also publishes a release, by design).
+- **Last application commit:** `61f6588` (milestone 39). CI build and release passed. Then `fe6f6c5` and its follow-up add the documentation set (docs only; each push still publishes a release, by design).
 - **Tests:** 462 Python tests (2 skipped on Linux) and 46 Node tests, all passing.
 - **Uncommitted or unfinished work:** none. Every milestone in the review roadmap (18–39) is implemented. There are no half-done features or stashed changes.
 - **Not yet validated on Windows:** milestones 18–39 (see `KNOWN_ISSUES.md`, first section). The owner was asked to update in-app and work through `VALIDATION.md`. No results have come back yet.
