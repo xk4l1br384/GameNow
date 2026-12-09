@@ -26,6 +26,11 @@ class PureTests(unittest.TestCase):
         self.assertEqual(profiles.config_path("default", base), base / "config.json")
         self.assertEqual(profiles.config_path("ab12", base), base / "profiles" / "ab12" / "config.json")
 
+    def test_shared_data_dir(self):
+        base = Path(self._tmp.name)
+        self.assertEqual(profiles.data_dir(base / "config.json"), base)
+        self.assertEqual(profiles.data_dir(base / "profiles" / "ab12" / "config.json"), base)
+
     def test_add_switch_remove(self):
         data = profiles.load(self.file)
         data, err = profiles.add(data, "  Sam  ")

@@ -86,7 +86,7 @@ class CardsMixin:
             {"id": "action:profiles", "kind": "action", "name": "Profile",
              "subtitle": self._profile_name(), "kicker": "Setting", "glyph": "\U0001F464",
              "description": "One GameNow per person: each profile has its own games, favourites, "
-                            "play time and settings. Artwork, Plex and website sign-ins are shared.",
+                            "play time, settings and Plex link. Artwork and website sign-ins are shared.",
              "color": "#5c6bc0"},
             {"id": "action:textsize", "kind": "action", "name": "Text size",
              "subtitle": self.settings["text_size"].title(), "kicker": "Accessibility", "glyph": "A+",

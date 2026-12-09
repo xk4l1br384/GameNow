@@ -1,6 +1,6 @@
 """Profiles: one GameNow per person on a shared PC. Each profile has its own library,
-favourites, play history and settings (its own config.json); artwork, the SteamGridDB key,
-Plex and website sign-ins are shared.
+favourites, play history, settings and Plex link (its own folder); artwork, the SteamGridDB
+key, the phone remote pairing and website sign-ins are shared (profiles.data_dir).
 
 The first profile is the existing %APPDATA%\\GameNow\\config.json, so nothing moves when
 profiles are first used. Others live in %APPDATA%\\GameNow\\profiles\\<id>\\config.json.
@@ -55,6 +55,15 @@ def config_path(profile_id: str, base: Path = config.APP_DIR) -> Path:
     if profile_id == DEFAULT_ID:
         return base / "config.json"
     return base / "profiles" / profile_id / "config.json"
+
+
+def data_dir(config_file: Path) -> Path:
+    """GameNow's shared data folder for a profile's config file (profiles\\<id>\\config.json
+    lives three levels down; the first profile's config.json sits in it)."""
+    folder = config_file.parent
+    if folder.parent.name == "profiles":
+        return folder.parent.parent
+    return folder
 
 
 def current_config_path(path: Path = FILE, base: Path = config.APP_DIR) -> Path:

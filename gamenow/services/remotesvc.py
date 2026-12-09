@@ -19,7 +19,7 @@ class RemoteMixin:
     """Phone remote."""
 
     def _remote_init(self) -> None:
-        self._remote_key_path = self.path.parent / "remote.json"
+        self._remote_key_path = self.data_dir / "remote.json"
         self._remote: remote.RemoteServer | None = None
 
     def _remote_start(self) -> bool:

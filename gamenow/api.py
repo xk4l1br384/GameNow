@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sys
 
-from . import config, hotkey, launcher, log, providers, steamstore, stock, supervision, system, updater, win
+from . import config, hotkey, launcher, log, profiles, providers, steamstore, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -47,7 +47,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # One read and one parse; a damaged file is moved aside and the last good copy used.
         loaded = config.open_config(config_path)
         self.config_status, self._config_notice = loaded.status, loaded.notice
-        rolled_back = supervision.rolled_back_notice(config_path.parent)
+        self.data_dir = profiles.data_dir(config_path)   # shared by every profile
+        rolled_back = supervision.rolled_back_notice(self.data_dir)
         if rolled_back:
             self._config_notice = (self._config_notice + " " + rolled_back).strip()
         self.tiles = config.tiles_from(loaded.data)
@@ -64,7 +65,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self.save_failed = False
         self._steam_minutes: dict[str, int] = {}            # Steam's own playtime per App ID
         self._web_started: tuple[str, float] | None = None  # website tile id, monotonic start
-        self.store_cache = steamstore.StoreCache(config_path.parent / "steam_store.json")
+        self.store_cache = steamstore.StoreCache(self.data_dir / "steam_store.json")
         self._coop_busy = threading.Lock()
         self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}

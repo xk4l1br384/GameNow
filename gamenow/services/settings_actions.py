@@ -192,7 +192,7 @@ class SettingsMixin:
             app = Path(sys.executable)
             if not supervisor.previous_exe(app).exists():
                 return {"message": "There is no previous version to go back to."}
-            if not supervisor.roll_back(app, self.path.parent, log.write):
+            if not supervisor.roll_back(app, self.data_dir, log.write):
                 return {"message": "Could not go back to the previous version. See gamenow.log."}
             self.exit_code = supervision.restart_code()
             if self.window is not None:
