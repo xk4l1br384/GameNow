@@ -58,6 +58,11 @@ class CardsMixin:
                  "description": "How long you have played this week, your most-played games and "
                                 "your longest recent session.",
                  "color": "#ff7043"},
+                {"id": "action:storage", "kind": "action", "name": "Storage",
+                 "subtitle": self._downloads_subtitle(), "kicker": "Utility", "glyph": "\u26C1",
+                 "description": "Free space on each drive, your biggest Steam games and what Steam "
+                                "is downloading or updating.",
+                 "color": "#607d8b"},
                 {"id": "action:art", "kind": "action", "name": "Refresh artwork",
                  "subtitle": "From SteamGridDB" if griddb.read_key() else "Needs a SteamGridDB key",
                  "kicker": "Utility", "glyph": "\u25A6",

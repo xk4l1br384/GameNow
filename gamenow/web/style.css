@@ -677,6 +677,9 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .top-name em { font-style: normal; color: var(--accent); font-weight: 600; white-space: nowrap; }
 .top-main i { display: block; height: .7vh; min-height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .top-main i b { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.top-main i b.low { background: #ff5252; }
+.top-name em.warn { color: #ff8a80; }
+.stats-cols .tops + h4 { margin-top: 3vh; }
 
 /* What should I play? */
 .pick-filter { display: flex; justify-content: center; align-items: center; gap: 1.2vw; margin: -1vh 0 2.4vh; color: var(--muted); font-size: calc(1.2vw * var(--ts)); }

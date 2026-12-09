@@ -72,6 +72,8 @@ class SettingsMixin:
         if action == "notice-seen":
             self._config_notice = ""
             return {"refresh": False}
+        if action == "storage":
+            return {"open": "storage", "storage": self._storage(), "refresh": False}
         if action == "stats":
             return {"open": "stats", "stats": self._stats(), "refresh": False}
         if action == "mouse":

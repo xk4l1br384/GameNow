@@ -55,6 +55,79 @@ def installed_games(steam_root: Path) -> list[tuple[str, str]]:
     return sorted(found.items(), key=lambda kv: kv[1].lower())
 
 
+def _manifests(steam_root: Path):
+    """(library folder, AppState dict) for every app manifest."""
+    for library in library_folders(steam_root):
+        try:
+            manifests = sorted((library / "steamapps").glob("appmanifest_*.acf"))
+        except OSError:
+            continue
+        for acf in manifests:
+            try:
+                state = vdf.parse(_read(acf)).get("AppState", {})
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(state, dict) and str(state.get("appid", "")).isdigit() \
+                    and str(state.get("appid")) not in SKIP_APPIDS:
+                yield library, state
+
+
+def _int(value) -> int:
+    try:
+        return max(0, int(str(value).strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
+# EAppState bits in a manifest's StateFlags.
+STATE_UPDATE_REQUIRED, STATE_UPDATE_RUNNING, STATE_UPDATE_PAUSED = 0x2, 0x100, 0x200
+STATE_UPDATE_STARTED, STATE_DOWNLOADING = 0x400, 0x100000
+
+
+def game_sizes(steam_root: Path) -> list[dict]:
+    """Installed games by size on disk, largest first: {appid, name, bytes, library}."""
+    out = []
+    for library, state in _manifests(steam_root):
+        name = str(state.get("name", "")).strip()
+        if name and not name.startswith("Steamworks Common"):
+            out.append({"appid": str(state["appid"]), "name": name,
+                        "bytes": _int(state.get("SizeOnDisk")), "library": str(library)})
+    return sorted(out, key=lambda g: -g["bytes"])
+
+
+def downloads(steam_root: Path) -> list[dict]:
+    """Games Steam is downloading, updating or has queued an update for:
+    {appid, name, state: 'downloading'|'paused'|'queued', done, total, percent}.
+    Steam writes manifests every few seconds while downloading, so this lags a little."""
+    out = []
+    for _library, state in _manifests(steam_root):
+        flags = _int(state.get("StateFlags"))
+        if flags & STATE_UPDATE_PAUSED:
+            kind = "paused"
+        elif flags & (STATE_UPDATE_RUNNING | STATE_DOWNLOADING | STATE_UPDATE_STARTED):
+            kind = "downloading"
+        elif flags & STATE_UPDATE_REQUIRED:
+            kind = "queued"
+        else:
+            continue
+        done, total = _int(state.get("BytesDownloaded")), _int(state.get("BytesToDownload"))
+        out.append({"appid": str(state["appid"]), "name": str(state.get("name", "")).strip() or state["appid"],
+                    "state": kind, "done": done, "total": total,
+                    "percent": round(100 * done / total) if total else None})
+    order = {"downloading": 0, "paused": 1, "queued": 2}
+    return sorted(out, key=lambda d: (order[d["state"]], d["name"].lower()))
+
+
+def size_text(n: int) -> str:
+    """1.5 GB style, counted as Windows does (1 GB = 1024 MB)."""
+    value = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1000:
+            return f"{value:.0f} {unit}" if unit in ("B", "KB") or value >= 100 else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TB" if value < 100 else f"{value:.0f} TB"
+
+
 def install_dir(steam_root: Path, appid: str) -> Path | None:
     """Folder a Steam game is installed in (steamapps/common/<installdir>), if installed."""
     for library in library_folders(steam_root):

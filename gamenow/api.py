@@ -26,10 +26,11 @@ from .services.remotesvc import RemoteMixin
 from .services.quickmenu import QuickMenuMixin
 from .services.session import SessionMixin
 from .services.settings_actions import SettingsMixin
+from .services.storage import StorageMixin
 
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
-          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin):
+          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin, StorageMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,

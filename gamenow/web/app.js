@@ -396,6 +396,7 @@
         if (r.open === 'import') return openImport();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
+        if (r.open === 'storage') return openStorage(r.storage);
         if (r.open === 'pick') return openPick();
         if (r.open === 'remote') return openRemote(r);
         if (r.open === 'capture') return openCapture(r.label);
@@ -1354,6 +1355,33 @@
       `<div><h4>Most played</h4><div class="tops">${rows}</div></div></div>`;
   }
 
+  // --- Storage: drives, biggest games, Steam downloads ------------------------------------
+
+  function openStorage(storage) {
+    modal = { kind: 'storage', data: storage || {} };
+    renderModal();
+  }
+
+  function renderStorage() {
+    const d = modal.data;
+    const bar = (pct, low) => `<i><b class="${low ? 'low' : ''}" style="width:${Math.max(0, Math.min(100, pct))}%"></b></i>`;
+    const drives = (d.drives || []).map((x) =>
+      `<div class="top"><div class="top-main"><div class="top-name"><b>${esc(x.name)}</b>` +
+      `<em${x.low ? ' class="warn"' : ''}>${esc(x.text)}${x.low ? ' · low' : ''}</em></div>${bar(x.percent, x.low)}</div></div>`).join('')
+      || '<p class="picker-empty">No drives found.</p>';
+    const queue = (d.downloads || []).map((x) =>
+      `<div class="top"><div class="top-main"><div class="top-name"><b>${esc(x.name)}</b><em>${esc(x.text)}</em></div>` +
+      `${x.percent == null ? '' : bar(x.percent, false)}</div></div>`).join('');
+    const games = (d.games || []).map((x) =>
+      `<div class="top"><div class="top-main"><div class="top-name"><b>${esc(x.name)}</b><em>${esc(x.text)}</em></div></div></div>`).join('');
+    const right = d.steam
+      ? `<h4>Steam downloads</h4><div class="tops">${queue || '<p class="picker-empty">Nothing downloading.</p>'}</div>` +
+        `<h4>Biggest games</h4><div class="tops">${games || '<p class="picker-empty">No Steam games installed.</p>'}</div>`
+      : '<h4>Steam</h4><p class="picker-empty">Steam is not installed.</p>';
+    return `<h3>Storage</h3><div class="stats-cols"><div><h4>Drives</h4><div class="tops">${drives}</div></div>` +
+      `<div>${right}</div></div>`;
+  }
+
   // --- Plex: link with a code entered on a phone ------------------------------------------
 
   function openPlexLink(code, url) {
@@ -1544,7 +1572,7 @@
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
-    if (modal.kind === 'stats') return [['b', 'Close']];
+    if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
@@ -1596,6 +1624,8 @@
           `<span>${esc(en.label)}</span></button>`).join('') + `</div>`;
     } else if (modal.kind === 'stats') {
       body = renderStats();
+    } else if (modal.kind === 'storage') {
+      body = renderStorage();
     } else if (modal.kind === 'remote') {
       body = renderRemote();
     } else if (modal.kind === 'pick') {
@@ -1616,7 +1646,7 @@
         `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'pick');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -1665,7 +1695,7 @@
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
     if (modal.kind === 'search') return handleSearch(name);
-    if (modal.kind === 'stats') return (name === 'a' || name === 'b') ? closeModal() : undefined;
+    if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
