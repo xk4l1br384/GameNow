@@ -75,5 +75,28 @@ class MediaTests(unittest.TestCase):
         tap.assert_called_once_with("media_next")
 
 
+class ConnectionsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_menu_opens_page_screens(self):
+        with mock.patch.object(system, "top_windows", return_value=[]):
+            item = next(i for i in self.api.menu_state()["items"] if i["id"] == "connections")
+        self.assertEqual([c["arg"] for c in item["children"]], ["wifi", "bluetooth"])
+        self.api.hidden = True
+        with mock.patch.object(self.api, "_restore") as restore, \
+                mock.patch.object(self.api, "_run_js") as js:
+            self.api._open_page_screen("wifi")
+        restore.assert_called_once()
+        self.assertIn('openScreen("wifi")', js.call_args[0][0])
+        with mock.patch("threading.Timer") as timer:
+            self.api.menu_action("open-page", "evil")
+        timer.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

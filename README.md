@@ -132,6 +132,7 @@ its own works too, but Steam opens its own menu on it). A drawer slides in on th
 - Close the app in front. It's asked to close first; if it's still running after 4 seconds, it's ended.
   GameNow never closes itself or Windows processes.
 - **Resolution** (left/right) for the screen GameNow or the app is on. A new resolution is on trial: choose **Keep this resolution** within 15 seconds or the old one comes back, so a mode the TV cannot show never leaves you with a black screen.
+- **Wi-Fi and Bluetooth**: opens GameNow's Wi-Fi or Bluetooth screen (the app in front keeps running).
 - Toggle HDR (sends Windows 11's Win+Alt+B), Windows desktop, Sleep, Restart and Shut down.
   Closing an app and the power items ask for a second A press.
 

@@ -1981,6 +1981,12 @@
     remoteText,
     remoteLaunch,
     padPresence,
+    // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
+    openScreen: (name) => {
+      if (name !== 'wifi' && name !== 'bluetooth') return;
+      if (modal) closeModal();
+      runEffect({ type: 'activate', id: `action:${name}` });
+    },
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

@@ -1,6 +1,7 @@
 """The quick menu drawer shown over other apps."""
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -9,6 +10,7 @@ from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY
 from .facades import MenuApi
 
 
+PAGE_SCREENS = ("wifi", "bluetooth")   # GameNow screens the quick menu can open
 MEDIA_KEYS = {"playpause": "media_playpause", "next": "media_next", "prev": "media_prev"}
 
 
@@ -138,6 +140,12 @@ class QuickMenuMixin:
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
         items += self._hardware_items()
+        items.append({"id": "connections", "label": "Wi-Fi and Bluetooth", "icon": "\U0001F4F6",
+                      "hint": "Opens GameNow's Wi-Fi or Bluetooth screen",
+                      "children": [
+                          {"id": "open-page", "arg": "wifi", "label": "Wi-Fi networks", "icon": "\U0001F4F6"},
+                          {"id": "open-page", "arg": "bluetooth", "label": "Bluetooth devices", "icon": "\u16D2"},
+                      ]})
         items += [
             {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"},
             {"id": "power", "label": "Power", "icon": "\u23FB", "hint": "Sleep, restart, shut down, lock",
@@ -282,6 +290,11 @@ class QuickMenuMixin:
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
+        if action == "open-page":
+            if arg not in PAGE_SCREENS:
+                return {}
+            threading.Timer(0.05, self._open_page_screen, args=(arg,)).start()
+            return {}
         if action == "screenshot":
             threading.Timer(0.05, self._take_screenshot).start()
             return {}
@@ -356,6 +369,17 @@ class QuickMenuMixin:
                 getattr(system, action)()
             except Exception as exc:
                 log.write(f"menu: {action} failed: {exc}")
+
+    def _open_page_screen(self, name: str) -> None:
+        """Bring GameNow forward (leaving the app running) and open one of its screens."""
+        self._close_menu(refocus=False)
+        if self.web_mode:
+            self._close_web()
+        if self.hidden:
+            self._restore()
+        else:
+            system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+        self._run_js(f"window.gn && window.gn.openScreen && window.gn.openScreen({json.dumps(name)})")
 
     def _switch_targets(self) -> list[tuple[int, int, str]]:
         windows = system.top_windows()
