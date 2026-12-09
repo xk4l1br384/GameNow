@@ -14,6 +14,8 @@
   let sub = null;        // an open submenu: { id, label, items, index }
   let armed = null;      // key of a control waiting for a second A (confirmation)
   let look = {};         // theme and accessibility settings from the launcher
+  let loadSequence = 0;  // ignore older asynchronous snapshots
+  let opening = false;
 
   const ICONS = {
     home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>',
@@ -127,7 +129,8 @@
     $('body').innerHTML = rows.map((row, r) => {
       const cells = row.map((cell, c) => cellHtml(cell, r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
-      if (row[0].kind === 'slider') return `<div class="cc-label">Volume</div>${html}`;
+      if (row[0].kind === 'slider') return `<div class="cc-label">Audio</div>${html}`;
+      if (row[0].kind === 'media') return `<div class="cc-label">Media controls</div>${html}`;
       if (row === app) {
         const title = appName ? `Running: <b>${esc(appName)}</b>` : 'Apps';
         // The question being confirmed, in full, under the buttons.
@@ -135,7 +138,7 @@
         const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.</p>` : '';
         return `<section class="cc-app"><h4>${title}</h4>${html}${ask}</section>`;
       }
-      if (row[0].kind === 'tile' && firstTile) { firstTile = false; return `<div class="cc-tiles-start"></div>${html}`; }
+      if (row[0].kind === 'tile' && firstTile) { firstTile = false; return `<div class="cc-label cc-tiles-start">Quick settings</div>${html}`; }
       return html;
     }).join('');
     const focused = $('body').querySelector('.focus');
@@ -159,22 +162,43 @@
     renderHint();
   }
 
+  // Pure focus movement does not rebuild the controls or reset their scroll positions.
+  function updateFocus() {
+    const body = $('body');
+    const old = body.querySelector('.focus');
+    const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
+    const next = Array.from(body.querySelectorAll(sub ? '[data-sub]' : '[data-key]')).find((el) =>
+      sub ? Number(el.dataset.sub) === sub.index : cell && el.dataset.key === cell.key);
+    if (old && old !== next) old.classList.remove('focus');
+    if (next) { next.classList.add('focus'); next.scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
+    renderHint();
+  }
+
   function physicalKey(key) {
     return look.swapAB && (key === 'A' || key === 'B') ? (key === 'A' ? 'B' : 'A') : key;
   }
   function glyph(key) { return `<span class="pad">${esc(physicalKey(key))}</span>`; }
   function renderHint() {
     const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
-    const parts = [[glyph('A'), 'Select']];
+    const parts = [[glyph('A'), armed ? 'Confirm' : 'Select']];
     if (cell && cell.kind === 'slider') parts.push([glyph('◀▶'), 'Adjust']);
-    parts.push([glyph('B'), sub ? 'Back' : 'Close']);
-    $('hint').innerHTML = parts.map(([g, label]) => `<span class="h">${g}${esc(label)}</span>`).join('');
+    parts.push([glyph('B'), armed ? 'Cancel' : sub ? 'Back' : 'Close']);
+    const html = parts.map(([g, label]) => `<span class="h">${g}${esc(label)}</span>`).join('');
+    if ($('hint').innerHTML !== html) $('hint').innerHTML = html;
   }
 
   // --- data and actions -------------------------------------------------------------------
 
   async function load(keep) {
-    const state = await api().state();
+    const sequence = ++loadSequence;
+    let state;
+    try { state = await api().state(); } catch (err) {
+      if (sequence === loadSequence) { opening = false; flash('Could not load controls. Close and reopen the menu.'); }
+      return;
+    }
+    if (sequence !== loadSequence) return;
+    opening = false;
+    armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
     top = state.items || [];
     look = state.look || look;
@@ -183,7 +207,7 @@
     pos = (key && CC.find(rows, key)) || { r: 0, c: 0 };
     if (sub) {
       const fresh = top.find((it) => it.id === sub.id);
-      if (keep && fresh && fresh.children && fresh.children.length) sub = { ...sub, items: fresh.children, index: Math.min(sub.index, fresh.children.length - 1) };
+      if (keep && fresh && fresh.children && fresh.children.length) sub = { ...sub, items: fresh.children, index: CC.submenuIndex(sub.items, sub.index, fresh.children) };
       else sub = null;
     }
     renderStatus(state.status || {});
@@ -236,11 +260,13 @@
   }
 
   function onInput(name) {
+    if (opening) { if (name === 'b') act('dismiss'); return; }
     if (sub) {
       if (name === 'up' || name === 'down') {
         sub.index = Math.min(Math.max(sub.index + (name === 'up' ? -1 : 1), 0), sub.items.length - 1);
+        const wasArmed = armed !== null;
         armed = null;
-        render();
+        if (wasArmed) render(); else updateFocus();
       } else if (name === 'a') activateSub();
       else if (name === 'b') { if (armed) { armed = null; render(); } else closeSub(); }
       return;
@@ -251,7 +277,12 @@
     }
     if (['up', 'down', 'left', 'right'].includes(name)) {
       const next = CC.move(rows, pos, name);
-      if (next.r !== pos.r || next.c !== pos.c) { pos = next; armed = null; render(); }
+      if (next.r !== pos.r || next.c !== pos.c) {
+        pos = next;
+        const wasArmed = armed !== null;
+        armed = null;
+        if (wasArmed) render(); else updateFocus();
+      }
     } else if (name === 'a') {
       if (cell) activateCell(cell);
     } else if (name === 'b') {
@@ -270,20 +301,29 @@
   // --- mouse and keyboard -------------------------------------------------------------------
 
   $('body').addEventListener('click', (ev) => {
+    if (opening) return;
     if (ev.target.closest('.sub-head')) return closeSub();
     const subEl = ev.target.closest('[data-sub]');
     if (subEl && sub) {
       const index = Number(subEl.dataset.sub);
-      if (index !== sub.index) armed = null;
-      sub.index = index;
+      if (index !== sub.index) {
+        const wasArmed = armed !== null;
+        armed = null;
+        sub.index = index;
+        if (wasArmed) render(); else updateFocus();
+      }
       return activateSub();
     }
     const el = ev.target.closest('[data-key]');
     if (!el) return;
     const found = CC.find(rows, el.dataset.key);
     if (!found) return;
-    if (found.r !== pos.r || found.c !== pos.c) armed = null;
-    pos = found;
+    if (found.r !== pos.r || found.c !== pos.c) {
+      const wasArmed = armed !== null;
+      armed = null;
+      pos = found;
+      if (wasArmed) render(); else updateFocus();
+    }
     activateCell(rows[pos.r][pos.c]);
   });
   document.addEventListener('keydown', (ev) => {
@@ -309,7 +349,12 @@
 
   window.ov = {
     onInput,
-    open: () => { armed = null; sub = null; pos = { r: 0, c: 0 }; clock(); load(false); },
+    open: () => {
+      armed = null; sub = null; pos = { r: 0, c: 0 };
+      top = []; rows = []; opening = true;
+      $('body').textContent = 'Loading controls…';
+      renderHint(); clock(); load(false);
+    },
     reload: () => load(true),
   };
   clock();

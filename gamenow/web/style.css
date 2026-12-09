@@ -711,3 +711,18 @@ body[data-size="small"] #row.app-row .card { flex-basis: calc(158 * var(--px)); 
 body[data-motion="reduce"] .card.focus, body[data-motion="reduce"] #row.library-grid .card.focus { transform: none; }
 @media (prefers-reduced-motion: reduce) { .card.focus, #row.library-grid .card.focus { transform: none; } }
 
+/* Home: a cinematic hero with more room for the next content shelf. */
+.stage.home .hero { flex-basis: calc(344 * var(--px)); }
+.stage.home .shelves { --card-w: calc(284 * var(--px)); }
+body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); }
+.stage.home .shelf:not(.active) { opacity: .78; }
+.stage.home .shelf.active .shelf-head h3 { color: var(--text); }
+.stage.home .shelf-track { padding-top: var(--s-2); }
+.stage.home .shelves-view {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 94%, transparent 100%);
+          mask-image: linear-gradient(to bottom, #000 0, #000 94%, transparent 100%);
+}
+body[data-contrast="high"] .stage.home .shelves-view { mask-image: none; -webkit-mask-image: none; }
+body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); }
+.stage.home .hero-body { padding-bottom: var(--s-2); }
+

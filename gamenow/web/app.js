@@ -584,6 +584,7 @@
     if ($('rail').innerHTML !== railHtml) $('rail').innerHTML = railHtml;
     $('stage').classList.toggle('settings', st.section === 'settings');
     $('stage').classList.toggle('games', st.section === 'games');
+    $('stage').classList.toggle('home', st.section === 'home');
   }
 
 
@@ -669,14 +670,20 @@
   let bgKey = null;
   let bgLayer = 0;
   function setBackdrop(cur) {
-    $('bgGlow').style.setProperty('--glow', (cur && cur.color) || '#69aeff');
-    const art = cur && cur.kind !== 'action' && cur.hero ? cur.hero : '';
+    const dynamic = data && data.dynamicBg !== false && !data.highContrast;
+    const glow = dynamic && cur && cur.color ? cur.color : '#69aeff';
+    const glowStyle = $('bgGlow').style;
+    if (glowStyle.getPropertyValue('--glow') !== glow) glowStyle.setProperty('--glow', glow);
+    const art = dynamic && cur && cur.kind !== 'action' && cur.hero ? cur.hero : '';
     if (art === bgKey) return;
     bgKey = art;
     const layers = [$('bgArtA'), $('bgArtB')];
     const next = layers[bgLayer];
     layers[1 - bgLayer].classList.remove('on');
-    if (!art) { next.classList.remove('on'); return; }
+    if (!art) {
+      layers.forEach((layer) => { layer.classList.remove('on'); layer.style.backgroundImage = ''; });
+      return;
+    }
     next.style.backgroundImage = `url("${String(art).replace(/"/g, '%22')}")`;
     next.classList.add('on');
     bgLayer = 1 - bgLayer;
@@ -748,7 +755,7 @@
     $('settingsView').classList.toggle('hidden', !settings);
     if (home || settings) {
       // The section row is hidden here: empty it, so no stale focused card is left behind.
-      $('row').innerHTML = '';
+      if ($('row').dataset.shelf || $('row').childElementCount) $('row').innerHTML = '';
       $('row').dataset.shelf = '';
       rowItems = null;
       rowKey = null;
@@ -804,40 +811,55 @@
     return { html: `<span class="value">${onoff ? 'On' : 'Off'}</span><span class="switch${onoff ? ' on' : ''}"><i></i></span>`,
       text: onoff ? 'On' : 'Off' };
   }
+  let settingsItems = null, settingsRows = [], settingsFocused = null, settingsDetailKey = null;
   function renderSettings() {
     const items = currentItems();
     const view = $('settingsView');
     const oldList = view.querySelector('.settings-list');
-    const scroll = oldList ? oldList.scrollTop : 0;
-    let group = null;
-    const rows = items.map((it, i) => {
+    if (settingsItems !== items || !oldList) {
+      const scroll = oldList ? oldList.scrollTop : 0;
+      let group = null;
+      const rows = items.map((it, i) => {
       const head = it.group !== group ? `<div class="set-group">${esc(it.group)}</div>` : '';
       group = it.group;
       const key = String(it.id).replace(/^action:/, '');
       const svg = ACTION_ICONS[key];
       const icon = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : '<span class="ico"></span>';
-      const focus = st.zone === 'row' && i === st.index;
       const badge = it.badge ? `<span class="badge">${esc(it.badge)}</span>` : '';
-      return `${head}<div class="set-row${focus ? ' focus' : ''}${key === 'exit' ? ' danger' : ''}" data-i="${i}">` +
+      return `${head}<div class="set-row${key === 'exit' ? ' danger' : ''}" data-i="${i}">` +
         `${icon}<span class="name">${esc(it.name)}</span>${badge}${settingValue(it).html}</div>`;
-    }).join('');
+      }).join('');
+      view.innerHTML = `<div class="settings-col"><h2 class="settings-title">Settings</h2><div class="settings-list">${rows}</div></div><aside class="set-detail" hidden></aside>`;
+      view.querySelector('.settings-list').scrollTop = scroll;
+      settingsRows = Array.from(view.querySelectorAll('.set-row'));
+      settingsItems = items;
+      settingsFocused = settingsDetailKey = null;
+    }
     const cur = items[Math.min(st.index, items.length - 1)];
-    const detail = cur ? (() => {
+    const detailKey = cur ? JSON.stringify([cur.id, cur.name, settingValue(cur).text, cur.description]) : '';
+    if (detailKey !== settingsDetailKey) {
+      const detail = view.querySelector('.set-detail');
+      detail.hidden = !cur;
+      detail.innerHTML = cur ? (() => {
       const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
-      return `<aside class="set-detail">${svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : ''}` +
-        `<h3>${esc(cur.name)}</h3><div class="now">${esc(settingValue(cur).text)}</div><p>${esc(cur.description || '')}</p></aside>`;
-    })() : '';
-    view.innerHTML = `<div class="settings-col"><h2 class="settings-title">Settings</h2><div class="settings-list">${rows}</div></div>${detail}`;
-    const list = view.querySelector('.settings-list');
-    list.scrollTop = scroll;
-    const focused = list.querySelector('.set-row.focus');
-    if (focused) focused.scrollIntoView({ block: 'nearest' });
+        return `${svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : ''}` +
+          `<h3>${esc(cur.name)}</h3><div class="now">${esc(settingValue(cur).text)}</div><p>${esc(cur.description || '')}</p>`;
+      })() : '';
+      settingsDetailKey = detailKey;
+    }
+    const focused = st.zone === 'row' ? settingsRows[st.index] || null : null;
+    if (focused !== settingsFocused) {
+      if (settingsFocused) settingsFocused.classList.remove('focus');
+      if (focused) { focused.classList.add('focus'); focused.scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
+      settingsFocused = focused;
+    }
   }
 
   // Home: every shelf stacked vertically. The current shelf is scrolled to the top of the
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
   let shelvesKey = null, shelfData = null;
+  let shelfElements = [], activeShelf = null, focusedShelfCard = null;
   function renderShelves() {
     const shelves = data.shelves || [];
     const box = $('shelves');
@@ -845,6 +867,8 @@
     if (!shelves.length) {
       shelvesKey = null;
       shelfData = null;
+      shelfElements = [];
+      activeShelf = focusedShelfCard = null;
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
@@ -865,40 +889,48 @@
           '</span></div>' +
           `<div class="row">${sh.items.map((it, i) => cardHtml(it, i, false)).join('')}</div></section>`).join('') +
         '</div></div><div class="shelf-cue down"></div>';
-      box.querySelectorAll('.shelf').forEach((el) => {
+      shelfElements = Array.from(box.querySelectorAll('.shelf'));
+      activeShelf = focusedShelfCard = null;
+      shelfElements.forEach((el) => {
         if (scrolls[el.dataset.id] != null) el.querySelector('.row').scrollLeft = scrolls[el.dataset.id];
       });
     }
-    // Focus, active shelf, position and cues: updated in place.
-    box.querySelectorAll('.shelf').forEach((el) => {
-      const k = Number(el.dataset.k);
-      el.classList.toggle('active', k === cur);
-      el.querySelector('.pos-text').textContent = `${cur + 1} / ${shelves.length}`;
-      el.querySelectorAll('.dots i').forEach((d) => d.classList.toggle('on', Number(d.dataset.k) === cur));
-      el.querySelectorAll('.card').forEach((c) => {
-        const focus = k === cur && st.zone === 'row' && Number(c.dataset.i) === st.index;
-        c.classList.toggle('focus', focus);
-        c.classList.toggle('moving', focus && st.moving);
-      });
-    });
-    const up = box.querySelector('.shelf-cue.up');
-    const down = box.querySelector('.shelf-cue.down');
-    up.classList.toggle('off', cur === 0);
-    if (cur > 0) up.innerHTML = `<span class="pad wide">▲</span> ${esc(shelves[cur - 1].title)}`;
-    down.classList.toggle('off', cur >= shelves.length - 1);
-    if (cur < shelves.length - 1) down.innerHTML = `<span class="pad wide">▼</span> Next: ${esc(shelves[cur + 1].title)}`;
-    // Scroll the stack so the current shelf sits at the top.
-    const track = box.querySelector('.shelf-track');
-    const active = box.querySelector('.shelf.active');
-    track.classList.toggle('instant', fresh && box.dataset.shown !== '1');
-    track.style.transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
-    box.dataset.shown = '1';
-    const focused = active && active.querySelector('.card.focus');
+    // Only touch the old and new focused elements, even in very large libraries.
+    const active = shelfElements[cur];
+    const row = active && active.querySelector('.row');
+    const focused = st.zone === 'row' && row ? row.children[st.index] || null : null;
+    const changedShelf = active !== activeShelf;
+    const changedFocus = focused !== focusedShelfCard;
+    if (changedFocus && focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
+    if (changedShelf) {
+      if (activeShelf) activeShelf.classList.remove('active');
+      if (active) {
+        active.classList.add('active');
+        active.querySelector('.pos-text').textContent = `${cur + 1} / ${shelves.length}`;
+        active.querySelectorAll('.dots i').forEach((d) => d.classList.toggle('on', Number(d.dataset.k) === cur));
+      }
+      const up = box.querySelector('.shelf-cue.up');
+      const down = box.querySelector('.shelf-cue.down');
+      up.classList.toggle('off', cur === 0);
+      up.textContent = cur > 0 ? `▲ ${shelves[cur - 1].title}` : '';
+      down.classList.toggle('off', cur >= shelves.length - 1);
+      down.textContent = cur < shelves.length - 1 ? `▼ Next: ${shelves[cur + 1].title}` : '';
+    }
     if (focused) {
-      const row = active.querySelector('.row');
+      focused.classList.add('focus');
+      focused.classList.toggle('moving', st.moving);
+    }
+    const track = box.querySelector('.shelf-track');
+    track.classList.toggle('instant', reducedMotion() || (fresh && box.dataset.shown !== '1'));
+    const transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
+    if (track.style.transform !== transform) track.style.transform = transform;
+    box.dataset.shown = '1';
+    if (focused && (changedFocus || changedShelf || fresh)) {
       const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
       row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : scrollBehavior() });
     }
+    activeShelf = active;
+    focusedShelfCard = focused;
   }
 
   // Controller button glyphs. One set per controller family, so PlayStation labels can be
@@ -1026,7 +1058,13 @@
     st = { ...st, zone: 'tools', toolIndex: Number(button.dataset.tool), moving: false };
     handle('a');
   });
-  window.addEventListener('resize', () => { if (data && st.section === 'games') render(); });
+  window.addEventListener('resize', () => {
+    if (!data) return;
+    focusedShelfCard = null;
+    const oldFocus = $('shelves').querySelector('.card.focus');
+    if (oldFocus) oldFocus.classList.remove('focus', 'moving');
+    render();
+  });
 
   // --- toast ---------------------------------------------------------------------------
 

@@ -140,3 +140,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .pad { display: inline-grid; place-items: center; min-width: calc(24 * var(--px)); height: calc(24 * var(--px)); min-height: 16px; padding: 0 calc(5 * var(--px));
   border-radius: 999px; border: 1.5px solid var(--line-strong); font-size: max(10px, calc(12 * var(--px))); font-weight: 750; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* Group labels and untruncated confirmation text keep the drawer legible at TV distance. */
+.cc-label { font-weight: 650; letter-spacing: .035em; }
+.cc-cell.armed { min-height: calc(76 * var(--px)); height: auto; padding-top: var(--s-1); padding-bottom: var(--s-1); }
+.cc-cell.armed .main, .cc-cell.armed .cap { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.cc-confirm { overflow-wrap: anywhere; }
+.cc-body { scroll-padding: var(--s-2); }
+.cc-app h4 { white-space: normal; overflow-wrap: anywhere; }
+

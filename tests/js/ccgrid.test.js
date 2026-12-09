@@ -65,3 +65,12 @@ test('find locates a control by key after a refresh', () => {
   assert.deepEqual(cc.find(rows, 'kill'), { r: 3, c: 2 });
   assert.equal(cc.find(rows, 'gone'), null);
 });
+
+test('submenu refresh preserves selected identity instead of a stale index', () => {
+  const before = [{ id: 'switch', arg: '11', label: 'Spotify' }, { id: 'switch', arg: '22', label: 'Steam' }];
+  assert.equal(cc.submenuIndex(before, 1, [...before].reverse()), 0);
+  assert.equal(cc.submenuIndex(before, 1, before.slice(0, 1)), 0);
+  assert.equal(cc.submenuIndex(before, 1, []), 0);
+  assert.equal(cc.submenuIndex(before, 0, [{ id: 'switch', arg: '11', label: 'Other app' }, before[0]]), 1);
+});
+

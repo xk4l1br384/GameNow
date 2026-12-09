@@ -63,7 +63,16 @@
     return null;
   }
 
-  const api = { layout, move, find, TILE_ORDER };
+  // Index is not identity: app switcher and notification children can be reordered on refresh.
+  function submenuIndex(previous, index, next) {
+    const old = (previous || [])[index];
+    const list = next || [];
+    if (!old) return clamp(index, list.length);
+    const match = list.findIndex((it) => it.id === old.id && String(it.arg || '') === String(old.arg || '') && it.label === old.label);
+    return match >= 0 ? match : clamp(index, list.length);
+  }
+
+  const api = { layout, move, find, submenuIndex, TILE_ORDER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_CC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

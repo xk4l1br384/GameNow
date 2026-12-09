@@ -89,3 +89,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Selection survives section switches and refreshes. Search can find a game hidden by favourites filter. Options works by mouse and controller.
 - [ ] Artwork, progress and favourite status update; reduced motion stops smooth scrolling. Test long libraries and larger text/high contrast at TV resolution.
 - [ ] Legacy Classic/dark preferences migrate to Obsidian and Light remains selectable. With Swap A/B, Control Centre confirmation labels match input. Repeated Enter does not confirm destructive actions.
+
+- [ ] Home: next shelf is discoverable, active card stays visible after moving between shelves, refreshing, resizing, text-size changes and returning from another section. Static/high-contrast mode does not show background art.
+- [ ] Settings: scrolling and focus remain stable while navigating and changing values.
+- [ ] Control Centre: group labels are readable, long confirmation text wraps, navigation retains focus, and a refresh or reopening requires a fresh confirmation.

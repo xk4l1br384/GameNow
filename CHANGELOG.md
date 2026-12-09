@@ -67,3 +67,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Portrait Games grid, controller toolbar, session-only sorting and favourites, square Apps, favourite markers, stable section selection, cached row rendering, corrected shelf cache, clickable Options and reduced-motion scrolling. Existing backend contracts unchanged.
 - Retired Classic palette, retaining Light as a colour variant. Corrected hardcoded Control Centre confirmation wording, reset confirmation when mouse selection changes and ignored repeated Enter confirmation presses.
 - Clarified filtered empty-library state, avoided identical tab/hint HTML rewrites, and aligned preview defaults and project docs. Full preview fixtures still need updating.
+
+- Obsidian Home/Settings focus rendering, cinematic shelf proportions and Control Centre focus/confirmation refinement; added submenu identity test. No new dependencies.
