@@ -103,13 +103,12 @@ class ApiTests(unittest.TestCase):
     def test_theme_toggle_persists_and_is_in_state(self):
         self.assertEqual(self.api.state()["theme"], "obsidian")
         self.api.activate("action:theme")
-        self.assertEqual(self.api.state()["theme"], "dark")
-        self.assertIn("Classic", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
-        self.assertEqual(config.load_settings(self.path)["theme"], "dark")   # kept after a reload
-        self.api.activate("action:theme")
+        self.assertEqual(self.api.state()["theme"], "light")
+        self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
         self.api.activate("action:theme")
         self.assertEqual(self.api.state()["theme"], "obsidian")
+
 
     def test_dynamic_background_setting(self):
         self.assertTrue(self.api.state()["dynamicBg"])

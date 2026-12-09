@@ -30,7 +30,6 @@
   --shadow: rgba(0, 0, 0, .55);
   --button-bg: #f2f5fa;
   --button-text: #090d14;
-  --wallpaper: none;
 
   /* Spacing: an 8px grid */
   --s-1: calc(8 * var(--px));
@@ -78,23 +77,6 @@
   --t-section: 220ms;
   --t-bg: 450ms;
   --ease: cubic-bezier(.2, .8, .2, 1);
-}
-
-/* Classic: the earlier look (wallpaper, cyan accent), on the new layout. */
-body[data-theme="dark"] {
-  --bg: #0c1422;
-  --bg-2: #121c2e;
-  --surface: rgba(28, 37, 54, .78);
-  --raised: rgba(52, 66, 92, .9);
-  --line: rgba(255, 255, 255, .12);
-  --accent: #5ee7ff;
-  --on-accent: #04131c;
-  --text: #f4f7fb;
-  --text-2: #c3ccda;
-  --muted: #a6b1c3;
-  --focus-glow: rgba(94, 231, 255, .45);
-  --scrim: rgba(12, 20, 34, .72);
-  --wallpaper: url("wallpaper.jpg");
 }
 
 /* Light */
@@ -177,8 +159,7 @@ svg.ico, .ico svg { fill: none; stroke: currentColor; stroke-linecap: round; str
 @property --glow { syntax: '<color>'; inherits: false; initial-value: #69aeff; }
 
 #bg { position: fixed; inset: 0; z-index: -1; overflow: hidden;
-  background: var(--wallpaper) center / cover no-repeat, radial-gradient(120% 90% at 70% 0%, var(--bg-2), var(--bg) 60%); }
-body[data-theme="dark"] #bg::before { content: ""; position: absolute; inset: 0; background: rgba(5, 7, 13, .35); }
+  background: radial-gradient(120% 90% at 70% 0%, var(--bg-2), var(--bg) 60%); }
 .bg-glow {
   --glow: #69aeff;
   position: absolute; inset: 0; opacity: .32;

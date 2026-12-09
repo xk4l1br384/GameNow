@@ -206,7 +206,7 @@
         refreshStatus();
       }
       document.body.dataset.size = data.tileSize || 'large';
-      document.body.dataset.theme = ['obsidian', 'dark', 'light'].includes(data.theme) ? data.theme : 'obsidian';
+      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';

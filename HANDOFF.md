@@ -54,3 +54,4 @@ _Last updated: 2026-12-09, during the Obsidian interface redesign._
 
 ## Obsidian refinement follow-up
 - Independent branch `ui-obsidian-chatgpt` from `438c3f0`. Grid, toolbar, focus and cache changes are frontend-only. No production merge or release. Pure navigation assertions and JavaScript syntax checked in a standalone V8 harness; full Node/Python suites, browser rendering and WebView2 validation pending. Preview isolation and build-only CI remain open. Do not run experimental exe alongside production.
+- Follow-up: Classic retired; Light retained. Swapped A/B confirmation text corrected; mouse selection resets arming; repeated keyboard Enter no longer confirms. Python migration tests updated but not executed here.

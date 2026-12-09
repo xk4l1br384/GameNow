@@ -84,8 +84,7 @@ class CardsMixin:
             {"id": "action:theme", "kind": "action", "name": "Theme",
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
-             "description": "Obsidian (the standard look), Classic (the earlier look, with its "
-                            "wallpaper) or Light.", "color": "#5b6b8c"},
+             "description": "Choose the Obsidian dark palette or Light.", "color": "#5b6b8c"},
             {"id": "action:dynamicbg", "kind": "action", "name": "Dynamic background",
              "subtitle": "On" if self.settings["dynamic_bg"] else "Off", "kicker": "Setting", "glyph": "\u25D0",
              "description": "The background takes on the selected game's artwork and colour. "

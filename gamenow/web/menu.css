@@ -31,7 +31,6 @@
   --fs-meta: max(12px, calc(14 * var(--px) * var(--ts)));
   --t-focus: 120ms;
 }
-body[data-theme="dark"] { --bg: #0c1422; --surface: #1c2536; --raised: #34425c; --accent: #5ee7ff; --focus-glow: rgba(94, 231, 255, .45); }
 body[data-theme="light"] {
   --bg: #eef2f8; --surface: #ffffff; --raised: #d6dfeb; --line: rgba(15, 23, 42, .1); --line-strong: rgba(15, 23, 42, .2);
   --accent: #0a64b8; --on-accent: #ffffff; --text: #0f172a; --text-2: #334155; --muted: #4b5563;
@@ -140,3 +139,4 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .cc-hint .h { display: inline-flex; align-items: center; gap: calc(6 * var(--px)); white-space: nowrap; }
 .pad { display: inline-grid; place-items: center; min-width: calc(24 * var(--px)); height: calc(24 * var(--px)); min-height: 16px; padding: 0 calc(5 * var(--px));
   border-radius: 999px; border: 1.5px solid var(--line-strong); font-size: max(10px, calc(12 * var(--px))); font-weight: 750; color: var(--text); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

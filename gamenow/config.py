@@ -176,9 +176,9 @@ DEFAULT_SETTINGS = {
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
 TILE_SIZES = ("small", "large")
-# Obsidian is the default look. "dark" is the earlier look (shown as Classic), kept as a variant.
-THEMES = ("obsidian", "dark", "light")
-THEME_LABELS = {"obsidian": "Obsidian", "dark": "Classic", "light": "Light"}
+# Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
+THEMES = ("obsidian", "light")
+THEME_LABELS = {"obsidian": "Obsidian", "light": "Light"}
 TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
@@ -198,10 +198,6 @@ def settings_from(data) -> dict:
         settings["tile_size"] = stored["tile_size"]
     if stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
-        # Before the redesign "dark" was simply the default: move it to Obsidian once. Anyone
-        # who picks Classic afterwards keeps it (theme_v2 is saved from then on).
-        if stored["theme"] == "dark" and stored.get("theme_v2") is not True:
-            settings["theme"] = "obsidian"
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]

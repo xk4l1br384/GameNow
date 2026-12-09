@@ -77,7 +77,7 @@
 
   function applyLook() {
     const b = document.body.dataset;
-    b.theme = ['obsidian', 'dark', 'light'].includes(look.theme) ? look.theme : 'obsidian';
+    b.theme = look.theme === 'light' ? 'light' : 'obsidian';
     b.text = look.textSize || 'normal';
     b.contrast = look.highContrast ? 'high' : 'normal';
     b.motion = look.reduceMotion ? 'reduce' : 'normal';
@@ -112,7 +112,7 @@
     }
     // Tiles: the value where there is one ("60 Hz"), with what it is underneath.
     const name = TILE_TEXT[id] || it.label;
-    const main = isArmed ? 'Press A again' : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
+    const main = isArmed ? `Press ${physicalKey('A')} again` : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
     const cap = isArmed ? it.confirm : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'reskeep' ? it.hint : '';
     return `<div class="${cls}" ${data}>${icon(id)}<div class="t"><span class="main">${esc(main)}</span>` +
       `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
@@ -132,7 +132,7 @@
         const title = appName ? `Running: <b>${esc(appName)}</b>` : 'Apps';
         // The question being confirmed, in full, under the buttons.
         const waiting = row.find((c) => c.key === armed);
-        const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press A again to confirm, B to cancel.</p>` : '';
+        const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.</p>` : '';
         return `<section class="cc-app"><h4>${title}</h4>${html}${ask}</section>`;
       }
       if (row[0].kind === 'tile' && firstTile) { firstTile = false; return `<div class="cc-tiles-start"></div>${html}`; }
@@ -149,7 +149,7 @@
       const key = `sub:${i}`;
       const isArmed = armed === key;
       const cls = ['cc-cell', 'sub-item', i === sub.index ? 'focus' : '', isArmed ? 'armed' : '', it.danger ? 'danger' : ''].filter(Boolean).join(' ');
-      const cap = isArmed ? `${it.confirm} Press A again to confirm.` : it.hint || '';
+      const cap = isArmed ? `${it.confirm} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.` : it.hint || '';
       const ic = ICONS[it.id] ? it.id : ICONS[it.arg] ? it.arg : 'dot';
       return `<div class="${cls}" data-sub="${i}">${icon(ic)}<div class="t"><span class="main">${esc(it.label)}</span>` +
         `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
@@ -159,10 +159,10 @@
     renderHint();
   }
 
-  function glyph(key) {
-    const swap = look.swapAB && (key === 'A' || key === 'B') ? (key === 'A' ? 'B' : 'A') : key;
-    return `<span class="pad">${esc(swap)}</span>`;
+  function physicalKey(key) {
+    return look.swapAB && (key === 'A' || key === 'B') ? (key === 'A' ? 'B' : 'A') : key;
   }
+  function glyph(key) { return `<span class="pad">${esc(physicalKey(key))}</span>`; }
   function renderHint() {
     const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
     const parts = [[glyph('A'), 'Select']];
@@ -272,18 +272,24 @@
   $('body').addEventListener('click', (ev) => {
     if (ev.target.closest('.sub-head')) return closeSub();
     const subEl = ev.target.closest('[data-sub]');
-    if (subEl && sub) { sub.index = Number(subEl.dataset.sub); return activateSub(); }
+    if (subEl && sub) {
+      const index = Number(subEl.dataset.sub);
+      if (index !== sub.index) armed = null;
+      sub.index = index;
+      return activateSub();
+    }
     const el = ev.target.closest('[data-key]');
     if (!el) return;
     const found = CC.find(rows, el.dataset.key);
     if (!found) return;
+    if (found.r !== pos.r || found.c !== pos.c) armed = null;
     pos = found;
     activateCell(rows[pos.r][pos.c]);
   });
   document.addEventListener('keydown', (ev) => {
     const name = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
       Enter: 'a', Escape: 'b', Backspace: 'b' }[ev.key];
-    if (name) { ev.preventDefault(); onInput(name); }
+    if (name) { ev.preventDefault(); if (!(ev.repeat && name === 'a')) onInput(name); }
   });
 
   // A short note under the header, e.g. when Windows refused a change.
