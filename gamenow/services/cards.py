@@ -113,6 +113,11 @@ class CardsMixin:
                             "artwork. Get a free key at steamgriddb.com under Preferences, API.",
              "color": "#3a7bd5"},
             self._plex_card(),
+            {"id": "action:wifi", "kind": "action", "name": "Wi-Fi",
+             "subtitle": "Join a network", "kicker": "Setting", "glyph": "\U0001F4F6",
+             "description": "Nearby Wi-Fi networks. Pick one and type its password with the "
+                            "on-screen keyboard; Windows remembers it from then on.",
+             "color": "#1e88e5"},
             {"id": "action:remote", "kind": "action", "name": "Phone remote",
              "subtitle": "On" if self.settings["remote"] else "Off", "kicker": "Setting", "glyph": "\u260E",
              "description": "Use your phone as a remote: buttons, typing into any text box, your "

@@ -53,6 +53,12 @@ class PageApi:
     def status(self) -> dict:
         return self._api.status()
 
+    def wifi_networks(self) -> dict:
+        return self._api.wifi_networks()
+
+    def wifi_connect(self, ssid: str, auth: str, password: str = "") -> dict:
+        return self._api.wifi_connect(ssid, auth, password)
+
 
 class MenuApi:
     """The only methods the quick menu page can call."""

@@ -397,6 +397,7 @@
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'storage') return openStorage(r.storage);
+        if (r.open === 'wifi') return openWifi();
         if (r.open === 'pick') return openPick();
         if (r.open === 'remote') return openRemote(r);
         if (r.open === 'capture') return openCapture(r.label);
@@ -939,6 +940,11 @@
         'sign in, open Preferences, then API. Type or paste it here.',
       fields: [{ id: 'key', label: 'API key', placeholder: 'Your SteamGridDB API key' }],
     },
+    wifipass: {
+      title: 'Wi-Fi password', submit: 'Connect',
+      text: () => `Type the password for ${modal.net.ssid}. Windows keeps it, encrypted, for next time.`,
+      fields: [{ id: 'password', label: 'Password', placeholder: '8 to 63 characters', secret: true }],
+    },
     name: {
       title: 'Name this program', submit: 'Add',
       text: () => modal.fields.path + (modal.fields.args ? ' ' + modal.fields.args : ''),
@@ -1021,6 +1027,7 @@
 
   function submitForm() {
     const f = modal.fields;
+    if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
     if (modal.step === 'key') {
       return bridge().set_griddb_key(f.key).then((r) => {
         toast(r.message);
@@ -1043,7 +1050,7 @@
       const editing = modal.osk && modal.osk.field === f.id;
       return `<div class="field${modal.row === i ? ' focus' : ''}${editing ? ' editing' : ''}" data-row="${i}">` +
         `<label for="f-${f.id}">${esc(f.label)}</label>` +
-        `<input id="f-${f.id}" data-field="${f.id}" value="${esc(modal.fields[f.id] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></div>`;
+        `<input id="f-${f.id}" data-field="${f.id}"${f.secret ? ' type="password"' : ''} value="${esc(modal.fields[f.id] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></div>`;
     }).join('');
     const onActions = modal.row === fm.fields.length;
     const saved = modal.choice;
@@ -1382,6 +1389,62 @@
       `<div>${right}</div></div>`;
   }
 
+  // --- Wi-Fi: nearby networks, join with a password typed on the on-screen keyboard -------
+
+  function openWifi() {
+    modal = { kind: 'wifi', loading: true, nets: [], index: 0, current: null };
+    renderModal();
+    bridge().wifi_networks().then((r) => {
+      if (!modal || modal.kind !== 'wifi') return;
+      modal.loading = false;
+      modal.available = r.available;
+      modal.nets = r.networks || [];
+      modal.current = r.current;
+      modal.index = Math.min(modal.index, Math.max(0, modal.nets.length - 1));
+      renderModal();
+    });
+  }
+
+  function renderWifi() {
+    if (modal.loading) return '<h3>Wi-Fi</h3><p class="combo-note"><span class="spin"></span> Looking for networks…</p>';
+    if (!modal.available) return '<h3>Wi-Fi</h3><p>This PC has no Wi-Fi, or Windows\' Wi-Fi service is off.</p>';
+    const rows = modal.nets.map((n, i) => {
+      const tags = [n.ssid === modal.current ? 'Connected' : n.saved ? 'Saved' : '',
+        n.secure ? '\u{1F512}' : 'Open', `${n.signal}%`].filter(Boolean).join(' · ');
+      return `<button type="button" data-choice="${i}" class="option${modal.index === i ? ' focus' : ''}${n.joinable ? '' : ' muted'}">` +
+        `<span>${esc(n.ssid)}</span><em>${esc(tags)}</em></button>`;
+    }).join('') || '<p class="picker-empty">No networks found. Press Y to look again.</p>';
+    return `<h3>Wi-Fi</h3><div class="options wifi-list">${rows}</div>`;
+  }
+
+  function handleWifi(name) {
+    if (name === 'b') return closeModal();
+    if (modal.loading) return;
+    if (name === 'y') return openWifi();
+    const n = modal.nets.length;
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(n - 1, modal.index + 1);
+    else if (name === 'a' && n) return chooseWifi(modal.nets[modal.index]);
+    else return;
+    renderModal();
+  }
+
+  function chooseWifi(net) {
+    if (net.ssid === modal.current) return toast(`Already connected to ${net.ssid}.`);
+    if (!net.joinable) return toast('This network needs a sign-in GameNow cannot do. Use Windows\' Wi-Fi settings.');
+    if (net.saved || !net.secure) return joinWifi(net, '');
+    modal = { kind: 'wifipass', net, fields: { password: '' } };
+    startForm('wifipass');
+  }
+
+  function joinWifi(net, password) {
+    toast(`Connecting to ${net.ssid}…`);
+    return bridge().wifi_connect(net.ssid, net.auth, password).then((r) => {
+      toast(r.message);
+      if (r.ok) { closeModal(); setTimeout(refreshStatus, 6000); }
+    });
+  }
+
   // --- Plex: link with a code entered on a phone ------------------------------------------
 
   function openPlexLink(code, url) {
@@ -1573,6 +1636,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
+    if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
@@ -1626,6 +1690,8 @@
       body = renderStats();
     } else if (modal.kind === 'storage') {
       body = renderStorage();
+    } else if (modal.kind === 'wifi') {
+      body = renderWifi();
     } else if (modal.kind === 'remote') {
       body = renderRemote();
     } else if (modal.kind === 'pick') {
@@ -1643,7 +1709,7 @@
     const hints = modalHints();
     if (hints.length) {
       body += `<div class="hint modal-hint">` + hints.map(([key, label]) =>
-        `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
+        `<span class="h">${PAD_BADGES[badgeKey(key)]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
     card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick');
@@ -1697,6 +1763,7 @@
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
+    if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
