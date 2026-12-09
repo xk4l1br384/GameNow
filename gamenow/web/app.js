@@ -399,6 +399,7 @@
         if (r.open === 'storage') return openStorage(r.storage);
         if (r.open === 'wifi') return openWifi();
         if (r.open === 'captures') return openCaptures(r.captures);
+        if (r.open === 'profiles') return openProfiles(r.profiles);
         if (r.open === 'bluetooth') return openBluetooth(r.bluetooth);
         if (r.open === 'pick') return openPick();
         if (r.open === 'remote') return openRemote(r);
@@ -942,6 +943,11 @@
         'sign in, open Preferences, then API. Type or paste it here.',
       fields: [{ id: 'key', label: 'API key', placeholder: 'Your SteamGridDB API key' }],
     },
+    profilename: {
+      title: 'Add profile', submit: 'Add',
+      text: 'A name for the new profile. It starts with the stock tiles; add games from Utilities.',
+      fields: [{ id: 'name', label: 'Name', placeholder: 'Shown in Settings', capitalize: true }],
+    },
     wifipass: {
       title: 'Wi-Fi password', submit: 'Connect',
       text: () => `Type the password for ${modal.net.ssid}. Windows keeps it, encrypted, for next time.`,
@@ -1030,6 +1036,12 @@
   function submitForm() {
     const f = modal.fields;
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
+    if (modal.step === 'profilename') {
+      return bridge().profile_add(f.name || '').then((r) => {
+        toast(r.message);
+        if (r.ok) { openProfiles(r.profiles); load(); }
+      });
+    }
     if (modal.step === 'key') {
       return bridge().set_griddb_key(f.key).then((r) => {
         toast(r.message);
@@ -1447,6 +1459,60 @@
     });
   }
 
+  // --- Profiles: one GameNow per person (switching restarts GameNow) ----------------------
+
+  function openProfiles(p) {
+    modal = { kind: 'profiles', data: p || { profiles: [] }, index: 0, armed: null };
+    renderModal();
+  }
+
+  function profileRows() {
+    const d = modal.data;
+    const rows = d.profiles.map((p) => ({ kind: 'profile', p }));
+    if (d.profiles.length < (d.max || 8)) rows.push({ kind: 'add' });
+    return rows;
+  }
+
+  function renderProfiles() {
+    const d = modal.data;
+    const rows = profileRows().map((r, i) => {
+      const focus = modal.index === i ? ' focus' : '';
+      if (r.kind === 'add') return `<button type="button" data-choice="${i}" class="option${focus}"><span>+ Add profile</span></button>`;
+      const current = r.p.id === d.current;
+      const note = modal.armed === r.p.id ? 'Press X again to remove' : current ? 'Current' : '';
+      return `<button type="button" data-choice="${i}" class="option${focus}">` +
+        `<span><i class="profile-dot" style="background:${esc(r.p.color)}"></i>${esc(r.p.name)}</span><em>${esc(note)}</em></button>`;
+    }).join('');
+    return `<h3>Profiles</h3><p>Each profile has its own games, favourites, play time and settings. ` +
+      `Switching restarts GameNow.</p><div class="options">${rows}</div>`;
+  }
+
+  function handleProfiles(name) {
+    const rows = profileRows();
+    const row = rows[modal.index];
+    if (name === 'b') return closeModal();
+    if (name === 'up') { modal.index = Math.max(0, modal.index - 1); modal.armed = null; }
+    else if (name === 'down') { modal.index = Math.min(rows.length - 1, modal.index + 1); modal.armed = null; }
+    else if (name === 'a' && row) {
+      if (row.kind === 'add') {
+        modal = { kind: 'profilename', back: modal.data, fields: { name: '' } };
+        return startForm('profilename');
+      }
+      if (row.p.id === modal.data.current) return closeModal();
+      toast(`Switching to ${row.p.name}…`);
+      return bridge().activate(`action:profile-switch:${row.p.id}`).then((r) => { if (r && r.message) toast(r.message); });
+    } else if (name === 'x' && row && row.kind === 'profile') {
+      if (modal.armed !== row.p.id) { modal.armed = row.p.id; return renderModal(); }
+      return bridge().activate(`action:profile-remove:${row.p.id}`).then((r) => {
+        if (r && r.message) toast(r.message);
+        if (r && r.profiles) { modal.data = r.profiles; modal.index = 0; }
+        modal.armed = null;
+        renderModal();
+      });
+    } else return;
+    renderModal();
+  }
+
   // --- Captures: screenshots and Game Bar clips, opened in Windows' viewer ----------------
 
   function openCaptures(c) {
@@ -1703,6 +1769,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
+    if (modal.kind === 'profiles') return [['updown', 'Choose'], ['a', 'Switch'], ['x', 'Remove'], ['b', 'Close']];
     if (modal.kind === 'captures') return modal.items.length ? [['updown', 'Choose'], ['a', 'View'], ['b', 'Close']] : [['b', 'Close']];
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
@@ -1765,6 +1832,8 @@
       body = renderBluetooth();
     } else if (modal.kind === 'captures') {
       body = renderCaptures();
+    } else if (modal.kind === 'profiles') {
+      body = renderProfiles();
     } else if (modal.kind === 'remote') {
       body = renderRemote();
     } else if (modal.kind === 'pick') {
@@ -1839,6 +1908,7 @@
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
+    if (modal.kind === 'profiles') return handleProfiles(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);

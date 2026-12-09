@@ -83,6 +83,11 @@ class CardsMixin:
              "subtitle": self.settings["theme"].title(), "kicker": "Setting",
              "glyph": "\u263E" if self.settings["theme"] == "dark" else "\u2600",
              "description": "Switch between the dark and light theme.", "color": "#5b6b8c"},
+            {"id": "action:profiles", "kind": "action", "name": "Profile",
+             "subtitle": self._profile_name(), "kicker": "Setting", "glyph": "\U0001F464",
+             "description": "One GameNow per person: each profile has its own games, favourites, "
+                            "play time and settings. Artwork, Plex and website sign-ins are shared.",
+             "color": "#5c6bc0"},
             {"id": "action:textsize", "kind": "action", "name": "Text size",
              "subtitle": self.settings["text_size"].title(), "kicker": "Accessibility", "glyph": "A+",
              "description": "Makes all launcher text bigger: Normal, Large or Larger.",

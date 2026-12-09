@@ -72,6 +72,11 @@ class SettingsMixin:
         if action == "notice-seen":
             self._config_notice = ""
             return {"refresh": False}
+        if action == "profiles":
+            return {"open": "profiles", "profiles": self._profiles(), "refresh": False}
+        if action.startswith(("profile-switch:", "profile-remove:")):
+            kind, _, pid = action.partition(":")
+            return self._profile_action(kind.split("-", 1)[1], pid)
         if action == "bluetooth":
             return {"open": "bluetooth", "bluetooth": self._bluetooth(), "refresh": False}
         if action == "bt-pair":

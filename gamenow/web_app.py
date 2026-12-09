@@ -126,7 +126,8 @@ def main() -> None:
     system.repair_taskbar()
     import atexit
     atexit.register(system.repair_taskbar)
-    api = Api(safe_mode=safe)
+    from . import profiles
+    api = Api(config_path=profiles.current_config_path(), safe_mode=safe)
     # A file:// URL loads the page directly. A plain path would make pywebview start its
     # built-in HTTP server on every launch.
     # Plain file URL only: WebView2 on Windows reads "?..." as part of the file name.
@@ -143,7 +144,21 @@ def main() -> None:
     storage.mkdir(parents=True, exist_ok=True)
     webview.start(api.on_started, private_mode=False, storage_path=str(storage))
     # 0: a chosen exit; 75: restart me (the supervisor does, after an update or safe mode).
+    if api.exit_code == supervision.restart_code() and not supervision.supervised():
+        _restart_unsupervised()
+        sys.exit(0)
     sys.exit(api.exit_code)
+
+
+def _restart_unsupervised() -> None:
+    """No supervisor to restart GameNow (a source run, or started directly): start a new copy."""
+    import subprocess
+    args = [sys.executable] + ([] if updater.is_frozen() else [sys.argv[0]]) + \
+        [a for a in sys.argv[1:] if a != supervision.SAFE_MODE_ARG]
+    try:
+        subprocess.Popen(args, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    except OSError as exc:
+        log.write(f"restart: could not start GameNow again: {exc}")
 
 
 def _since_launch() -> str:

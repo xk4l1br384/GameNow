@@ -683,6 +683,7 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .bt-row em { font-style: normal; color: var(--muted); font-size: calc(.95vw * var(--ts)); }
 .bt-row em.on { color: var(--accent); }
 .bt-icon { font-size: calc(1.4vw * var(--ts)); width: 2vw; text-align: center; }
+.profile-dot { display: inline-block; width: 1vw; height: 1vw; border-radius: 50%; margin-right: .8vw; vertical-align: middle; }
 .wifi-list { max-height: 52vh; overflow-y: auto; padding: .6vh .6vw; }
 .option.muted span { opacity: .55; }
 .top-main i b.low { background: #ff5252; }
