@@ -119,6 +119,7 @@ its own works too, but Steam opens its own menu on it). A drawer slides in on th
 
 - Back to GameNow, and Volume (left/right to change, A to mute).
 - **Controller as**: Off, Mouse or Keyboard for the app in front (remembered per app).
+- **Switch to**: every other open app or game window (as Alt+Tab would list them, without GameNow or Windows itself); pick one to bring it to the front.
 - Close the app in front. It's asked to close first; if it's still running after 4 seconds, it's ended.
   GameNow never closes itself or Windows processes.
 - Toggle HDR (sends Windows 11's Win+Alt+B), Windows desktop, Sleep, Restart and Shut down.

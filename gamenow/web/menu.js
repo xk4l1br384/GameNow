@@ -99,7 +99,7 @@
     if (it.children) { parent = it.id; parentIndex = index; items = it.children; index = 0; armed = null; return render(); }
     if (it.confirm && armed !== it.id) { armed = it.id; return render(); }
     armed = null;
-    act(it.id);
+    act(it.id, it.arg);
   }
 
   function onInput(name) {

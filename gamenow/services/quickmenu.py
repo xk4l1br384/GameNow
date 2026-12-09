@@ -112,6 +112,10 @@ class QuickMenuMixin:
         if self.hidden and not self.web_mode:
             items.append({"id": "osk", "label": "On-screen keyboard", "icon": "\u2328",
                           "hint": "Windows' keyboard, to type in the app (Y in mouse mode)"})
+        switch = self._switch_items()
+        if switch:
+            items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
+                          "hint": "Another open app or game", "children": switch})
         app = self._menu_app()
         if app:
             items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
@@ -221,6 +225,9 @@ class QuickMenuMixin:
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
+        if action == "switch":
+            threading.Timer(0.05, self._switch_to, args=(arg,)).start()
+            return {}
         if action in ("dismiss", "home", "hdr", "desktop", "close", "kill", "sleep", "restart", "shutdown",
                       "lock", "osk"):
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
@@ -277,6 +284,39 @@ class QuickMenuMixin:
                 getattr(system, action)()
             except Exception as exc:
                 log.write(f"menu: {action} failed: {exc}")
+
+    def _switch_targets(self) -> list[tuple[int, int, str]]:
+        windows = system.top_windows()
+        names = {pid: system.process_name(pid) for _, pid, _ in windows}
+        current = self._menu_target[0] if self.hidden else 0
+        return [w for w in system.switchable(windows, names, self._pids()) if w[0] != current]
+
+    def _switch_items(self) -> list[dict]:
+        try:
+            targets = self._switch_targets()
+        except Exception as exc:   # noqa: BLE001 (the menu must still open)
+            log.write(f"menu: could not list windows: {exc}")
+            return []
+        return [{"id": "switch", "arg": str(hwnd), "label": title[:60], "icon": "\u25A2"}
+                for hwnd, _pid, title in targets]
+
+    def _switch_to(self, arg: str) -> None:
+        """Bring another app's window to the front (only one the menu offered)."""
+        try:
+            hwnd = int(arg)
+        except ValueError:
+            return
+        if hwnd not in {w[0] for w in self._switch_targets()}:
+            log.write("menu: switch target is gone")
+            return
+        self._close_menu(refocus=False)
+        if self.web_mode:
+            self._close_web()
+        if not self.hidden:
+            self.active_tile = None
+            self._hide()
+        log.write(f"menu: switching to '{system.window_title(hwnd)}'")
+        system.force_foreground(hwnd)
 
     def _close_app(self, force: bool = False) -> None:
         """Close the app that was in front: politely first, then by force (or by force

@@ -266,6 +266,55 @@ def windows_of(pid: int) -> list[int]:
     return found
 
 
+def top_windows() -> list[tuple[int, int, str]]:
+    """(hwnd, pid, title) of the windows Alt+Tab would show: visible, titled, not owned by
+    another window, not a tool window and not hidden by Windows (cloaked)."""
+    if not IS_WINDOWS:
+        return []
+    user32 = _u32()
+    try:
+        dwm = ctypes.WinDLL("dwmapi")
+    except OSError:
+        dwm = None
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    found: list[tuple[int, int, str]] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _cb(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):   # GW_OWNER
+            return True
+        if user32.GetWindowLongPtrW(hwnd, -20) & 0x80:                      # WS_EX_TOOLWINDOW
+            return True
+        if dwm is not None:
+            cloaked = wintypes.DWORD(0)
+            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+            if cloaked.value:
+                return True
+        title = window_title(int(hwnd)).strip()
+        if title:
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.append((int(hwnd), int(pid.value), title))
+        return True
+
+    user32.EnumWindows(proto(_cb), 0)
+    return found
+
+
+def switchable(windows: list[tuple[int, int, str]], names: dict[int, str], own: set[int],
+               limit: int = 8) -> list[tuple[int, int, str]]:
+    """The windows the quick menu offers under Switch to: never GameNow or Windows itself.
+    `names` maps pid to process name. Pure, so it is tested anywhere."""
+    out = []
+    for hwnd, pid, title in windows:
+        if is_protected(pid, names.get(pid, ""), own):
+            continue
+        out.append((hwnd, pid, title))
+        if len(out) >= limit:
+            break
+    return out
+
+
 def main_window(pids: list[int]) -> int:
     """The first visible, titled top-level window of any of these processes, or 0."""
     for pid in pids:
