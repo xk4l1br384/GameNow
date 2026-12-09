@@ -474,7 +474,7 @@
     $('heroTitle').textContent = cur.name;
     $('heroSub').textContent = cur.description || cur.subtitle || '';
     play.hidden = false;
-    play.textContent = cur.kind === 'tile' ? '▶  Launch' : cur.kind === 'plex' ? (cur.progress > 0 ? '▶  Resume' : '▶  Play') : 'Open';
+    play.textContent = cur.kind === 'tile' ? '▶  Launch' : cur.kind === 'plex' ? (cur.progress > 0 ? '▶  Resume' : cur.local === false ? 'Open' : '▶  Play') : 'Open';
     // Set only background-image: the shorthand would reset the stylesheet's cover sizing
     // and tile the picture across the banner.
     // A SteamGridDB hero is banner art: shown sharp, with a fade behind the text.

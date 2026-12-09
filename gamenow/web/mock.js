@@ -67,6 +67,10 @@
     if (coop.length) out.push({ id: 'coop', title: 'Couch Co-op', items: ranked(coop) });
     if (items.recent.length) out.push({ id: 'jump', title: titles.jump, items: fixed(items.recent) });
     if (plexLinked) out.push({ id: 'plex', title: 'Continue Watching', items: fixed(WATCHING) });
+    if (plexLinked) out.push({ id: 'watchlist', title: 'Watchlist', items: fixed([
+      { id: 'plexw:201', kind: 'plex', name: 'Lighthouse Keepers', subtitle: 'Series · 2024 · In your library', progress: 0, local: true, kicker: 'Watchlist', color: '#e5a00d', category: 'video', provider: 'plex' },
+      { id: 'plexw:202', kind: 'plex', name: 'The Quiet Orbit', subtitle: 'Film · 2025', progress: 0, local: false, kicker: 'Watchlist', description: "Not on your server: opens Plex's page for it.", color: '#e5a00d', category: 'video', provider: 'plex' },
+    ]) });
     const favs = cards.filter((c) => c[0].favorite);
     if (favs.length) out.push({ id: 'favorites', title: titles.favorites, items: ranked(favs) });
     const cats = ['game', 'video', 'music', 'app'].map((cat, rank) => {

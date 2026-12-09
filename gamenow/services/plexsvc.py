@@ -21,6 +21,7 @@ class PlexMixin:
         self._plex_store = base / "plex.json"
         self._plex_art = base / "plex_art"
         self._plex_cards: list[dict] = []
+        self._plex_watchlist: list[dict] = []
         self._plex_urls: dict[str, str] = {}   # item id -> web player URL
         self._plex_pin: dict | None = None     # the code being entered, while linking
         self._plex_wake = threading.Event()
@@ -40,6 +41,9 @@ class PlexMixin:
 
     def plex_shelf(self) -> list[dict]:
         return list(self._plex_cards)
+
+    def plex_watchlist(self) -> list[dict]:
+        return list(self._plex_watchlist)
 
     # --- linking ---------------------------------------------------------------------------
 
@@ -64,7 +68,7 @@ class PlexMixin:
             return {}
         if action == "plex-unlink":
             plex.unlink(self._plex_store)
-            self._plex_cards, self._plex_urls = [], {}
+            self._plex_cards, self._plex_urls, self._plex_watchlist = [], {}, []
             log.write("plex: unlinked")
             return {"message": "Plex unlinked."}
         return {"message": "Unknown action."}
@@ -149,11 +153,43 @@ class PlexMixin:
                 "category": "video", "provider": "plex", "fixed": True,
             })
             urls[item_id] = plex.web_url(server["machine"], c["key"])
+        watch, watch_urls = self._plex_read_watchlist(client, token, server, http, fetch, keep)
         plex.prune_images(keep, self._plex_art)
-        changed = [c["id"] for c in cards] != [c["id"] for c in self._plex_cards] or cards != self._plex_cards
-        self._plex_set(cards, urls)
+        changed = cards != self._plex_cards or (watch is not None and watch != self._plex_watchlist)
+        self._plex_set(cards, {**urls, **watch_urls})
+        if watch is not None:
+            self._plex_watchlist = watch
         if changed:
             self._run_js("window.gn && window.gn.refresh()")
+
+    def _plex_read_watchlist(self, client, token, server, http, fetch, keep):
+        """(cards, urls) for the Watchlist shelf; (None, kept urls) when plex.tv did not answer,
+        so the last list stays."""
+        try:
+            items = plex.watchlist(client, token, http)
+        except OSError as exc:
+            log.write(f"plex: watchlist not reachable: {exc}")
+            return None, {c["id"]: u for c in self._plex_watchlist if (u := self._plex_urls.get(c["id"]))}
+        cards, urls = [], {}
+        for meta in items[:30]:
+            local = plex.find_on_server(server["uri"], client, server["token"], str(meta.get("guid") or ""), http)
+            c = plex.watchlist_card(meta, local is not None)
+            if not c["key"] or not c["name"]:
+                continue
+            item_id = f"plexw:{c['key']}"
+            poster = self._plex_image(server, c["poster"], 360, 540, fetch)
+            hero = self._plex_image(server, c["art"], 1280, 720, fetch)
+            keep.update(p for p in (poster, hero) if p is not None)
+            cards.append({
+                "id": item_id, "kind": "plex", "name": c["name"], "subtitle": c["subtitle"],
+                "description": "In your Plex library." if local else "Not on your server: opens Plex's page for it.",
+                "kicker": "Watchlist", "progress": 0,
+                "icon": poster.as_uri() if poster else None, "fullArt": poster is not None,
+                "hero": hero.as_uri() if hero else None, "color": COLOR, "glyph": None,
+                "category": "video", "provider": "plex", "fixed": True, "local": local is not None,
+            })
+            urls[item_id] = plex.web_url(server["machine"], local) if local else plex.discover_url(c["key"])
+        return cards, urls
 
     def _plex_set(self, cards: list[dict], urls: dict[str, str]) -> None:
         self._plex_cards, self._plex_urls = cards, urls
@@ -177,16 +213,19 @@ class PlexMixin:
     def _plex_image(self, server: dict, path: str, width: int, height: int, fetch):
         if not path:
             return None
-        url = plex.image_url(server["uri"], server["token"], path, width, height)
+        if path.startswith(("http://", "https://")):
+            url = path   # plex.tv's own artwork (watchlist): public, and never given the token
+        else:
+            url = plex.image_url(server["uri"], server["token"], path, width, height)
         return plex.cache_image(url, f"{server['machine']}{path}{width}", self._plex_art, fetch)
 
     # --- playing ---------------------------------------------------------------------------
 
     def _plex_play(self, item_id: str) -> dict:
         url = self._plex_urls.get(item_id)
-        card = next((c for c in self._plex_cards if c["id"] == item_id), None)
+        card = next((c for c in self._plex_cards + self._plex_watchlist if c["id"] == item_id), None)
         if not url or card is None:
-            return {"message": "That item is no longer in Continue Watching.", "refresh": True}
+            return {"message": "That item is no longer on your Plex shelves.", "refresh": True}
         self._focus_after = item_id
         # Plex's web player signs in with the linked account (see _on_web_loaded).
         self._plex_token_for_web = plex.load(self._plex_store).get("token")

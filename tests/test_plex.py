@@ -3,6 +3,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -17,6 +18,13 @@ MOVIE = {"ratingKey": "102", "type": "movie", "title": "The Glass Orchard", "yea
          "duration": 6_000_000, "viewOffset": 1_680_000, "thumb": "/library/metadata/102/thumb/9"}
 NEXT_UP = {"ratingKey": "103", "type": "episode", "title": "Crossing", "grandparentTitle": "Northbound",
            "parentIndex": 1, "index": 2, "duration": 2_400_000}
+
+WATCHLIST = [
+    {"ratingKey": "5d77aaa", "guid": "plex://show/local", "type": "show", "title": "Lighthouse Keepers", "year": 2024,
+     "thumb": "https://metadata-static.plex.tv/a/poster.jpg", "art": "https://metadata-static.plex.tv/a/art.jpg"},
+    {"ratingKey": "5d77bbb", "guid": "plex://movie/elsewhere", "type": "movie", "title": "The Quiet Orbit", "year": 2025,
+     "thumb": "https://metadata-static.plex.tv/b/poster.jpg"},
+]
 
 RESOURCES = [
     {"name": "Friend's server", "provides": "server", "owned": False, "clientIdentifier": "friend",
@@ -40,6 +48,8 @@ class FakeHttp:
         self.down = set(down)
         self.cw = list(cw)
         self.cw_path = cw_path
+        self.watchlist_down = False
+        self.discover_down = False
 
     def __call__(self, method, url, hdrs, timeout=10):
         self.calls.append((method, url, dict(hdrs)))
@@ -59,6 +69,16 @@ class FakeHttp:
         path = "/" + base[3] if len(base) > 3 else "/"
         if path == "/identity":
             return {"MediaContainer": {"machineIdentifier": "abc123"}}
+        if url.startswith(("https://discover.provider.plex.tv", "https://metadata.provider.plex.tv")):
+            assert hdrs["X-Plex-Token"] == "user-token"   # the account's token, not the server's
+            if "discover" in url and self.discover_down:
+                raise urllib.error.URLError("down")
+            if self.watchlist_down:
+                raise urllib.error.URLError("down")
+            return {"MediaContainer": {"Metadata": WATCHLIST}}
+        if path.startswith("/library/all?guid="):
+            guid = urllib.parse.unquote(path.split("=", 1)[1])
+            return {"MediaContainer": {"Metadata": [{"ratingKey": "901"}] if guid == "plex://show/local" else []}}
         if path == self.cw_path:
             assert hdrs["X-Plex-Token"] == "server-token"
             return {"MediaContainer": {"Metadata": self.cw}}
@@ -205,6 +225,38 @@ class ServiceTests(unittest.TestCase):
                                          "https://relay.plex.direct:8443"})
         self.api._plex_refresh(everything_down, self.fetch)
         self.assertEqual(len(self.api.plex_shelf()), 3)
+
+    def test_watchlist_shelf(self):
+        fetched = []
+        self.fetch = lambda url: fetched.append(url) or b"\xff\xd8jpeg"
+        self.link()
+        shelves = self.api.state()["shelves"]
+        ids = [s["id"] for s in shelves]
+        self.assertEqual(ids.index(sections.WATCHLIST), ids.index(sections.CONTINUE_WATCHING) + 1)
+        watch = next(s for s in shelves if s["id"] == sections.WATCHLIST)["items"]
+        self.assertEqual([(i["name"], i["subtitle"], i["local"]) for i in watch],
+                         [("Lighthouse Keepers", "Series · 2024 · In your library", True),
+                          ("The Quiet Orbit", "Film · 2025", False)])
+        # plex.tv's own artwork is fetched as is, never with the token added.
+        self.assertIn("https://metadata-static.plex.tv/a/poster.jpg", fetched)
+        self.assertFalse(any("metadata-static" in u and "Token" in u for u in fetched))
+        with mock.patch.object(self.api, "_open_web", return_value={"refresh": False}) as open_web:
+            self.api.activate("plexw:5d77aaa")
+            self.api.activate("plexw:5d77bbb")
+        local, elsewhere = (c[0][0].target for c in open_web.call_args_list)
+        self.assertEqual(local, plex.web_url("abc123", "901"))       # the server's own copy
+        self.assertEqual(elsewhere, plex.discover_url("5d77bbb"))      # Plex's page for it
+
+    def test_watchlist_falls_back_and_keeps_last_list(self):
+        self.http.discover_down = True        # the older host still answers
+        self.link()
+        self.assertEqual(len(self.api.plex_watchlist()), 2)
+        self.http.watchlist_down = True
+        self.api._plex_refresh(self.http, self.fetch)
+        self.assertEqual(len(self.api.plex_watchlist()), 2)
+        with mock.patch.object(self.api, "_open_web", return_value={"refresh": False}) as open_web:
+            self.api.activate("plexw:5d77bbb")
+        open_web.assert_called_once()
 
     def test_unlink(self):
         self.link()

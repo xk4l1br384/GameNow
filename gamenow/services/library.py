@@ -105,7 +105,8 @@ class LibraryMixin:
                 card["system"] = system
             cards.append((card, played))
         shelves = sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
-                                        watching=self.plex_shelf(), coop=self._pad_count() >= 2)
+                                        watching=self.plex_shelf(), coop=self._pad_count() >= 2,
+                                        watchlist=self.plex_watchlist())
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
         if shelves and sum(1 for t in self.tiles if sections.section_of(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",

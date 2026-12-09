@@ -194,6 +194,58 @@ def card(meta: dict) -> dict:
             "poster": str(poster or ""), "art": str(meta.get("art") or meta.get("grandparentArt") or "")}
 
 
+# --- Watchlist ----------------------------------------------------------------------------
+# Kept by plex.tv for the account (not on the server). Items carry a Plex-wide guid; the same
+# guid finds the film or show in the player's own library when it is there.
+
+WATCHLIST_HOSTS = ("https://discover.provider.plex.tv", "https://metadata.provider.plex.tv")
+
+
+def watchlist(client: str, token: str, http=http_json) -> list[dict]:
+    """The account's watchlist, newest first. Raises OSError when plex.tv did not answer."""
+    last: Exception | None = None
+    for host in WATCHLIST_HOSTS:
+        try:
+            data = http("GET", f"{host}/library/sections/watchlist/all?sort=watchlistedAt:desc",
+                        headers(client, token))
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            last = exc
+            continue
+        return _metadata(data)
+    raise OSError(f"Plex watchlist not reachable: {last}")
+
+
+def find_on_server(uri: str, client: str, token: str, guid: str, http=http_json) -> str | None:
+    """The server's own ratingKey for a Plex guid (plex://movie/...), or None if it is not in
+    the library."""
+    if not guid:
+        return None
+    query = urllib.parse.urlencode({"guid": guid})
+    try:
+        items = _metadata(http("GET", f"{uri}/library/all?{query}", headers(client, token)))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    for item in items:
+        if item.get("ratingKey"):
+            return str(item["ratingKey"])
+    return None
+
+
+def watchlist_card(meta: dict, local: bool) -> dict:
+    kind = {"movie": "Film", "show": "Series"}.get(str(meta.get("type")), "")
+    year = str(meta.get("year") or "")
+    subtitle = " · ".join(p for p in (kind, year, "In your library" if local else "") if p)
+    return {"key": str(meta.get("ratingKey") or ""), "guid": str(meta.get("guid") or ""),
+            "name": str(meta.get("title") or ""), "subtitle": subtitle,
+            "poster": str(meta.get("thumb") or ""), "art": str(meta.get("art") or "")}
+
+
+def discover_url(rating_key: str) -> str:
+    """Plex's own page for a title that is not on the player's server (where to watch it)."""
+    key = urllib.parse.quote(f"/library/metadata/{rating_key}", safe="")
+    return f"https://app.plex.tv/desktop/#!/provider/tv.plex.provider.discover/details?key={key}"
+
+
 def web_url(machine: str, rating_key: str) -> str:
     """Plex's web player, on the item's page (Resume / Play)."""
     key = urllib.parse.quote(f"/library/metadata/{rating_key}", safe="")
