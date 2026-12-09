@@ -100,6 +100,7 @@ DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "dark", "hidden_stock": [],
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
+    "idle_screen": "screensaver",   # what idle shows: "screensaver" (artwork) or "dim"
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
@@ -115,6 +116,7 @@ DEFAULT_SETTINGS = {
 TILE_SIZES = ("small", "large")
 THEMES = ("dark", "light")
 DIM_CHOICES = (0, 5, 10, 20)
+IDLE_SCREENS = ("screensaver", "dim")
 PAD_MODES = ("off", "mouse", "keys")
 
 
@@ -143,6 +145,8 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     if isinstance(stored.get("mouse"), dict):
         from .padmodes import mouse_prefs   # padmodes imports win only; no cycle with config
         settings["mouse"] = mouse_prefs(stored["mouse"])
+    if stored.get("idle_screen") in IDLE_SCREENS:
+        settings["idle_screen"] = stored["idle_screen"]
     if stored.get("dim_minutes") in DIM_CHOICES:
         settings["dim_minutes"] = stored["dim_minutes"]
     modes = stored.get("pad_modes")

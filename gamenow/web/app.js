@@ -126,6 +126,7 @@
   function wake() {
     lastInput = Date.now();
     if (skipBoot()) return true;
+    if (stopAmbient()) return true;
     if (!$('dim').classList.contains('hidden')) {
       $('dim').classList.add('hidden');
       return true;
@@ -227,10 +228,68 @@
     $('hudClock').textContent = clockText();
     $('dimClock').textContent = clockText();
     const minutes = data && data.dimMinutes;
-    if (minutes && !splashName && !modal && Date.now() - lastInput > minutes * 60000) {
-      $('dim').classList.remove('hidden');
+    const idle = Date.now() - lastInput;
+    if (minutes && !splashName && !modal && idle > minutes * 60000 && $('dim').classList.contains('hidden')) {
+      // An hour of screensaver, then the plain dark screen (less power, nothing to burn in).
+      const slides = (data.ambient || []);
+      if (data.idleScreen === 'screensaver' && slides.length && idle < (minutes + 60) * 60000) startAmbient(slides);
+      else { stopAmbient(); $('dim').classList.remove('hidden'); }
     }
   }, 10000);
+
+  // --- screensaver -------------------------------------------------------------------------
+  // Two layers crossfade between backdrops; each slowly pans and zooms a different way. The
+  // caption (clock, name, a line about it) moves to another corner with every slide.
+
+  const AMBIENT_EVERY = 14000;
+  const PANS = ['kb1', 'kb2', 'kb3', 'kb4'];
+  const CORNERS = ['bl', 'br', 'tr', 'tl'];
+  let ambient = null;   // { slides, i, layer, timer } while it runs
+
+  function startAmbient(slides) {
+    if (ambient) return;
+    const order = slides.slice().sort(() => Math.random() - 0.5);
+    ambient = { slides: order, i: 0, layer: 0, timer: null };
+    $('ambient').classList.remove('hidden');
+    showSlide();
+    ambient.timer = setInterval(showSlide, AMBIENT_EVERY);
+  }
+
+  function showSlide() {
+    if (!ambient) return;
+    const slide = ambient.slides[ambient.i % ambient.slides.length];
+    const layers = [$('ambA'), $('ambB')];
+    const next = layers[ambient.layer];
+    const prev = layers[1 - ambient.layer];
+    next.style.backgroundImage = `url("${String(slide.image).replace(/"/g, '%22')}")`;
+    next.className = `amb-layer ${PANS[ambient.i % PANS.length]}`;
+    void next.offsetWidth;   // restart the pan
+    next.classList.add('on');
+    prev.classList.remove('on');
+    const cap = $('ambCaption');
+    cap.classList.remove('show');
+    setTimeout(() => {
+      if (!ambient) return;
+      $('ambClock').textContent = clockText();
+      $('ambName').textContent = slide.name || '';
+      $('ambLine').textContent = slide.line || '';
+      cap.className = `amb-caption ${CORNERS[ambient.i % CORNERS.length]}`;
+      void cap.offsetWidth;
+      cap.classList.add('show');
+    }, 900);
+    ambient.i += 1;
+    ambient.layer = 1 - ambient.layer;
+  }
+
+  function stopAmbient() {
+    if (!ambient) return false;
+    clearInterval(ambient.timer);
+    ambient = null;
+    $('ambient').classList.add('hidden');
+    $('ambA').classList.remove('on');
+    $('ambB').classList.remove('on');
+    return true;
+  }
   setInterval(refreshStatus, 30000);
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 

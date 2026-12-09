@@ -63,6 +63,8 @@ class LibraryMixin:
             "sounds": self.settings["sounds"],
             "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
             "dimMinutes": self.settings["dim_minutes"],
+            "idleScreen": self.settings["idle_screen"],
+            "ambient": self._ambient_slides() if self.settings["idle_screen"] == "screensaver" else [],
             "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
         }
 
@@ -187,6 +189,14 @@ class LibraryMixin:
              "description": "Dims the launcher when nothing has been pressed for a while, which "
                             "protects OLED TVs. Any button wakes it.",
              "color": "#5c6bc0"},
+            {"id": "action:idle", "kind": "action", "name": "Idle screen",
+             "subtitle": "Screensaver" if self.settings["idle_screen"] == "screensaver" else "Dim",
+             "kicker": "Setting", "glyph": "\u25A3",
+             "description": "What the TV shows when nothing has been pressed for a while (see Screen "
+                            "dimming for how long). Screensaver: slowly moving artwork from your "
+                            "library, then a dark screen after an hour. Dim: a dark screen with a "
+                            "clock. Both keep moving, which protects OLED TVs.",
+             "color": "#26c6da"},
             {"id": "action:boot", "kind": "action", "name": "Startup animation",
              "subtitle": "On" if self.settings["boot_animation"] else "Off", "kicker": "Setting",
              "glyph": "\u25B6",
@@ -392,6 +402,42 @@ class LibraryMixin:
     def library(self) -> list[items.Item]:
         """Every stored tile as a registry item (with artwork), for the dashboard and tests."""
         return [self.registry.item(t, self.item_state.get(t.id), with_artwork=True) for t in self.tiles]
+
+    # --- screensaver ----------------------------------------------------------------------------
+
+    AMBIENT_MAX = 40
+
+    def _ambient_slides(self) -> list[dict]:
+        """Backdrops for the screensaver: recently played first, then the rest; each with a
+        line about it. Plex's Continue Watching joins in when linked."""
+        now = time.time()
+        slides = []
+        ranked = sorted(self.tiles, key=lambda t: -self._last_played(t))
+        for tile in ranked:
+            image = self._art_uri(tile, "hero") or self._steam_art(tile, "hero")
+            if not image:
+                continue
+            played = self._last_played(tile)
+            total = self._total_seconds(tile)
+            line = (played_label(played, now) if played
+                    else f"{stats.duration(total)} played" if total >= 3600
+                    else self._tile_item_kicker(tile))
+            slides.append({"image": image, "name": tile.name, "line": line})
+        for card in self.plex_shelf():
+            if card.get("hero"):
+                slides.append({"image": card["hero"], "name": card["name"],
+                               "line": f"Continue Watching \u00B7 {card['subtitle']}"})
+        return slides[: self.AMBIENT_MAX]
+
+    def _last_played(self, tile: config.Tile) -> int:
+        played = self.item_state.get(tile.id).last_played
+        if tile.kind == config.STEAM:
+            played = max(played, int(self._steam_played.get(tile.target, 0)))
+        return played
+
+    def _tile_item_kicker(self, tile: config.Tile) -> str:
+        return {config.STEAM: "Steam game", config.BIG_PICTURE: "Steam", config.WEB: "Website",
+                config.URI: "Epic Games"}.get(tile.kind, "In your library")
 
     def _steam_art(self, tile: config.Tile, kind: str) -> str | None:
         """Steam's own cached artwork for a Steam game, as a file URL (looked up once)."""

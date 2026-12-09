@@ -115,6 +115,15 @@
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,
       dimMinutes: 10,
+      idleScreen: 'screensaver',
+      // Sample backdrops (drawn here, since the preview has no real artwork).
+      ambient: [['Neon Drift', 'Played yesterday', '#2de2a6', '#0b3d5c'], ['Iron Hollow', 'Played today', '#ff7a3d', '#3a0d24'],
+        ['Sky Harbor', '13 h played', '#c77dff', '#14203f'], ['Harbor Lights', 'Continue Watching · S2 E5 · 31 min left', '#e5a00d', '#241505']]
+        .map(([name, line, a, b]) => ({ name, line, image: 'data:image/svg+xml,' + encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><radialGradient id="g" cx="30%" cy="35%" r="90%">` +
+          `<stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient></defs>` +
+          `<rect width="1920" height="1080" fill="url(#g)"/><circle cx="1400" cy="700" r="380" fill="#fff" opacity=".08"/>` +
+          `<circle cx="500" cy="300" r="220" fill="#fff" opacity=".06"/></svg>`) })),
       menuLabel: 'View + LB + RB: quick menu',
     };
   }

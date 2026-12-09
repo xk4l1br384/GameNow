@@ -84,6 +84,10 @@ class SettingsMixin:
             self.settings[key] = not self.settings[key]
             self._save()
             return {}
+        if action == "idle":
+            self.settings["idle_screen"] = "dim" if self.settings["idle_screen"] == "screensaver" else "screensaver"
+            self._save()
+            return {}
         if action == "dim":
             choices = config.DIM_CHOICES
             i = choices.index(self.settings["dim_minutes"]) if self.settings["dim_minutes"] in choices else 0

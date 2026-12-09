@@ -658,3 +658,29 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .pick-result.show { opacity: 1; transform: none; }
 .pick-result b { display: block; font-size: 2.4vw; }
 .pick-result span { color: var(--muted); font-size: 1.2vw; }
+
+/* Screensaver: slow pans across library artwork, then the dark screen after an hour. */
+.ambient { position: fixed; inset: 0; z-index: 41; background: #000; overflow: hidden; cursor: none; }
+.amb-layer { position: absolute; inset: -6%; background: #000 center / cover no-repeat; opacity: 0; transition: opacity 2.4s ease; }
+.amb-layer.on { opacity: .82; }
+.amb-layer.kb1 { animation: kb1 16s linear forwards; }
+.amb-layer.kb2 { animation: kb2 16s linear forwards; }
+.amb-layer.kb3 { animation: kb3 16s linear forwards; }
+.amb-layer.kb4 { animation: kb4 16s linear forwards; }
+@keyframes kb1 { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.12) translate(-3%, -2%); } }
+@keyframes kb2 { from { transform: scale(1.12) translate(3%, 2%); } to { transform: scale(1) translate(0, 0); } }
+@keyframes kb3 { from { transform: scale(1.05) translate(-3%, 2%); } to { transform: scale(1.14) translate(2%, -1%); } }
+@keyframes kb4 { from { transform: scale(1.14) translate(2%, -2%); } to { transform: scale(1.04) translate(-2%, 1%); } }
+.ambient::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, .65)); pointer-events: none; }
+.amb-caption {
+  position: absolute; z-index: 1; display: flex; flex-direction: column; gap: .6vh; max-width: 40vw;
+  color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, .85); opacity: 0; transition: opacity 1.2s ease;
+}
+.amb-caption.show { opacity: 1; }
+.amb-caption.bl { left: 6vw; bottom: 8vh; }
+.amb-caption.br { right: 6vw; bottom: 8vh; text-align: right; }
+.amb-caption.tr { right: 6vw; top: 8vh; text-align: right; }
+.amb-caption.tl { left: 6vw; top: 8vh; }
+.amb-clock { font-size: 4.4vw; font-weight: 300; letter-spacing: -.02em; }
+.amb-caption b { font-size: 1.8vw; font-weight: 700; }
+.amb-caption span { font-size: 1.2vw; color: rgba(255, 255, 255, .75); }
