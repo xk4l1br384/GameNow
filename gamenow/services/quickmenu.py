@@ -9,6 +9,9 @@ from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY
 from .facades import MenuApi
 
 
+MEDIA_KEYS = {"playpause": "media_playpause", "next": "media_next", "prev": "media_prev"}
+
+
 class QuickMenuMixin:
     """The quick menu drawer shown over other apps."""
 
@@ -103,6 +106,13 @@ class QuickMenuMixin:
         if level is not None:
             volume.update(level)
         items.append(volume)
+        items.append({"id": "media", "label": "Media", "icon": "\u23EF",
+                      "hint": "Play, pause or skip whatever is playing (music, video, Plex...)",
+                      "children": [
+                          {"id": "media", "arg": "playpause", "label": "Play / pause", "icon": "\u23EF"},
+                          {"id": "media", "arg": "next", "label": "Next", "icon": "\u23ED"},
+                          {"id": "media", "arg": "prev", "label": "Previous", "icon": "\u23EE"},
+                      ]})
         if self.hidden and self.active_tile is not None:
             mode = self._pad_mode(self.active_tile)
             items.append({"id": "mode", "label": "Controller as", "icon": "\U0001F3AE",
@@ -225,6 +235,13 @@ class QuickMenuMixin:
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
+        if action == "media":
+            if arg not in MEDIA_KEYS:
+                return {}
+            # Windows sends media keys to whichever app is playing (its media session), even
+            # when that app is not in front.
+            system.tap(MEDIA_KEYS[arg])
+            return {}
         if action == "switch":
             threading.Timer(0.05, self._switch_to, args=(arg,)).start()
             return {}

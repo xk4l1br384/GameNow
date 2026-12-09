@@ -57,5 +57,23 @@ class MenuSwitchTests(unittest.TestCase):
         self.assertIsNone(self.api.active_tile)
 
 
+class MediaTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_media_menu_and_keys(self):
+        with mock.patch.object(system, "top_windows", return_value=[]):
+            media = next(i for i in self.api.menu_state()["items"] if i["id"] == "media")
+        self.assertEqual([c["arg"] for c in media["children"]], ["playpause", "next", "prev"])
+        with mock.patch.object(system, "tap") as tap:
+            self.api.menu_action("media", "next")
+            self.api.menu_action("media", "rm -rf")
+        tap.assert_called_once_with("media_next")
+
+
 if __name__ == "__main__":
     unittest.main()
