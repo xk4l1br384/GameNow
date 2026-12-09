@@ -198,14 +198,14 @@ def connect(ssid: str, auth: str, password: str = "") -> dict:
                     fh.write(profile_xml(ssid, settings, password))
                 code, out = _netsh("add", "profile", f"filename={path}", "user=current")
             if code != 0:
-                log.write(f"wifi: adding a profile failed: {out.strip()[:200]}")
+                log.write(f"wifi: adding a profile failed: {out.replace(ssid, '<network>').strip()[:200]}")
                 return {"ok": False, "message": "Windows did not accept the network settings."}
         code, out = _netsh("connect", f"name={ssid}", f"ssid={ssid}")
     except (OSError, subprocess.SubprocessError) as exc:
         log.write(f"wifi: connect failed: {exc}")
         return {"ok": False, "message": "Could not reach Windows' Wi-Fi service."}
     if code != 0:
-        log.write(f"wifi: connect to a network failed: {out.strip()[:200]}")
+        log.write(f"wifi: connect to a network failed: {out.replace(ssid, '<network>').strip()[:200]}")
         return {"ok": False, "message": "Windows could not start connecting."}
     log.write("wifi: connecting to a network")   # the name stays out of the log
     return {"ok": True, "message": f"Connecting to {ssid}..."}
