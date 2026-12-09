@@ -575,3 +575,22 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 .picker-item.browse .picker-name { color: var(--accent); }
 .picker-empty { text-align: center; }
 .osk + .modal-hint, .picker-list + .osk { margin-top: 2vh; }
+
+/* Universal search */
+.modal-card.search { align-self: start; margin-top: 6vh; }
+.search-box svg { width: 1.6vw; height: 1.6vw; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.search-box span { font-size: 1.4vw; color: var(--text); }
+.search-box i { font-style: normal; color: var(--muted); }
+.search-box .caret { display: inline-block; width: 2px; height: 1.4em; margin-left: 2px; vertical-align: -.25em; background: var(--accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.search-count { margin: 0 0 1vh !important; font-size: 1vw !important; text-transform: uppercase; letter-spacing: .08em; }
+.search-list { max-height: 52vh; }
+.search-list.short { max-height: 21vh; }
+.picker-item.result { align-items: center; justify-content: flex-start; gap: 1.1vw; padding: 1vh 1.2vw; }
+.picker-item.result .picker-folder { margin-left: auto; }
+.result-art {
+  flex: none; width: 3.4vw; height: 3.4vw; border-radius: 10px; display: grid; place-items: center; overflow: hidden;
+  background: linear-gradient(145deg, var(--c), color-mix(in srgb, var(--c) 45%, #000)); color: #fff; font-weight: 800; font-size: 1.1vw;
+}
+.result-art img { width: 100%; height: 100%; object-fit: cover; }
+.result-art .ico { width: 60%; height: 60%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

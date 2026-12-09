@@ -2,6 +2,7 @@
 (function () {
   const NAV = window.GN_NAV;
   const OSK = window.GN_OSK;
+  const SEARCH = window.GN_SEARCH;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -31,6 +32,11 @@
     shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     exit: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
   };
+
+  function actionGlyph(it) {
+    const svg = ACTION_ICONS[String(it.id).replace(/^action:/, '')];
+    return svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : esc(it.glyph || initials(it.name));
+  }
 
   function actionArt(it) {
     const key = String(it.id).replace(/^action:/, '');
@@ -297,7 +303,7 @@
     } else if (e.type === 'options') {
       openOptions(e);
     } else if (e.type === 'search') {
-      toast('Search is coming in a later update.');
+      openSearch();
     }
   }
 
@@ -319,6 +325,10 @@
       modal.osk.state = { ...ks, value: (ks.value + ev.key).slice(0, ks.max), shift: ks.shift === 'once' ? 'off' : ks.shift };
       setFieldValue(modal.osk.field, modal.osk.state.value);
       return renderModal();
+    }
+    if (!modal && (ev.key === '/' || (ev.ctrlKey && (ev.key === 'f' || ev.key === 'F')))) {
+      ev.preventDefault();
+      return openSearch();
     }
     if (ev.key === 'Tab') {
       ev.preventDefault();
@@ -557,7 +567,7 @@
     if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
     if (st.zone === 'rail') return [['updown', 'Sections'], ['a', 'Open'], ['menu', 'Quick menu']];
     const launch = st.section === 'home' || st.section === 'games' || st.section === 'apps';
-    const parts = [['a', launch ? 'Launch' : 'Select'], ['x', 'Options']];
+    const parts = [['a', launch ? 'Launch' : 'Select'], ['x', 'Options'], ['y', 'Search']];
     if (st.section === 'home') parts.push(['updown', 'Shelves']);
     else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
     parts.push(['lbrb', 'Sections']);
@@ -815,9 +825,15 @@
     renderModal();
   }
 
-  function fieldValue(id) { return id === 'filter' ? modal.filter : modal.fields[id]; }
+  function fieldValue(id) {
+    if (id === 'filter') return modal.filter;
+    if (id === 'search') return modal.query;
+    return modal.fields[id];
+  }
   function setFieldValue(id, value) {
-    if (id === 'filter') { modal.filter = value; modal.index = 0; } else modal.fields[id] = value;
+    if (id === 'filter') { modal.filter = value; modal.index = 0; }
+    else if (id === 'search') { modal.query = value; modal.index = 0; }
+    else modal.fields[id] = value;
   }
 
   function openOsk(id, opts) {
@@ -831,10 +847,22 @@
 
   function handleOsk(name) {
     const osk = modal.osk;
+    // In search, RT (or down from the bottom row) goes to the results.
+    if (osk.field === 'search' && (name === 'rt'
+        || (name === 'down' && osk.state.row === OSK.rows(osk.state).length - 1))) {
+      modal.osk = null;
+      modal.index = 0;
+      return renderModal();
+    }
     const r = OSK.reduce(osk.state, name);
     osk.state = r.state;
     setFieldValue(osk.field, r.state.value);
-    if (r.result) {
+    if (r.result && osk.field === 'search') {
+      // In search, B only puts the keyboard away (the results stay); with nothing typed it
+      // closes search and returns to the tile.
+      modal.osk = null;
+      if (r.result.type === 'cancel' && !modal.query) return closeModal();
+    } else if (r.result) {
       modal.osk = null;
       if (r.result.type === 'cancel') setFieldValue(osk.field, osk.original);
       else if (form()) {   // done: on to the next box, or the button row
@@ -978,10 +1006,78 @@
     return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
+  // --- universal search (Y) -------------------------------------------------------------
+  // Opens with the keyboard up; results update as you type. RT (or Done) moves down to the
+  // results, Y goes back to typing, A opens the result, B closes and nothing has moved.
+
+  function openSearch() {
+    if (!data) return;
+    modal = { kind: 'search', query: '', index: 0 };
+    openOsk('search', {});
+  }
+
+  function searchResults() {
+    if (!modal.query.trim()) return SEARCH.suggestions(data.items, 8);
+    return SEARCH.search(SEARCH.collect(data.items), modal.query, 30);
+  }
+
+  function handleSearch(name) {
+    const results = searchResults();
+    if (name === 'up') {
+      if (modal.index === 0) return openOsk('search', {});
+      modal.index -= 1;
+    } else if (name === 'down') modal.index = Math.min(results.length - 1, modal.index + 1);
+    else if (name === 'lt') modal.index = Math.max(0, modal.index - 5);
+    else if (name === 'rt') modal.index = Math.min(results.length - 1, modal.index + 5);
+    else if (name === 'y') return openOsk('search', {});
+    else if (name === 'b') return closeModal();
+    else if (name === 'a') return openResult(results[modal.index]);
+    else return;
+    renderModal();
+  }
+
+  // Focus moves to the item first, so coming back from a game lands on it.
+  function openResult(it) {
+    if (!it) return;
+    closeModal();
+    let next = NAV.focusOn(st, data.items, it.id, data.shelves || []);
+    // Not on a Home shelf (a setting, say): go to its own section.
+    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, data.items, it.id, []);
+    st = next;
+    render();
+    sound('select');
+    runEffect({ type: 'activate', id: it.id, name: it.name });
+  }
+
+  function resultArt(it) {
+    if (it.kind === 'action') return `<span class="result-art" style="--c:${esc(it.color || '#1a9fff')}">${actionGlyph(it)}</span>`;
+    return `<span class="result-art" style="--c:${esc(it.color || '#1a9fff')}">` +
+      (it.icon ? `<img src="${esc(it.icon)}" alt="">` : esc(it.glyph || initials(it.name))) + `</span>`;
+  }
+
+  function renderSearch() {
+    const results = searchResults();
+    const typing = Boolean(modal.osk);
+    const box = `<div class="picker-search search-box${typing ? ' editing' : ''}">` +
+      `<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>` +
+      `<span>${modal.query ? esc(modal.query) : '<i>Games, apps, settings…</i>'}${typing ? '<b class="caret"></b>' : ''}</span></div>`;
+    const heading = modal.query.trim()
+      ? `${results.length || 'No'} result${results.length === 1 ? '' : 's'}`
+      : (results.length ? 'Recently played and favourites' : 'Type to search');
+    const list = results.map((it, i) =>
+      `<button type="button" class="picker-item result${!typing && i === modal.index ? ' focus' : ''}" data-result="${i}">` +
+      `${resultArt(it)}<span class="picker-name">${esc(it.name)}</span>` +
+      `<span class="picker-folder">${esc([SEARCH.SECTION_LABELS[it.section], it.subtitle].filter(Boolean).join(' · '))}</span></button>`).join('');
+    return `<h3>Search</h3>${box}<p class="search-count">${esc(heading)}</p>` +
+      `<div class="picker-list search-list${typing ? ' short' : ''}">${list}</div>${typing ? renderKeyboard() : ''}`;
+  }
+
   // --- hints inside the dialog ---------------------------------------------------------
 
   function modalHints() {
+    if (modal.osk && modal.kind === 'search') return [['a', 'Type'], ['x', 'Delete'], ['y', 'Space'], ['lt', 'Shift'], ['rt', 'Results'], ['b', modal.query ? 'Hide keyboard' : 'Close']];
     if (modal.osk) return [['a', 'Type'], ['x', 'Delete'], ['y', 'Space'], ['lt', 'Shift'], ['rt', 'Done'], ['b', 'Cancel']];
+    if (modal.kind === 'search') return [['updown', 'Choose'], ['a', 'Open'], ['y', 'Edit search'], ['b', 'Close']];
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
     if (form()) {
       const onBox = modal.row < form().fields.length;
@@ -1023,6 +1119,8 @@
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
         `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
+    } else if (modal.kind === 'search') {
+      body = renderSearch();
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -1034,8 +1132,12 @@
         `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search');
+    card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
+    card.querySelectorAll('button[data-result]').forEach((btn) => {
+      btn.addEventListener('click', () => openResult(searchResults()[Number(btn.dataset.result)]));
+    });
     const focused = card.querySelector('.picker-item.focus');
     if (focused) focused.scrollIntoView({ block: 'nearest' });
     // Keep typed values in state so re-rendering does not lose them.
@@ -1072,6 +1174,7 @@
 
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
+    if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
