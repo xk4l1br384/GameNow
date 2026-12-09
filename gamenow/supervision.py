@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, log, safeio
+from . import config, log, preview_mode, safeio
 from .supervisor import EXIT_RESTART, HEALTH, PRE_UPDATE, SAFE_MODE_ARG, STATE, SUPERVISED_ENV
 
 SUPERVISOR_EXE = "GameNowSupervisor.exe"
@@ -48,6 +48,8 @@ def _digest(path: Path) -> str:
 def install() -> Path | None:
     """Copy the bundled supervisor into place if it is missing or different. Returns where it
     is, or None when this build has none (a source run)."""
+    if preview_mode.ENABLED:
+        return None
     source = bundled()
     if source is None:
         return installed() if installed().exists() else None
@@ -72,6 +74,8 @@ def install() -> Path | None:
 
 
 def cleanup_installed() -> None:
+    if preview_mode.ENABLED:
+        return
     for old in install_dir().glob(f"{Path(SUPERVISOR_EXE).stem}.old-*{Path(SUPERVISOR_EXE).suffix}"):
         try:
             old.unlink()
@@ -97,7 +101,7 @@ def remember_app(app: str, data_dir: Path = config.APP_DIR) -> None:
 
 
 def supervised() -> bool:
-    return os.environ.get(SUPERVISED_ENV) == "1"
+    return not preview_mode.ENABLED and os.environ.get(SUPERVISED_ENV) == "1"
 
 
 def safe_mode(argv: list[str] | None = None) -> bool:

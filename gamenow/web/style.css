@@ -725,4 +725,7 @@ body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); 
 body[data-contrast="high"] .stage.home .shelves-view { mask-image: none; -webkit-mask-image: none; }
 body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); }
 .stage.home .hero-body { padding-bottom: var(--s-2); }
-
+body[data-preview="yes"] .brand::after {
+  content: "PREVIEW"; font-size: var(--fs-meta); color: var(--warning);
+  font-weight: 650; letter-spacing: .04em;
+}

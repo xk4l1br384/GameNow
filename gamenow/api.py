@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sys
 
-from . import config, hotkey, launcher, log, profiles, providers, steamstore, stock, supervision, system, updater, win
+from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamstore, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -69,14 +69,14 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._coop_busy = threading.Lock()
         self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}
-        self.startup_on = win.startup_enabled()
+        self.startup_on = not preview_mode.ENABLED and win.startup_enabled()
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
         self.web_mode = False          # True while a website is shown full screen
         self._web = None               # the separate website window, while one is open
         self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
-        self.update_status = "Not checked"
+        self.update_status = "Preview: updates disabled" if preview_mode.ENABLED else "Not checked"
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
@@ -133,7 +133,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         if self.safe_mode:
             log.write("startup: safe mode (only the essentials run)")
             return
-        if self._start_threads and self.settings["remote"]:
+        if self._start_threads and not preview_mode.ENABLED and self.settings["remote"]:
             self._remote_start()
         if self._start_threads:
             threading.Thread(target=self._deferred_start, daemon=True).start()
@@ -143,12 +143,14 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         if not getattr(self, "_logged_page_load", False):
             self._logged_page_load = True
             log.write(f"startup: page loaded after {self._elapsed()}")
-            if self._start_threads and not self.safe_mode and updater.is_frozen():
+            if self._start_threads and not self.safe_mode and updater.is_frozen() and not preview_mode.ENABLED:
                 threading.Thread(target=self._become_healthy, daemon=True).start()
 
     def _become_healthy(self) -> None:
         """After running for a while, this build counts as working: only then is the previous
         version deleted (until then the supervisor can roll back to it)."""
+        if preview_mode.ENABLED:
+            return
         time.sleep(supervision.HEALTHY_AFTER)
         supervision.mark_healthy(BUILD_ID)
         updater.cleanup_old(Path(sys.executable))
@@ -158,6 +160,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def _move_to_supervisor(self) -> None:
         """Sign-in and shell settings from before the supervisor existed start GameNow
         directly; point them at the supervisor so crashes are recovered."""
+        if preview_mode.ENABLED:
+            return
         try:
             if self.startup_on and supervision.SUPERVISOR_EXE.lower() not in win.startup_value().lower():
                 command = supervision.command("startup")
@@ -185,4 +189,5 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         threading.Thread(target=self._plex_loop, daemon=True).start()
         threading.Thread(target=self._check_coop, daemon=True).start()
         threading.Thread(target=self._notice_watch, daemon=True).start()
-        self._check_and_update(True)
+        if not preview_mode.ENABLED:
+            self._check_and_update(True)

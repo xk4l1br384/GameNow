@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, log, supervision, system, updater, win
+from . import config, log, preview_mode, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .api import Api, MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.common import (  # noqa: F401  (re-exported)
@@ -77,7 +77,12 @@ def self_test(report: Path) -> int:
                  "menu.html", "menu.js", "menu.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
-        check("bundled supervisor", lambda: supervision.bundled() is not None)
+        if preview_mode.ENABLED:
+            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("no bundled supervisor", lambda: supervision.bundled() is None)
+            check("preview protections", lambda: preview_mode.blocked_setting("shell-confirm") and preview_mode.blocked_setting("update") and preview_mode.blocked_menu("shutdown"))
+        else:
+            check("bundled supervisor", lambda: supervision.bundled() is not None)
         check("SDL3 controllers", _sdl_check)
     check("DPAPI round trip", lambda: secret.reveal(secret.protect("self-test")) == "self-test")
     check("config round trip", _config_round_trip)
@@ -113,8 +118,8 @@ def main() -> None:
 
     log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
-    safe = supervision.safe_mode()
-    if updater.is_frozen():
+    safe = not preview_mode.ENABLED and supervision.safe_mode()
+    if updater.is_frozen() and not preview_mode.ENABLED:
         updater.wait_for_previous(sys.argv)
         # The previous version is deleted only once this one has proved itself (see
         # Api._become_healthy); a new build's first run also keeps the settings from before it.
@@ -133,7 +138,7 @@ def main() -> None:
     # Plain file URL only: WebView2 on Windows reads "?..." as part of the file name.
     api.index_url = INDEX_HTML.as_uri()
     window = webview.create_window(
-        "GameNow", url=api.index_url, js_api=PageApi(api),
+        LAUNCHER_TITLE, url=api.index_url, js_api=PageApi(api),
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window

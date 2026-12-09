@@ -12,7 +12,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from . import win
+from . import preview_mode, win
 
 IS_WINDOWS = win.IS_WINDOWS
 
@@ -516,6 +516,8 @@ def shell_value() -> str:
 def set_shell(command: str | None) -> None:
     """command: run this instead of the Windows desktop at sign-in (this user only).
     None: remove the override, so the normal desktop starts again. Raises OSError."""
+    if preview_mode.ENABLED:
+        raise OSError("Shell changes are disabled in the preview.")
     if not IS_WINDOWS:
         return
     import winreg
@@ -580,7 +582,7 @@ def place_right(hwnd: int, over: int = 0, fraction: float = 0.3, min_width: int 
 # takes the foreground. It is hidden while the menu is open and shown again afterwards. A marker
 # file records that it is hidden, so a crash in between is repaired at the next start.
 
-TASKBAR_MARKER = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow" / "taskbar_hidden"
+TASKBAR_MARKER = preview_mode.app_dir() / "taskbar_hidden"
 
 
 def _taskbars() -> list[int]:
@@ -600,7 +602,7 @@ def _taskbars() -> list[int]:
 
 
 def set_taskbar_visible(visible: bool) -> None:
-    if not IS_WINDOWS:
+    if preview_mode.ENABLED or not IS_WINDOWS:
         return
     user32 = _u32()
     for hwnd in _taskbars():
@@ -617,5 +619,5 @@ def set_taskbar_visible(visible: bool) -> None:
 
 def repair_taskbar() -> None:
     """At startup: show the taskbar again if GameNow last exited while it was hidden."""
-    if TASKBAR_MARKER.exists():
+    if not preview_mode.ENABLED and TASKBAR_MARKER.exists():
         set_taskbar_visible(True)

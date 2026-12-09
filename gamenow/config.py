@@ -8,7 +8,9 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow"
+from . import preview_mode
+
+APP_DIR = preview_mode.app_dir()
 CONFIG_PATH = APP_DIR / "config.json"
 SCHEMA_VERSION = 4  # 3: per-item state under "items"; 4: "uri" tiles (Epic) with an install folder
 ICON_DIR = APP_DIR / "icons512"  # 512 px; the old 128 px "icons" folder is no longer used

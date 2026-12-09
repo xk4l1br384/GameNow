@@ -12,6 +12,7 @@ from .. import (
     items,
     log,
     padmodes,
+    preview_mode,
     safeio,
     sections,
     steam_library,
@@ -52,6 +53,7 @@ class LibraryMixin:
             "shelves": self._compact_shelves(self._home_shelves()),
             "tileSize": self.settings["tile_size"],
             "theme": self.settings["theme"],
+            "preview": preview_mode.ENABLED,
             "dynamicBg": self.settings["dynamic_bg"],
             "textSize": self.settings["text_size"],
             "highContrast": self.settings["high_contrast"],
@@ -86,6 +88,8 @@ class LibraryMixin:
 
     def _items(self, section: str) -> list[dict]:
         items = self._section_items(section)
+        if preview_mode.ENABLED:
+            items = [it for it in items if not preview_mode.blocked_setting(str(it["id"]).removeprefix("action:"))]
         if section in (sections.UTILITIES, sections.SETTINGS):
             items = arrange(items, self.settings["action_order"].get(section, []))
             for item in items:

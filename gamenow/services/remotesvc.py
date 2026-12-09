@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .. import audio, log, qr, remote, sections, system
+from .. import audio, log, preview_mode, qr, remote, sections, system
 
 BUTTONS = {"up", "down", "left", "right", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu"}
 # While an app is in front, the remote's buttons become keys for it.
@@ -23,6 +23,8 @@ class RemoteMixin:
         self._remote: remote.RemoteServer | None = None
 
     def _remote_start(self) -> bool:
+        if preview_mode.ENABLED:
+            return False
         if self._remote is None:
             self._remote = remote.RemoteServer(remote.load_key(self._remote_key_path), {
                 "GET /api/state": lambda body: self.remote_state(),

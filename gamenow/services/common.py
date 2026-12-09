@@ -5,14 +5,14 @@ import base64
 import sys
 from pathlib import Path
 
-from .. import config, padmodes, win
+from .. import config, padmodes, preview_mode, win
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 INDEX_HTML = WEB_DIR / "index.html"
 PAD_JS = WEB_DIR / "pad.js"   # controller layer injected into website windows
 MENU_HTML = WEB_DIR / "menu.html"   # quick menu drawer
-MENU_TITLE = "GameNow Menu"
-LAUNCHER_TITLE = "GameNow"
+MENU_TITLE = "GameNow Preview Menu" if preview_mode.ENABLED else "GameNow Menu"
+LAUNCHER_TITLE = preview_mode.TITLE if preview_mode.ENABLED else "GameNow"
 BOOT_VIDEO = config.APP_DIR / "boot.mp4"   # optional custom startup video
 
 INPUT_LOOP_HIDDEN = 0.03  # seconds, while an app is in front (watching for the quick menu)

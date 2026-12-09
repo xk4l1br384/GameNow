@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .. import preview_mode
+
 if TYPE_CHECKING:
     from ..api import Api
 
@@ -60,6 +62,8 @@ class PageApi:
         return self._api.wifi_networks()
 
     def wifi_connect(self, ssid: str, auth: str, password: str = "") -> dict:
+        if preview_mode.ENABLED:
+            return {"ok": False, "message": "Network changes are disabled in the preview."}
         return self._api.wifi_connect(ssid, auth, password)
 
 

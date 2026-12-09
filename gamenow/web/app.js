@@ -197,6 +197,7 @@
       const selected = !st.moving && data ? currentItems()[st.index] : null;
       const shelfId = data && st.section === 'home' && data.shelves[st.shelf || 0] && data.shelves[st.shelf || 0].id;
       data = fresh;
+      document.body.dataset.preview = data.preview ? 'yes' : 'no';
       syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {

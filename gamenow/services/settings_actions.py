@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from .. import config, griddb, log, padmodes, stock, system, updater, win
-from .. import supervision
+from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
 
@@ -16,6 +16,8 @@ class SettingsMixin:
     """Utilities and Settings cards, startup entry and in-app updates."""
 
     def _run_action(self, action: str) -> dict:
+        if preview_mode.blocked_setting(action):
+            return {"message": "Unavailable in the isolated preview.", "refresh": False}
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
@@ -204,9 +206,11 @@ class SettingsMixin:
         return {"message": "Unknown action."}
 
     def _shell_on(self) -> bool:
-        return "gamenow" in system.shell_value().lower()
+        return not preview_mode.ENABLED and "gamenow" in system.shell_value().lower()
 
     def _toggle_startup(self) -> str:
+        if preview_mode.ENABLED:
+            return "Startup registration is disabled in the preview."
         new_state = not self.startup_on
         try:
             win.set_startup(new_state, (supervision.command("startup") or startup_command()) if new_state else "")
@@ -221,6 +225,8 @@ class SettingsMixin:
 
     def _check_and_update(self, auto: bool) -> None:
         """auto=True: startup check, only reports. auto=False: from Settings, installs when found."""
+        if preview_mode.ENABLED:
+            return
         token = updater.read_token()
         self._set_update_status("Checking...")
         try:

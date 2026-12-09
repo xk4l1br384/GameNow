@@ -95,3 +95,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Control Centre: group labels are readable, long confirmation text wraps, navigation retains focus, and a refresh or reopening requires a fresh confirmation.
 
 - [ ] Open the browser preview with 0, 150, and 1000 games; check sorting, focus, missing art, large text, high contrast and reduced motion before testing the real executable. Preview actions are simulated.
+
+## Packaged preview checks
+- [ ] Run packaged self-test and check all results pass. Close production before preview launch. Check preview badge and separate AppData directory; original config, registry entries, supervisor, updater files and taskbar marker untouched.
+- [ ] Test actual Xbox / DualSense navigation, imports, launch and return, Plex sign-in in separate WebView storage; verify disabled actions cannot modify production. Exit preview normally. Do not install it as the shell.
