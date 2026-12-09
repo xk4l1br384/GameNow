@@ -186,6 +186,8 @@ the next sign-in. If GameNow ever fails to start: press Ctrl+Alt+Delete, open Ta
 
 ## Limitations and things to check on your PC
 
+The full, current list is in `KNOWN_ISSUES.md`. The main points:
+
 This was written on Linux, where the Windows-specific parts can't be run. The pure logic (config,
 navigation, launch watching) is covered by tests, but please verify these on Windows:
 
@@ -207,52 +209,14 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 - **Not built yet:** automatic per-app HDR or resolution changes, and showing the playing track's
   name (Windows Runtime media sessions).
 
-## Files
+## Project documents
 
-| Path | Purpose |
+| File | What it holds |
 |---|---|
-| `GameNow.pyw` | Entry point |
-| `GameNowSupervisor.pyw`, `gamenow/supervisor.py` | The supervisor (watchdog, safe mode, rollback); standard library only |
-| `gamenow/supervision.py` | GameNow's side of it: installing the supervisor, health, update rollback data |
-| `gamenow/safeio.py` | Crash-safe writing of every stored file |
-| `gamenow/secret.py` | DPAPI encryption of stored secrets |
-| `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
-| `gamenow/web_app.py` | Entry point: creates the pywebview window |
-| `gamenow/api.py` | `Api`, the back end the pages call, built from the services below |
-| `gamenow/services/library.py` | State for the page, Home shelves, items and their options, recent play, saving |
-| `gamenow/wifi.py`, `gamenow/services/network.py` | Wi-Fi: nearby networks, joining one (`netsh wlan`, a temporary profile file deleted at once) |
-| `gamenow/bluetooth.py` | Paired Bluetooth devices and their connection state (read-only) |
-| `VALIDATION.md` | Checklist for trying each feature on the Windows PC and TV |
-| `gamenow/profiles.py`, `gamenow/services/profilesvc.py` | Profiles: list, add, switch (restart), remove |
-| `gamenow/services/notices.py` | GameNow's notifications: history, banner, battery and download watcher |
-| `gamenow/captures.py` | Screenshot and clip folders, newest captures |
-| `gamenow/services/storage.py` | The Storage and Captures screens, screenshots |
-| `gamenow/services/cards.py` | The Utilities and Settings cards |
-| `gamenow/services/artwork.py` | Tile icons and artwork (Steam, SteamGridDB, generated icons) |
-| `gamenow/services/importing.py` | Import games, Add game, the program picker |
-| `gamenow/services/playtime.py`, `coop.py`, `ambient.py` | Play time and stats; couch co-op; the screensaver's slides |
-| `gamenow/services/plexsvc.py`, `remotesvc.py` | Plex shelves and linking; the phone remote |
-| `gamenow/services/session.py` | Launching, the launch screen, website windows, hiding and restoring GameNow |
-| `gamenow/services/settings_actions.py` | Utilities and Settings cards, startup entry, in-app updates |
-| `gamenow/gamepads.py` | Controllers: XInput plus SDL3 (PlayStation, Switch and other pads), merged into one |
-| `tools/fetch_sdl.ps1` | Downloads the pinned SDL3 release into `vendor\` and checks its SHA-256 (CI and `build.bat`) |
-| `gamenow/services/inputloop.py` | Controller loop, controller modes, recording menu buttons |
-| `gamenow/services/quickmenu.py` | Quick menu drawer over other apps |
-| `gamenow/services/facades.py` | `PageApi` / `MenuApi`: the only methods each page can call |
-| `gamenow/services/common.py` | Shared constants and small helpers |
-| `gamenow/sections.py` | Rail sections: Games, Apps, Utilities, Settings |
-| `gamenow/launcher.py` | Starts tiles and watches for them to finish |
-| `gamenow/win.py` | Windows APIs: XInput, Steam registry, Big Picture window, startup key |
-| `gamenow/config.py` | Tile, setting and per-item storage in `%APPDATA%\GameNow\config.json` (schema version 4; an older file is copied to `config.v<N>.json` once before it is upgraded) |
-| `gamenow/items.py` | The unified item model: `Item` (category, launch method, controller support, play history, favourite) and `ItemStore` (per-item state) |
-| `gamenow/providers/` | Where items come from: Steam, GameNow's built-in apps, and anything added by hand. New sources plug in here |
-| `gamenow/steam_library.py`, `gamenow/vdf.py` | Steam library import (reads Steam's manifest files) |
-| `gamenow/icons.py`, `make_icon.ps1` | Icon extraction and PNG conversion |
-| `gamenow/hotkey.py` | Ctrl+Alt+G recall hotkey |
-| `gamenow/updater.py` | In-app updates from GitHub Releases |
-| `gamenow/build_info.py` | Build stamp (CI sets it to the commit SHA) |
-| `gamenow/web/index.html`, `gamenow/web/style.css`, `gamenow/web/app.js` | The screen |
-| `gamenow/web/nav.js` | Navigation logic (pure, tested in Node) |
-| `gamenow/web/preview.html`, `gamenow/web/mock.js` | Browser-only preview with sample data (not used by the app) |
-| `requirements.txt` | pywebview and psutil (both bundled into the exe) |
-| `tests/` | Python unit tests and `tests/js/` Node tests |
+| `ARCHITECTURE.md` | How GameNow is built, with a map of every file |
+| `DECISIONS.md` | Why things are the way they are, including approaches that were turned down |
+| `KNOWN_ISSUES.md` | Open bugs, limitations and what is not yet checked on Windows |
+| `ROADMAP.md` | What comes next |
+| `CHANGELOG.md` | What changed, build by build |
+| `VALIDATION.md` | Checklist for trying each feature on the PC and TV |
+| `HANDOFF.md`, `CLAUDE.md`, `AGENTS.md` | Notes for AI coding sessions working on GameNow |

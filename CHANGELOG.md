@@ -1,0 +1,45 @@
+# Changelog
+
+Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
+
+## Unreleased
+- Docs: a project knowledge and handoff set: `CLAUDE.md`, `AGENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `HANDOFF.md` and this changelog. The README's file table moved to `ARCHITECTURE.md`. No application changes.
+
+## 2026-12-09: review roadmap, milestones 24–39
+CI passed for every commit below, and the last one (`61f6588`) passed build and release. None of it has been validated on Windows yet.
+- `61f6588` M39: final validation. Adds `VALIDATION.md`, the Windows checklist.
+- `1ac95f5` M38: quick menu "Wi-Fi and Bluetooth" opens GameNow's screens.
+- `de3aff3` M37: "Recently Added on Plex" Home shelf (`/library/recentlyAdded`; ids `plexr:`).
+- `44005f6`: profiles keep shared data (rollback, remote key, store cache) in the shared folder (`profiles.data_dir`).
+- `5b62b69` M36: profiles (up to 8; switching restarts; per-profile config and Plex).
+- `8976626` M34–35: notification centre (battery low, Steam download finished, screenshot, update). Quick menu Screenshot (Win+PrtScn). Utilities → Captures.
+- `a9af5b6` M33: Settings → Bluetooth (paired devices; pairing in Windows' page with the controller as a mouse).
+- `0d086b0`: Wi-Fi netsh errors are logged without network names.
+- `5587de9` M32: Settings → Wi-Fi (scan, list, join with on-screen-keyboard password; temporary profile XML deleted at once).
+- `10d0c4d` M31: Settings → YouTube: TV interface or website; website fallback when Edge is missing.
+- `73c2d8a` M30: Utilities → Storage (drives, biggest Steam games, Steam download/update progress).
+- `e0aeeca` M29: quick menu Resolution with 15-second auto-revert unless kept.
+- `73aaa69` M28: quick menu Media (play/pause, next, previous via media keys).
+- `82858d5` M27: quick menu "Switch to" (Alt+Tab-style list of other apps).
+- `8dfcc71` M26: accessibility: text size, high contrast, reduce motion, swap A/B.
+- `da6332a` M25: "Controller disconnected" banner.
+- `d59a1ba` M24: SDL3 for PlayStation, Switch and other pads (pinned 3.4.20, SHA-256 checked, bundled; self-test initialises it).
+
+## 2026-12-09: review roadmap, milestones 18–23
+- `d8c4123` M23: `services/library.py` split into cards, artwork, importing, playtime, coop and ambient. `nav.py` and the old `import_steam` were removed.
+- `ad28cbf` M22: performance: shelves sent as ids, icons fetched once (`gnicon:`), no status polling while a game is in front.
+- `47d5801` M20–21: `GameNowSupervisor.exe` (crash and hang recovery, safe mode, View+Menu escape), safe updates with rollback, `--self-test` in CI.
+- `ae509b5` / `8261c01` M19: DPAPI secrets; Plex race fixes (CG-05/06/07); phone-remote hardening (timeouts, connection cap, length checks, home-network only); actions pinned by SHA; least-privilege workflow; hash-locked dependencies.
+- `debc00a` M18: data safety: atomic writes, quarantine and restore of a damaged config (GN-01), ordered saves under one lock (GN-03).
+
+## 2026-12-08 to 2026-12-09: phases 1–3, milestones 1–17
+- `53f1b8c` M17 Plex Watchlist · `3ea7de3` M16 phone remote · `bc02978` M15 screensaver · `76a1181` M14 couch co-op · `62728e7` M13 picker · `19bc78d` M12 play time and stats.
+- `e7f145b` M10 Plex Continue Watching · `0267dfd` M9 RetroArch · `5574bd4` M8 Epic/GOG import · `aa20f82` M7 universal search.
+- `fa10abd` M6 hardware controls · `2658960` M5 mouse fallback and on-screen keyboard · `ce27abc` M4 quick settings · `8e95ce4` M3c on-screen keyboard and program picker · `cfd943a` M3b Home shelves · `2b15435` M3a controller mapping and focus stack · `6ab1244` session manager · `c5e8ad7` item registry, providers, config schema 3 · `514f551` `web_app.py` split into services.
+
+## 2026-11-20 to 2026-12-08: foundation
+- The initial launcher, then a move to an HTML/CSS front end in pywebview.
+- Stock tiles, SteamGridDB artwork, in-app updates from GitHub Releases, a CI exe build.
+- Websites in their own window with controller support.
+- The quick menu, controller mouse/keyboard modes, the launch screen and the Recent shelf.
+- See `git log` before `514f551` for details.

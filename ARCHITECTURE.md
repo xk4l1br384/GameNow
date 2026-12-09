@@ -1,0 +1,193 @@
+# GameNow architecture
+
+How GameNow is built: processes, threads, data, the build pipeline, and where each piece lives.
+User-facing behaviour is described in `README.md`. Why things are built this way is in `DECISIONS.md`.
+
+## Product in one paragraph
+
+GameNow is a controller-first, 10-foot, full-screen launcher for a Windows PC on a TV. The goal is a console-like experience (think PS5) with as little direct contact with Windows as possible.
+
+It covers:
+- games and apps: Steam, Epic, GOG, RetroArch, programs and websites;
+- media: Plex shelves, and YouTube / YouTube Music / Netflix tiles;
+- a quick menu (control centre) that works over games;
+- a phone remote;
+- the PC's settings: Wi-Fi, Bluetooth, display, sound, profiles and accessibility.
+
+It runs on Python 3.12 with pywebview 6 (WebView2) and is shipped as a single PyInstaller exe.
+
+## Processes and windows
+
+```
+GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the Windows shell)
+  └─ GameNow.exe        (PyInstaller one-file; Python + pywebview + psutil + bundled SDL3.dll)
+       ├─ launcher window   web/index.html + app.js   js_api = PageApi
+       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (separate, always-on-top drawer)
+       └─ website windows   one per opened site, NO js_api; web/pad.js injected for controller nav
+```
+
+**Supervisor** (`gamenow/supervisor.py`, entry `GameNowSupervisor.pyw`):
+- Restarts GameNow on a crash. Exit codes: `0` = chosen exit, `75` = restart me, anything else = crash.
+- `Policy`: 3 crashes in 120 s → roll back the update if possible, else safe mode. A crash in safe mode → hand over to the Windows desktop.
+- Hang detection via `IsHungAppWindow` (45 s).
+- Holding View+Menu during the first 5 s goes to the desktop.
+- `roll_back` swaps `GameNow.old.exe` back in, restores `config.pre-update.json`, and records the skipped build.
+- `--self-test` mode is used by CI.
+
+**GameNow's side of supervision** (`gamenow/supervision.py`):
+- Installs the bundled supervisor to `%LOCALAPPDATA%\GameNow\`.
+- Writes `health.json`; a build counts as healthy after `HEALTHY_AFTER = 120` s.
+- Provides `command(mode)` for the startup and shell entries.
+
+**Website windows** have no bridge to Python. Their controller commands are pushed in with `evaluate_js` (`window.__gnPad`).
+
+## The back end: `Api` (`gamenow/api.py`)
+
+`Api` is composed of service mixins in `gamenow/services/` (one responsibility each):
+
+| Mixin | File | Responsibility |
+|---|---|---|
+| LibraryMixin | `library.py` | `state()` for the page, Home shelves (sent as ids; the page expands them), saving |
+| CardsMixin | `cards.py` | Utilities and Settings cards |
+| ArtworkMixin | `artwork.py` | Icons (PowerShell extraction), SteamGridDB art |
+| ImportMixin | `importing.py` | Import (Steam/Epic/GOG/RetroArch checklist), Add game, program picker |
+| PlayTimeMixin | `playtime.py` | Play sessions, stats screen |
+| CoopMixin | `coop.py` | Couch co-op shelf (counts pads) |
+| AmbientMixin | `ambient.py` | Screensaver slides |
+| SessionMixin | `session.py` | `activate()`, launching, launch splash, website windows, hide/restore |
+| SettingsMixin | `settings_actions.py` | `_run_action` for `action:*` ids, startup/shell entries, updates, safe-mode actions |
+| InputMixin | `inputloop.py` | The controller loop (see below) |
+| QuickMenuMixin | `quickmenu.py` | Quick menu items and actions, display/sound hardware, switcher, media keys |
+| PlexMixin | `plexsvc.py` | Plex link (PIN), Continue Watching / Watchlist / Recently Added, web-player sign-in |
+| RemoteMixin | `remotesvc.py` | Phone remote server and pairing |
+| StorageMixin, CapturesMixin | `storage.py` | Storage screen; Captures list, screenshots |
+| NetworkMixin | `network.py` | Wi-Fi screen, Bluetooth screen, Windows Bluetooth page |
+| NoticesMixin | `notices.py` | Notification history and banner; battery and Steam-download watcher |
+| ProfilesMixin | `profilesvc.py` | Profiles list/add/switch/remove |
+
+**Bridges** (`services/facades.py`): `PageApi` and `MenuApi` are allow-lists. pywebview exposes every public attribute of a js_api object, so the pages only ever see these facades, never `Api`. `tests/test_web_api.py` pins the exact method set, so it must be updated whenever a bridge method is added.
+
+**Page → Python conventions:**
+- Most UI actions go through `activate(id)`. Ids look like:
+  - `action:<name>`, sometimes with an argument: `action:capture-open:3`, `action:profile-switch:<id>`;
+  - a tile id;
+  - `plex:`, `plexw:` or `plexr:` items;
+  - `recent:` items.
+- Responses are dicts. `{"open": "<dialog>", ...}` opens a page dialog, `{"message"}` shows a toast, `{"refresh"}` reloads state, `{"splash"}` shows the launch screen.
+- Python → page: `Api._run_js("window.gn && window.gn.<fn>(...)")`.
+- The `window.gn` API includes `onInput`, `refresh`, `toast`, `captured`, `padPresence`, `openScreen`, and others.
+- Quick menu: `window.ov.onInput/open/reload`.
+
+## Threads
+
+Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=False`, as in tests):
+- **input loop:** controller polling; also drives the quick menu, websites and mouse mode;
+- **icon worker** and **art worker**;
+- **Plex loop**;
+- **co-op check** and **notice watcher** (every 30 s);
+- **startup update check**;
+- **remote server**, when enabled;
+- **health timer**, frozen builds only.
+
+Shared state is guarded by one `Api._state_lock` (RLock), and `ItemStore` has its own RLock.
+
+Saves work like this:
+1. `_save` takes a snapshot under the lock and numbers it (`_save_seq`).
+2. It writes under `_write_lock`.
+3. Snapshots older than one already written are dropped.
+4. A failure sets `save_failed` and logs it.
+
+Plex has a generation counter (`_plex_gen`) plus `_plex_lock` and `_plex_refresh_lock`. A refresh started before a link or unlink publishes nothing.
+
+## Input pipeline (`services/inputloop.py`)
+
+1. `gamepads.Controllers.open()` reads XInput (`win.Controller`) and, if `SDL3.dll` loads, SDL3 for non-Xbox pads. SDL skips Xbox types so no pad is read twice. `read()` merges all pads into one `win.Pad` with XInput button bits.
+2. Optional `navinput.swap_ab`, then `navinput.PadPresence`, which raises the disconnected banner after a 1.5 s grace period.
+3. Routing, in order:
+   - recording the quick menu combo (`_capture`);
+   - quick menu open → `window.ov.onInput`;
+   - website window → `WEB_BUTTONS` commands;
+   - an app in front (hidden) → `padmodes` mouse/keyboard mapper (per-item mode; defaults in `DEFAULT_PAD_MODES`) and the watch for the app ending;
+   - otherwise `navinput.NavInput` → `window.gn.onInput`.
+4. The quick menu combo (default View+LB+RB, `settings.menu_buttons`) works everywhere.
+
+Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested in isolation.
+
+## Launching and watching (`launcher.py`, `services/session.py`)
+
+`launcher.launch(tile)` returns `(is_running probe, appear_timeout)`. `RunWatch` turns True once the app has been seen and then stays gone for a grace period, or never appears. The probes are:
+- Steam: the `RunningAppID` registry value plus the install folder (Big Picture: its window title);
+- Store apps: the package folder;
+- Edge profiles: the command line (`cmdline_probe`);
+- programs: pid or folder.
+
+Tile kinds (`config.KINDS`):
+- `BIG_PICTURE`, `STEAM`, `PROGRAM`, `WEB`, `STORE` (AppUserModelID), `TV` (YouTube TV in Edge with a TV user agent) and `URI` (Epic and other launcher links).
+
+Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTube and Netflix.
+
+## Data on disk (`%APPDATA%\GameNow\`, `config.APP_DIR`)
+
+| File | Notes |
+|---|---|
+| `config.json` | Tiles, settings, per-item state (`items`), play log. Schema `SCHEMA_VERSION = 4`. Older files are copied to `config.v<N>.json` before upgrading. |
+| `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
+| `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
+| `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
+| `remote.json`, `steam_store.json`, `health.json`, `supervisor.json`, `config.pre-update.json` | Shared (`Api.data_dir`). |
+| `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
+
+**Writing and secrets:**
+- All writes go through `safeio`: unique temp file, fsync, atomic `os.replace`, a per-path lock.
+- `read_json` reports OK / MISSING / UNREADABLE.
+- Secrets use `secret.protect/reveal` (DPAPI, `dpapi:` prefix; legacy plain values are still read).
+
+## Build, CI and release (`.github/workflows/build-exe.yml`)
+
+Trigger: every push to `ccr-116640f8-8ttxpi` or `main` (the repo's HEAD branch is `ccr-116640f8-8ttxpi`).
+
+The **build job** (windows-latest, Python 3.12) runs these steps:
+1. `pip install --require-hashes -r requirements-lock.txt`.
+2. Python tests: `python -m unittest discover -s tests`.
+3. Node tests: `node --test tests/js/*.test.js`.
+4. Stamp `build_info.py` (`BUILD_ID` = SHA, `BUILD_NUMBER` = run number).
+5. Build `GameNowSupervisor.exe`.
+6. Run `tools/fetch_sdl.ps1` (SDL3 3.4.20 win32-x64, SHA-256 verified, into `vendor\`).
+7. Build `GameNow.exe` with the supervisor, `SDL3.dll`, the SDL licence and `gamenow/web` bundled.
+8. Run `--self-test` on both built exes (imports, web files, bundled supervisor, SDL init, DPAPI, config round trip).
+
+The **release job** (`contents: write`, push only) publishes a release tagged `build-<run>-<sha7>` with `SHA256:` in the notes.
+
+Workflow permissions default to `contents: read`, and actions are pinned by commit SHA.
+
+The in-app updater (`updater.py`, repo `xk4l1br384/GameNow`):
+- installs the latest release;
+- never downgrades (`is_newer` compares build numbers);
+- requires the checksum;
+- keeps `GameNow.old.exe` until the new build is healthy.
+
+When supervised, the install exits with code 75.
+
+`build.bat` mirrors CI for a local Windows build.
+
+## Module map
+
+| Path | Purpose |
+|---|---|
+| `GameNow.pyw`, `gamenow/web_app.py` | Entry point: `main()` (profile config path, window, `--self-test`, restart when unsupervised) |
+| `GameNowSupervisor.pyw`, `gamenow/supervisor.py`, `gamenow/supervision.py` | Watchdog, safe mode, rollback; GameNow's side of it |
+| `gamenow/api.py`, `gamenow/services/*` | Back end (see the table above); `services/common.py` holds shared constants |
+| `gamenow/config.py`, `items.py`, `safeio.py`, `secret.py`, `profiles.py` | Storage model, per-item state, crash-safe IO, DPAPI, profiles |
+| `gamenow/win.py`, `system.py`, `display.py`, `audio.py`, `hotkey.py`, `telemetry.py` | Windows APIs via ctypes: XInput, Steam registry, windows/processes, SendInput, power, refresh/resolution/HDR, Core Audio, Ctrl+Alt+G recall, perf counters |
+| `gamenow/gamepads.py` | XInput + SDL3 controllers |
+| `gamenow/navinput.py`, `padmodes.py` | Pure input logic: navigation, presence, swap A/B; mouse/keyboard modes, combo labels |
+| `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
+| `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
+| `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
+| `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
+| `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
+| `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
+| `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
+| `gamenow/web/` | `index.html`, `style.css`, `app.js` (main page, about 2,000 lines), `nav.js`, `osk.js`, `search.js`, `pick.js` (pure, Node-tested), `menu.*` (quick menu), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` (browser preview only) |
+| `tools/fetch_sdl.ps1` | Pinned SDL3 download |
+| `tests/`, `tests/js/` | unittest suites; Node tests |
