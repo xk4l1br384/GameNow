@@ -2,7 +2,7 @@
 rem Builds dist\GameNow.exe (single file, no console window).
 rem Run from the GameNow folder on a Windows PC with Python 3.10+ installed.
 
-py -m pip install --upgrade pyinstaller -r requirements.txt || goto :error
+py -m pip install --require-hashes -r requirements-lock.txt || goto :error
 
 py -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx ^
   --name GameNow ^

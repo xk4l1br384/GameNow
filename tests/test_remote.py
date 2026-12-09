@@ -96,6 +96,71 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/boom", {})[0], 500)
         self.assertEqual(self.req("GET", "/api/state")[0], 200)   # still serving
 
+    def test_malformed_lengths_are_refused(self):
+        for bad in ("abc", "-1", "1e3", "+5"):
+            status = self.raw(f"POST /api/press HTTP/1.1\r\nHost: x\r\nX-GameNow-Key: {'k' * 22}\r\n"
+                              f"Content-Length: {bad}\r\n\r\n")
+            self.assertIn(status, ("400", "closed"), bad)
+        self.assertEqual(self.req("GET", "/api/state")[0], 200)
+
+    def raw(self, text):
+        import socket
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            s.sendall(text.encode())
+            data = s.recv(100)
+            return data.split(b" ")[1].decode() if data else "closed"
+        finally:
+            s.close()
+
+    def test_idle_connections_are_dropped(self):
+        import socket
+        import time as _time
+        from gamenow import remote as r
+        with mock.patch.object(r, "REQUEST_TIMEOUT", 1):
+            srv = r.RemoteServer("k" * 22, {}, ports=range(47860, 47870))
+            port = srv.start("127.0.0.1")
+            try:
+                s = socket.create_connection(("127.0.0.1", port), timeout=5)
+                t = _time.monotonic()
+                self.assertEqual(s.recv(10), b"")     # closed by the server
+                self.assertLess(_time.monotonic() - t, 4)
+                s.close()
+            finally:
+                srv.stop()
+
+    def test_connection_cap(self):
+        import socket
+        from gamenow import remote as r
+        with mock.patch.object(r, "MAX_CONNECTIONS", 2), mock.patch.object(r, "REQUEST_TIMEOUT", 3):
+            srv = r.RemoteServer("k" * 22, {"GET /api/state": lambda b: {}}, ports=range(47870, 47880))
+            port = srv.start("127.0.0.1")
+            try:
+                held = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+                import time as _time
+                _time.sleep(0.3)
+                extra = socket.create_connection(("127.0.0.1", port), timeout=3)
+                self.assertEqual(extra.recv(10), b"")   # refused while both slots are busy
+                for s in held + [extra]:
+                    s.close()
+            finally:
+                srv.stop()
+
+    def test_home_network_only(self):
+        from collections import namedtuple
+        from gamenow import remote as r
+        Addr = namedtuple("Addr", "family address netmask broadcast ptp")
+        nics = {"Wi-Fi": [Addr(2, "192.168.1.23", "255.255.255.0", None, None)],
+                "vEthernet (WSL)": [Addr(2, "172.20.0.1", "255.255.240.0", None, None)]}
+        nets = r.home_networks("192.168.1.23", nics)
+        self.assertEqual([str(n) for n in nets], ["192.168.1.0/24"])
+        self.assertTrue(r.allowed_client("192.168.1.40", nets))
+        self.assertTrue(r.allowed_client("127.0.0.1", nets))
+        self.assertFalse(r.allowed_client("172.20.5.5", nets))     # the WSL machine
+        self.assertFalse(r.allowed_client("10.8.0.2", nets))       # a VPN peer
+        self.assertTrue(r.allowed_client("10.8.0.2", []))          # unknown network: private is allowed
+        self.assertEqual(r.home_networks("", nics), [])
+
     def test_only_home_network_clients(self):
         for ok in ("192.168.1.20", "10.0.0.4", "172.16.5.5", "127.0.0.1", "::1", "fe80::1%3", "::ffff:192.168.1.2"):
             self.assertTrue(remote.allowed_client(ok), ok)

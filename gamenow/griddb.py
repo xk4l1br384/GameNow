@@ -30,15 +30,16 @@ class GridDBError(Exception):
 
 
 def read_key(path: Path = KEY_PATH) -> str:
+    from . import secret
     try:
-        return path.read_text(encoding="utf-8").strip()
+        return secret.reveal(path.read_text(encoding="utf-8").strip()) or ""
     except OSError:
         return ""
 
 
 def save_key(key: str, path: Path = KEY_PATH) -> None:
-    from . import safeio
-    safeio.write_text(path, key.strip())
+    from . import safeio, secret
+    safeio.write_text(path, secret.protect(key.strip()))
 
 
 def _get_json(url: str, key: str, timeout: float = 15) -> object:

@@ -45,7 +45,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 3. Run `GameNow.pyw` by double-clicking it (it uses `pythonw.exe`, so no console window).
 4. Select **Start with Windows: Off** to turn it on. It will now launch at each sign-in.
 
-Install the dependencies: `py -m pip install -r requirements.txt` (pywebview for the screen, psutil for detecting launcher-based games). The screen uses Microsoft Edge WebView2, which ships with Windows 11.
+Install the dependencies: `py -m pip install --require-hashes -r requirements-lock.txt` (exact, hash-checked versions; `requirements.txt` gives the supported ranges) (pywebview for the screen, psutil for detecting launcher-based games). The screen uses Microsoft Edge WebView2, which ships with Windows 11.
 
 Tests: `python -m unittest discover -s tests` and `node --test tests/js/nav.test.js`.
 

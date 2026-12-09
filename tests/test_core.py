@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamenow import config, launcher, nav
+from gamenow import config, launcher
 
 
 class ConfigTests(unittest.TestCase):
@@ -73,26 +73,6 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.parse_appid("steam://rungameid/1245620"), "1245620")
         self.assertEqual(config.parse_appid("https://store.steampowered.com/app/1245620/Elden_Ring/"), "1245620")
         self.assertEqual(config.parse_appid("hello"), "")
-
-
-class NavTests(unittest.TestCase):
-    def test_move_within_grid(self):
-        self.assertEqual(nav.move(0, 10, 4, 1, 0), 1)
-        self.assertEqual(nav.move(0, 10, 4, 0, 1), 4)
-
-    def test_clamps_at_edges(self):
-        self.assertEqual(nav.move(0, 10, 4, -1, 0), 0)
-        self.assertEqual(nav.move(0, 10, 4, 0, -1), 0)
-        self.assertEqual(nav.move(3, 10, 4, 1, 0), 3)
-
-    def test_partial_last_row_lands_on_last_item(self):
-        # 10 items, 4 columns: rows are [0-3], [4-7], [8-9]. Down from 7 has no tile at 11.
-        self.assertEqual(nav.move(7, 10, 4, 0, 1), 9)
-        self.assertEqual(nav.move(9, 10, 4, 1, 0), 9)
-
-    def test_empty_and_single(self):
-        self.assertEqual(nav.move(0, 0, 4, 1, 1), 0)
-        self.assertEqual(nav.move(0, 1, 4, 1, 1), 0)
 
 
 class FakeClock:

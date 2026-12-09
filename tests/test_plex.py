@@ -1,4 +1,6 @@
 import json
+import os
+import threading
 import tempfile
 import time
 import unittest
@@ -281,3 +283,119 @@ class ServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RaceTests(unittest.TestCase):
+    """CG-05, CG-06, CG-07 and the two related findings (two refreshes at once; unlink keeps
+    posters)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+        self.api._run_js = lambda s: None
+        self.fetch = lambda url: b"\xff\xd8jpeg"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_cancel_during_the_check_wins(self):
+        self.api._plex_pin = {"id": 777, "code": "K7QD", "until": time.monotonic() + 600}
+
+        def check(client, pin):
+            self.api.activate("action:plex-cancel")   # pressed while the request is out
+            return "user-token"
+        with mock.patch.object(self.api, "_plex_refresh") as refresh:
+            self.api._plex_wait_for_link(777, poll=0, check=check)
+        self.assertFalse(plex.linked(self.api._plex_store))
+        refresh.assert_not_called()
+
+    def test_unlink_during_a_refresh_is_never_undone(self):
+        plex.save({"client_id": "c", "token": "user-token"}, self.api._plex_store)
+        http = FakeHttp()
+        real = http.__call__
+
+        def racing(method, url, hdrs, timeout=10):
+            if "resources" in url:
+                self.api.activate("action:plex-unlink")
+            return real(method, url, hdrs, timeout)
+        self.api._plex_refresh(racing, self.fetch)
+        self.assertFalse(plex.load(self.api._plex_store).get("token"))
+        self.assertEqual((self.api.plex_shelf(), self.api.plex_watchlist()), ([], []))
+
+    def test_relink_during_a_refresh_publishes_only_the_new_account(self):
+        plex.save({"client_id": "c", "token": "user-token", "server": {"name": "Old", "machine": "abc123",
+                   "token": "server-token", "uri": "http://192.168.1.5:32400"}}, self.api._plex_store)
+        http = FakeHttp()
+        real = http.__call__
+
+        def racing(method, url, hdrs, timeout=10):
+            if "continueWatching" in url:
+                with self.api._plex_lock:   # another account linked meanwhile
+                    self.api._plex_gen += 1
+            return real(method, url, hdrs, timeout)
+        self.api._plex_refresh(racing, self.fetch)
+        self.assertEqual(self.api.plex_shelf(), [])
+
+    def test_one_refresh_at_a_time(self):
+        plex.save({"client_id": "c", "token": "user-token"}, self.api._plex_store)
+        inside, peak = [0], [0]
+        lock = threading.Lock()
+        http = FakeHttp()
+        real = http.__call__
+
+        def counting(method, url, hdrs, timeout=10):
+            return real(method, url, hdrs, timeout)
+
+        original = self.api._plex_refresh_once
+
+        def tracked(h, f):
+            with lock:
+                inside[0] += 1
+                peak[0] = max(peak[0], inside[0])
+            time.sleep(0.05)
+            try:
+                return original(h, f)
+            finally:
+                with lock:
+                    inside[0] -= 1
+        with mock.patch.object(self.api, "_plex_refresh_once", side_effect=tracked):
+            threads = [threading.Thread(target=self.api._plex_refresh, args=(counting, self.fetch)) for _ in range(3)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+        self.assertEqual(peak[0], 1)
+
+    def test_offline_watchlist_keeps_its_artwork(self):
+        plex.save({"client_id": "c", "token": "user-token"}, self.api._plex_store)
+        http = FakeHttp()
+        self.api._plex_refresh(http, self.fetch)
+        old = time.time() - 8 * 86400
+        for p in self.api._plex_art.glob("*.jpg"):
+            os.utime(p, (old, old))
+        http.watchlist_down = True
+        self.api._plex_refresh(http, self.fetch)
+        for card in self.api.plex_watchlist():
+            self.assertTrue(all(p.exists() for p in self.api._plex_art_paths[card["id"]]), card["name"])
+
+    def test_reused_artwork_counts_as_recent(self):
+        art = Path(self._tmp.name) / "art"
+        path = plex.cache_image("https://x.plex.tv/a.jpg", "a", art, self.fetch)
+        old = time.time() - 30 * 86400
+        os.utime(path, (old, old))
+        plex.cache_image("https://x.plex.tv/a.jpg", "a", art, self.fetch)
+        plex.prune_images(set(), art)
+        self.assertTrue(path.exists())
+
+    def test_unlink_removes_the_accounts_posters(self):
+        plex.save({"client_id": "c", "token": "user-token"}, self.api._plex_store)
+        self.api._plex_refresh(FakeHttp(), self.fetch)
+        self.assertTrue(list(self.api._plex_art.glob("*.jpg")))
+        self.api.activate("action:plex-unlink")
+        self.assertEqual(list(self.api._plex_art.glob("*.jpg")), [])
+
+    def test_watchlist_artwork_only_from_plex_hosts(self):
+        self.assertTrue(plex.is_plex_image_host("https://metadata-static.plex.tv/a/p.jpg"))
+        for bad in ("http://metadata-static.plex.tv/a.jpg", "https://plex.tv.evil.example/a.jpg",
+                    "https://192.168.1.1/admin", "file:///C:/x.jpg"):
+            self.assertFalse(plex.is_plex_image_host(bad), bad)
+        server = {"uri": "http://s", "token": "t", "machine": "m"}
+        self.assertIsNone(self.api._plex_image(server, "https://192.168.1.1/x.jpg", 10, 10, self.fetch))

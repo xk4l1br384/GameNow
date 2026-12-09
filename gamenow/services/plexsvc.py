@@ -26,6 +26,13 @@ class PlexMixin:
         self._plex_pin: dict | None = None     # the code being entered, while linking
         self._plex_wake = threading.Event()
         self._plex_token_for_web: str | None = None
+        self._plex_art_paths: dict[str, list] = {}   # item id -> its cached artwork files
+        # Linking and unlinking bump the generation; a refresh started under an older one
+        # publishes nothing and writes nothing (an unlink is never undone by it). One refresh
+        # runs at a time.
+        self._plex_gen = 0
+        self._plex_lock = threading.Lock()
+        self._plex_refresh_lock = threading.Lock()
 
     # --- what the page sees ----------------------------------------------------------------
 
@@ -64,11 +71,17 @@ class PlexMixin:
             log.write("plex: link code shown")
             return {"open": "plexlink", "code": pin["code"], "url": plex.LINK_URL, "refresh": False}
         if action == "plex-cancel":
-            self._plex_pin = None
+            with self._plex_lock:
+                self._plex_pin = None
             return {}
         if action == "plex-unlink":
-            plex.unlink(self._plex_store)
-            self._plex_cards, self._plex_urls, self._plex_watchlist = [], {}, []
+            with self._plex_lock:
+                self._plex_gen += 1
+                self._plex_pin = None
+                plex.unlink(self._plex_store)
+                self._plex_cards, self._plex_urls, self._plex_watchlist = [], {}, []
+                self._plex_art_paths = {}
+            plex.clear_images(self._plex_art)   # the account's posters go too
             log.write("plex: unlinked")
             return {"message": "Plex unlinked."}
         return {"message": "Unknown action."}
@@ -86,11 +99,19 @@ class PlexMixin:
             except (OSError, ValueError, urllib.error.URLError):
                 token = None
             if token:
-                self._plex_pin = None
-                data = plex.load(self._plex_store)
-                data.update({"client_id": client, "token": token})
-                data.pop("server", None)
-                plex.save(data, self._plex_store)
+                # Cancel may have been pressed while that request was out: check, and store
+                # the token, in one step under the lock.
+                with self._plex_lock:
+                    if self._plex_pin is None or self._plex_pin["id"] != pin_id:
+                        log.write("plex: linking was cancelled; the code's answer is ignored")
+                        return
+                    self._plex_pin = None
+                    self._plex_gen += 1
+
+                    def link(data):
+                        data.update({"client_id": client, "token": token})
+                        data.pop("server", None)
+                    plex.update(link, self._plex_store)
                 log.write("plex: linked")
                 self._plex_refresh()
                 server = (plex.load(self._plex_store).get("server") or {}).get("name")
@@ -111,6 +132,11 @@ class PlexMixin:
 
     def _plex_refresh(self, http=plex.http_json, fetch=None) -> None:
         """Read Continue Watching from the server, finding it again if its address changed."""
+        with self._plex_refresh_lock:
+            self._plex_refresh_once(http, fetch)
+
+    def _plex_refresh_once(self, http, fetch) -> None:
+        gen = self._plex_gen
         data = plex.load(self._plex_store)
         token, client = data.get("token"), data.get("client_id")
         if not token or not client:
@@ -124,8 +150,8 @@ class PlexMixin:
                 server = self._plex_find_server(client, token, http, (server or {}).get("machine"))
                 if server is None:
                     break
-                data["server"] = server
-                plex.save(data, self._plex_store)
+                if not self._plex_store_server(server, token, gen):
+                    return   # unlinked or relinked meanwhile: this refresh is stale
             try:
                 items = plex.continue_watching(server["uri"], client, server["token"], http)
                 if items or attempt:
@@ -135,7 +161,7 @@ class PlexMixin:
         if items is None:
             log.write("plex: server not reachable")
             return   # keep showing the last list
-        cards, urls, keep = [], {}, set()
+        cards, urls, keep, art = [], {}, set(), {}
         for meta in items[:20]:
             c = plex.card(meta)
             if not c["key"] or not c["name"]:
@@ -143,7 +169,8 @@ class PlexMixin:
             item_id = f"plex:{c['key']}"
             poster = self._plex_image(server, c["poster"], 360, 540, fetch)
             hero = self._plex_image(server, c["art"], 1280, 720, fetch)
-            keep.update(p for p in (poster, hero) if p is not None)
+            art[item_id] = [p for p in (poster, hero) if p is not None]
+            keep.update(art[item_id])
             cards.append({
                 "id": item_id, "kind": "plex", "name": c["name"], "subtitle": c["subtitle"],
                 "description": c["episodeTitle"] if c["episodeTitle"] != c["name"] else "",
@@ -153,16 +180,35 @@ class PlexMixin:
                 "category": "video", "provider": "plex", "fixed": True,
             })
             urls[item_id] = plex.web_url(server["machine"], c["key"])
-        watch, watch_urls = self._plex_read_watchlist(client, token, server, http, fetch, keep)
+        watch, watch_urls = self._plex_read_watchlist(client, token, server, http, fetch, keep, art)
+        with self._plex_lock:
+            if self._plex_gen != gen:
+                return   # unlinked or relinked while this ran: publish nothing
+            if watch is None:   # plex.tv did not answer: the kept watchlist keeps its artwork
+                for c in self._plex_watchlist:
+                    art[c["id"]] = self._plex_art_paths.get(c["id"], [])
+                    keep.update(art[c["id"]])
+            changed = cards != self._plex_cards or (watch is not None and watch != self._plex_watchlist)
+            self._plex_set(cards, {**urls, **watch_urls})
+            if watch is not None:
+                self._plex_watchlist = watch
+            self._plex_art_paths = art
         plex.prune_images(keep, self._plex_art)
-        changed = cards != self._plex_cards or (watch is not None and watch != self._plex_watchlist)
-        self._plex_set(cards, {**urls, **watch_urls})
-        if watch is not None:
-            self._plex_watchlist = watch
         if changed:
             self._run_js("window.gn && window.gn.refresh()")
 
-    def _plex_read_watchlist(self, client, token, server, http, fetch, keep):
+    def _plex_store_server(self, server: dict, token: str, gen: int) -> bool:
+        """Remember the server, but only for the account this refresh started with."""
+        def change(data):
+            if self._plex_gen != gen or data.get("token") != token:
+                return False
+            data["server"] = server
+        with self._plex_lock:
+            if self._plex_gen != gen:
+                return False
+            return plex.update(change, self._plex_store).get("server") == server
+
+    def _plex_read_watchlist(self, client, token, server, http, fetch, keep, art):
         """(cards, urls) for the Watchlist shelf; (None, kept urls) when plex.tv did not answer,
         so the last list stays."""
         try:
@@ -179,7 +225,8 @@ class PlexMixin:
             item_id = f"plexw:{c['key']}"
             poster = self._plex_image(server, c["poster"], 360, 540, fetch)
             hero = self._plex_image(server, c["art"], 1280, 720, fetch)
-            keep.update(p for p in (poster, hero) if p is not None)
+            art[item_id] = [p for p in (poster, hero) if p is not None]
+            keep.update(art[item_id])
             cards.append({
                 "id": item_id, "kind": "plex", "name": c["name"], "subtitle": c["subtitle"],
                 "description": "In your Plex library." if local else "Not on your server: opens Plex's page for it.",
@@ -214,7 +261,11 @@ class PlexMixin:
         if not path:
             return None
         if path.startswith(("http://", "https://")):
-            url = path   # plex.tv's own artwork (watchlist): public, and never given the token
+            # plex.tv's own artwork (watchlist): public, never given the token, and only from
+            # Plex's own hosts (the address comes from a web response).
+            if not plex.is_plex_image_host(path):
+                return None
+            url = path
         else:
             url = plex.image_url(server["uri"], server["token"], path, width, height)
         return plex.cache_image(url, f"{server['machine']}{path}{width}", self._plex_art, fetch)

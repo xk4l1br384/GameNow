@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -19,7 +20,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import config, log, safeio
+from . import config, log, safeio, secret
 
 PLEX_TV = "https://plex.tv"
 LINK_URL = "plex.tv/link"
@@ -35,16 +36,33 @@ _lock = threading.Lock()
 
 
 def load(path: Path = STORE_PATH) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    """plex.json with its tokens decrypted (secret.py)."""
+    data, _ = safeio.read_json(path)
+    if not isinstance(data, dict):
         return {}
+    if data.get("token"):
+        data["token"] = secret.reveal(data["token"])
+        if data["token"] is None:   # encrypted for another user or PC: link again
+            data.pop("token")
+    server = data.get("server")
+    if isinstance(server, dict) and server.get("token"):
+        server["token"] = secret.reveal(server["token"]) or ""
+    return data
+
+
+def _sealed(data: dict) -> dict:
+    """A copy with the account and server tokens encrypted for storage."""
+    out = dict(data)
+    if out.get("token"):
+        out["token"] = secret.protect(out["token"])
+    if isinstance(out.get("server"), dict) and out["server"].get("token"):
+        out["server"] = {**out["server"], "token": secret.protect(out["server"]["token"])}
+    return out
 
 
 def save(data: dict, path: Path = STORE_PATH) -> None:
     with _lock:
-        safeio.write_json(path, data)
+        safeio.write_json(path, _sealed(data))
 
 
 def update(change, path: Path = STORE_PATH) -> dict:
@@ -54,7 +72,7 @@ def update(change, path: Path = STORE_PATH) -> dict:
         data = load(path)
         if change(data) is False:
             return data
-        safeio.write_json(path, data)
+        safeio.write_json(path, _sealed(data))
         return data
 
 
@@ -269,6 +287,10 @@ def cache_image(url: str, name: str, art_dir: Path = ART_DIR, fetch=None) -> Pat
     """Download an image once (posters stay local, so the page never sees the token)."""
     dest = art_dir / f"{hashlib.sha1(name.encode('utf-8')).hexdigest()[:16]}.jpg"
     if dest.exists():
+        try:
+            os.utime(dest, None)   # in use: the week before clean-up starts again
+        except OSError:
+            pass
         return dest
     try:
         art_dir.mkdir(parents=True, exist_ok=True)
@@ -282,6 +304,22 @@ def cache_image(url: str, name: str, art_dir: Path = ART_DIR, fetch=None) -> Pat
     except (OSError, ValueError, urllib.error.URLError) as exc:
         log.write(f"plex: could not fetch artwork: {exc}")
         return None
+
+
+def is_plex_image_host(url: str) -> bool:
+    """Artwork addresses from plex.tv must point at Plex's own HTTPS hosts."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (host == "plex.tv" or host.endswith(".plex.tv"))
+
+
+def clear_images(art_dir: Path = ART_DIR) -> None:
+    """Remove all cached Plex artwork (when the account is unlinked)."""
+    try:
+        for path in art_dir.glob("*.jpg"):
+            path.unlink()
+    except OSError:
+        pass
 
 
 def prune_images(keep: set[Path], art_dir: Path = ART_DIR, older_than: float = 7 * 86400) -> None:

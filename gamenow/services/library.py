@@ -561,29 +561,6 @@ class LibraryMixin:
             self._uri_cache[path] = cached
         return cached[1]
 
-    def import_steam(self) -> str:
-        steam_root = win.steam_path()
-        if steam_root is None:
-            return "Steam was not found on this PC."
-        games = [(t.target, t.name) for t in self.registry.get("steam").discover()]
-        known = {t.target for t in self.tiles if t.kind == config.STEAM}
-        added = []
-        for appid, name in games:
-            if appid in known:
-                continue
-            tile = config.Tile(config.STEAM, name, appid, self._next_color())
-            self.tiles.append(tile)
-            added.append(tile)
-            known.add(appid)
-        if added:
-            self._save()
-            for tile in added:
-                self._queue_icon(tile)
-                self._queue_art(tile)
-        return f"Found {len(games)} installed game(s). Added {len(added)} new."
-
-    # --- Import games: Steam, Epic and GOG, chosen from a checklist ---------------------------
-
     def _discovered(self) -> list[tuple[str, config.Tile]]:
         """(source label, tile) for every game the stores report as installed."""
         found = []

@@ -22,7 +22,6 @@ SETTINGS = "settings"
 ORDER = (HOME, GAMES, APPS, UTILITIES, SETTINGS)
 TITLES = {HOME: "Home", RECENT: "Recent", GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
 
-UTILITY_ACTIONS = (("import", "Import games"), ("add", "Add game"))
 SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("exit", "Exit GameNow"))
 
 
