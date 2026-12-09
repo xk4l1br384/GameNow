@@ -3,6 +3,7 @@
   const NAV = window.GN_NAV;
   const OSK = window.GN_OSK;
   const SEARCH = window.GN_SEARCH;
+  const PICK = window.GN_PICK;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -17,6 +18,7 @@
   const ACTION_ICONS = {
     import: '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
     add: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>',
+    pick: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/><circle cx="8.5" cy="15.5" r="1.3"/>',
     art: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5.5-5.5L5 20"/>',
     size: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 13v3h3M16 11V8h-3M8 16l3.5-3.5M16 8l-3.5 3.5"/>',
     theme: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -288,6 +290,7 @@
         if (r.open === 'import') return openImport();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
+        if (r.open === 'pick') return openPick();
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -1019,6 +1022,79 @@
     return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
+  // --- What should I play? ---------------------------------------------------------------
+  // A reel of covers spins and lands on the pick. A plays it, X spins again, left/right
+  // changes the filter, B closes.
+
+  const REEL = 22;          // covers in the reel; the pick lands at REEL_AT
+  const REEL_AT = 17;
+
+  function openPick() {
+    const now = Date.now() / 1000;
+    modal = { kind: 'pick', filters: PICK.filters(data.items, now), filter: 0, chosen: null, reel: [], spin: 0 };
+    spinPick();
+  }
+
+  function spinPick() {
+    const now = Date.now() / 1000;
+    const filter = modal.filters[modal.filter].id;
+    const list = PICK.candidates(data.items, filter, now);
+    const chosen = PICK.pick(list, now, Math.random, modal.chosen && modal.chosen.id);
+    modal.chosen = chosen;
+    modal.reel = [];
+    if (chosen) {
+      for (let i = 0; i < REEL; i++) modal.reel.push(i === REEL_AT ? chosen : list[Math.floor(Math.random() * list.length)]);
+    }
+    modal.spin += 1;
+    renderModal();
+    const reel = $('modalCard').querySelector('.reel-track');
+    if (!reel) return;
+    const spin = modal.spin;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!modal || modal.kind !== 'pick' || modal.spin !== spin) return;
+      const item = reel.children[REEL_AT];
+      const view = reel.parentElement;
+      const target = item.offsetLeft + item.offsetWidth / 2 - view.clientWidth / 2;
+      reel.classList.add('spinning');
+      reel.style.transform = `translateX(${-target}px)`;
+      setTimeout(() => {
+        if (modal && modal.kind === 'pick' && modal.spin === spin) {
+          item.classList.add('landed');
+          $('modalCard').querySelector('.pick-result').classList.add('show');
+          sound('select');
+        }
+      }, 1700);
+    }));
+  }
+
+  function handlePick(name) {
+    if (name === 'b') return closeModal();
+    if (name === 'x') return spinPick();
+    if ((name === 'left' || name === 'right') && modal.filters.length > 1) {
+      const n = modal.filters.length;
+      modal.filter = (modal.filter + (name === 'left' ? n - 1 : 1)) % n;
+      modal.chosen = null;
+      return spinPick();
+    }
+    if (name === 'a' && modal.chosen) return openResult(modal.chosen);
+  }
+
+  function renderPick() {
+    const f = modal.filters[modal.filter];
+    const chips = `<div class="pick-filter">${modal.filters.length > 1 ? '<span>◀</span>' : ''}<b>${esc(f.label)}</b>` +
+      `${modal.filters.length > 1 ? '<span>▶</span>' : ''}</div>`;
+    if (!modal.chosen) {
+      return `<h3>What should I play?</h3>${chips}<p class="picker-empty">No games match. Try another filter, or import some games.</p>`;
+    }
+    const covers = modal.reel.map((it) =>
+      `<div class="reel-card" style="--c:${esc(it.color || '#1a9fff')}">` +
+      (it.icon ? `<img src="${esc(it.icon)}" alt="">` : `<span>${esc(initials(it.name))}</span>`) + `</div>`).join('');
+    const c = modal.chosen;
+    const now = Date.now() / 1000;
+    return `<h3>What should I play?</h3>${chips}<div class="reel"><div class="reel-track">${covers}</div></div>` +
+      `<div class="pick-result"><b>${esc(c.name)}</b><span>${esc([c.subtitle, PICK.reason(c, now)].filter(Boolean).join(' · '))}</span></div>`;
+  }
+
   // --- Play time ------------------------------------------------------------------------
 
   function openStats(data) {
@@ -1248,6 +1324,11 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats') return [['b', 'Close']];
+    if (modal.kind === 'pick') {
+      const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
+      if (modal.filters.length > 1) parts.push(['leftright', 'Filter']);
+      return parts.concat([['b', 'Close']]);
+    }
     return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
   }
 
@@ -1287,6 +1368,8 @@
       body = renderImport();
     } else if (modal.kind === 'stats') {
       body = renderStats();
+    } else if (modal.kind === 'pick') {
+      body = renderPick();
     } else if (modal.kind === 'plexlink') {
       body = `<h3>Link Plex</h3><p>On your phone or computer, go to <b>${esc(modal.url)}</b>, ` +
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
@@ -1303,7 +1386,7 @@
         `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'pick');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -1351,6 +1434,7 @@
     if (modal.osk) return handleOsk(name);
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats') return (name === 'a' || name === 'b') ? closeModal() : undefined;
+    if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);

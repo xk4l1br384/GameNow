@@ -53,7 +53,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(games[0]["name"], "Steam Big Picture")
         self.assertEqual(games[0]["kind"], "tile")
         self.assertEqual({a["id"] for a in state["items"]["utilities"]},
-                         {"action:import", "action:add", "action:stats", "action:art"})
+                         {"action:import", "action:add", "action:pick", "action:stats", "action:art"})
         self.assertEqual(state["tileSize"], "large")
 
     def test_add_steam_and_program_go_to_right_sections(self):

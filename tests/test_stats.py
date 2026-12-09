@@ -158,3 +158,25 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PickFieldsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_fields_and_home_card(self):
+        self.api.add_tile("steam", "1001", "Neon Drift")
+        self.api.add_tile("steam", "1002", "Iron Hollow")
+        tile = next(t for t in self.api.tiles if t.target == "1001")
+        self.api._steam_played = {"1001": 1_700_000_000}
+        stats.add_session(self.api.playlog, tile.id, 600)
+        stats.add_session(self.api.playlog, tile.id, 1200)
+        item = next(i for i in self.api.state()["items"]["games"] if i["id"] == tile.id)
+        self.assertEqual((item["lastPlayed"], item["avgSession"]), (1_700_000_000, 900))
+        first = self.api.state()["shelves"][0]
+        self.assertEqual(first["items"][-1]["id"], "action:pick")
+        self.assertEqual(self.api.activate("action:pick")["open"], "pick")

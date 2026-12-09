@@ -100,8 +100,15 @@ class LibraryMixin:
             if system:
                 card["system"] = system
             cards.append((card, played))
-        return sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
-                                     watching=self.plex_shelf())
+        shelves = sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
+                                        watching=self.plex_shelf())
+        # "What should I play?" at the end of the first shelf, once there are games to pick from.
+        if shelves and sum(1 for t in self.tiles if sections.section_of(t) == sections.GAMES) >= 2:
+            shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
+                                        "subtitle": "What should I play?", "kicker": "Utility",
+                                        "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
+                                        "description": "Picks one of your games for you."})
+        return shelves
 
     def _section_items(self, section: str) -> list[dict]:
         if section == sections.HOME:
@@ -121,6 +128,11 @@ class LibraryMixin:
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
                  "color": "#2de2a6"},
+                {"id": "action:pick", "kind": "action", "name": "What should I play?",
+                 "subtitle": "Let GameNow choose", "kicker": "Utility", "glyph": "\u2684",
+                 "description": "Picks one of your games for you, leaning towards ones you haven't "
+                                "played in a while.",
+                 "color": "#7e57c2"},
                 {"id": "action:stats", "kind": "action", "name": "Play time",
                  "subtitle": self._week_subtitle(), "kicker": "Utility", "glyph": "\u25F7",
                  "description": "How long you have played this week, your most-played games and "
@@ -260,7 +272,10 @@ class LibraryMixin:
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
                 "playCount": item.play_count, "padMode": self._pad_mode(tile),
-                "playSeconds": self._total_seconds(tile)}
+                "playSeconds": self._total_seconds(tile),
+                "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
+                                  if tile.kind == config.STEAM else 0),
+                "avgSession": self._average_sessions().get(tile.id, 0)}
 
     # --- play time ----------------------------------------------------------------------------
 
@@ -270,6 +285,20 @@ class LibraryMixin:
         if tile.kind == config.STEAM:
             return max(own, self._steam_minutes.get(tile.target, 0) * 60)
         return own
+
+    def _average_sessions(self) -> dict[str, int]:
+        """Average session length per item from the session log (cached until it changes)."""
+        key = (len(self.playlog), self.playlog[-1]["start"] if self.playlog else 0)
+        cached = getattr(self, "_avg_cache", None)
+        if cached is None or cached[0] != key:
+            sums: dict[str, list[int]] = {}
+            for s in self.playlog:
+                entry = sums.setdefault(s["id"], [0, 0])
+                entry[0] += s["seconds"]
+                entry[1] += 1
+            cached = (key, {k: total // count for k, (total, count) in sums.items()})
+            self._avg_cache = cached
+        return cached[1]
 
     def _week_subtitle(self) -> str:
         week = stats.summarize(self.playlog, {}, {})["week"]

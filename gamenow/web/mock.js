@@ -12,7 +12,7 @@
   const MOUSE_LABELS = { stick: 'Cursor stick', speed: 'Cursor speed', deadzone: 'Dead zone', curve: 'Response' };
   const mouse = { stick: 'left', speed: 'normal', deadzone: 'normal', curve: 'balanced' };
   const tiles = [
-    { id: 't1', kind: 'bigpicture', name: 'Steam Big Picture', target: '' },
+    { id: 'bigpicture', kind: 'bigpicture', name: 'Steam Big Picture', target: '' },
     { id: 't2', kind: 'steam', name: 'Neon Drift', target: '1001' },
     { id: 't3', kind: 'steam', name: 'Iron Hollow', target: '1002' },
     { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe' },
@@ -39,6 +39,9 @@
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
       favorite: t.favorite === undefined ? t.id === 't2' : t.favorite, playCount: [0, 4, 2, 7, 0, 1][i % 6],
       padMode: t.padMode || 'off',
+      // Play history: days ago -> Unix seconds; average session in seconds.
+      lastPlayed: [0, 1, 3, 40, 0, 9][i % 6] ? Math.floor(Date.now() / 1000) - [0, 1, 3, 40, 0, 9][i % 6] * 86400 : 0,
+      playSeconds: [0, 151200, 99000, 46800, 0, 12600][i % 6], avgSession: [0, 5400, 1500, 3600, 0, 1200][i % 6],
     };
   }
 
@@ -65,6 +68,7 @@
       return { cat, rank, entries, latest: Math.max(0, ...entries.map((e) => e[1])) };
     }).filter((c) => c.entries.length).sort((a, b) => b.latest - a.latest || a.rank - b.rank);
     cats.forEach((c) => out.push({ id: c.cat, title: titles[c.cat], items: ranked(c.entries) }));
+    if (out.length) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
     return out;
   }
 
@@ -77,6 +81,7 @@
     }));
     items.utilities = [
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
+      { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
@@ -123,6 +128,7 @@
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
+        if (id === 'action:pick') return ok({ open: 'pick', refresh: false });
         if (id === 'action:stats') {
           const days = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Today'];
           const secs = [3600, 0, 9000, 12600, 1800, 0, 5400];
