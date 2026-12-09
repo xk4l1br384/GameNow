@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 
-from .. import log, navinput, padmodes, system, win
+from .. import gamepads, log, navinput, padmodes, system, win
 from .common import (
     INPUT_LOOP_FAST,
     INPUT_LOOP_HIDDEN,
@@ -24,9 +24,10 @@ class InputMixin:
     """The controller loop: navigation, controller modes and recording menu buttons."""
 
     def _input_loop(self) -> None:
-        controller = win.Controller()
+        controller = gamepads.Controllers.open()   # XInput, plus SDL3 for other pads
         self.controller = controller
-        log.write(f"controller: XInput {'found' if controller.available else 'missing'}, "
+        log.write(f"controller: XInput {'found' if controller.xinput.available else 'missing'}, "
+                  f"SDL3 {'on' if controller.sdl is not None else 'off'}, "
                   f"Guide button {'readable' if controller.guide else 'not readable'}")
         prev_buttons = 0
         stick_held = False

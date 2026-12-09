@@ -42,6 +42,10 @@ jobs:
           --exclude-module tkinter --exclude-module webview --exclude-module psutil
           GameNowSupervisor.pyw
 
+      - name: Fetch SDL3 (pinned, checksum verified)
+        shell: pwsh
+        run: ./tools/fetch_sdl.ps1
+
       - name: Build exe
         run: >
           python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
@@ -50,6 +54,8 @@ jobs:
           --add-data "gamenow\make_icon.ps1;gamenow"
           --add-data "gamenow\web;gamenow\web"
           --add-data "supervisor-dist\GameNowSupervisor.exe;."
+          --add-binary "vendor\SDL3.dll;."
+          --add-data "vendor\SDL3-LICENSE.txt;."
           GameNow.pyw
 
       # Start the exes that were just built (not the source) and check they work.

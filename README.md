@@ -13,7 +13,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Sections on the left rail**: Games (Steam games and Big Picture), Apps (programs), Utilities (import Steam games, add a game) and Settings (startup, tile size, exit). Switch with LB/RB, D-pad up/down on the rail, or Tab.
 - **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
-- **Controller**: works with any XInput pad, including a Steam Controller running through Steam Input.
+- **Controller**: works with Xbox pads (XInput), a Steam Controller running through Steam Input, and — without Steam — DualSense, DualShock 4, Switch Pro and most other gamepads (through the bundled SDL3 library). Several controllers can drive GameNow at once. On PlayStation pads the touchpad click works as **View**. GameNow only reads them: it does not change rumble, lights or the controller's mode, so games and Steam see the pad exactly as before.
 
   | Button | In GameNow |
   |---|---|
@@ -214,6 +214,8 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/services/plexsvc.py`, `remotesvc.py` | Plex shelves and linking; the phone remote |
 | `gamenow/services/session.py` | Launching, the launch screen, website windows, hiding and restoring GameNow |
 | `gamenow/services/settings_actions.py` | Utilities and Settings cards, startup entry, in-app updates |
+| `gamenow/gamepads.py` | Controllers: XInput plus SDL3 (PlayStation, Switch and other pads), merged into one |
+| `tools/fetch_sdl.ps1` | Downloads the pinned SDL3 release into `vendor\` and checks its SHA-256 (CI and `build.bat`) |
 | `gamenow/services/inputloop.py` | Controller loop, controller modes, recording menu buttons |
 | `gamenow/services/quickmenu.py` | Quick menu drawer over other apps |
 | `gamenow/services/facades.py` | `PageApi` / `MenuApi`: the only methods each page can call |

@@ -78,11 +78,22 @@ def self_test(report: Path) -> int:
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         check("bundled supervisor", lambda: supervision.bundled() is not None)
+        check("SDL3 controllers", _sdl_check)
     check("DPAPI round trip", lambda: secret.reveal(secret.protect("self-test")) == "self-test")
     check("config round trip", _config_round_trip)
     ok = all(r["ok"] for r in results.values())
     report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "results": results}, indent=2), encoding="utf-8")
     return 0 if ok else 1
+
+
+def _sdl_check():
+    from . import gamepads
+    path = gamepads.sdl_path()
+    if path is None:
+        raise FileNotFoundError("SDL3.dll is not bundled")
+    import ctypes
+    pads = gamepads.SdlPads(ctypes.CDLL(str(path)))
+    return f"initialised; {len(pads.update(read_power=True))} non-Xbox pads"
 
 
 def _config_round_trip() -> bool:

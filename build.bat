@@ -9,12 +9,16 @@ py -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx ^
   --exclude-module tkinter --exclude-module webview --exclude-module psutil ^
   GameNowSupervisor.pyw || goto :error
 
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\fetch_sdl.ps1 || goto :error
+
 py -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx ^
   --name GameNow ^
   --exclude-module tkinter ^
   --add-data "gamenow\make_icon.ps1;gamenow" ^
   --add-data "gamenow\web;gamenow\web" ^
   --add-data "supervisor-dist\GameNowSupervisor.exe;." ^
+  --add-binary "vendor\SDL3.dll;." ^
+  --add-data "vendor\SDL3-LICENSE.txt;." ^
   GameNow.pyw || goto :error
 
 echo.
