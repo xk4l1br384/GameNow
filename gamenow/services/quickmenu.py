@@ -167,6 +167,15 @@ class QuickMenuMixin:
         if rates and len(rates["rates"]) > 1:
             items.append({"id": "refresh", "label": "Refresh rate", "icon": "\u21C5", "cycle": True,
                           "value": f"{rates['current']} Hz", "hint": "Left / right to change"})
+        modes = display.mode_info(device)
+        trial = self._resolution_trial()
+        if modes and len(modes["sizes"]) > 1:
+            w, h, _hz = modes["current"]
+            items.append({"id": "resolution", "label": "Resolution", "icon": "\u2B1A", "cycle": True,
+                          "value": f"{w} \u00D7 {h}", "hint": "Left / right to change"})
+        if trial.pending is not None:
+            items.append({"id": "reskeep", "label": "Keep this resolution", "icon": "\u2713",
+                          "hint": f"Otherwise it goes back in {display.REVERT_AFTER} seconds"})
         hdr = display.hdr(device)
         if hdr and hdr["supported"] and not hdr["force_disabled"]:
             items.append({"id": "hdr", "label": "HDR", "icon": "\u2600",
@@ -174,6 +183,36 @@ class QuickMenuMixin:
         elif hdr is None:   # can't tell: Windows' own shortcut still works
             items.append({"id": "hdr", "label": "Toggle HDR", "icon": "\u2600", "hint": "Same as Win+Alt+B"})
         return items
+
+    def _resolution_trial(self) -> display.ResolutionTrial:
+        trial = getattr(self, "_res_trial", None)
+        if trial is None:
+            trial = self._res_trial = display.ResolutionTrial(display.set_mode, time.monotonic)
+        return trial
+
+    def _cycle_resolution(self, step: int) -> dict:
+        device = self._menu_display()
+        info = display.mode_info(device)
+        if not info:
+            return {"refresh": True}
+        w, h, hz = info["current"]
+        size = display.next_rate(info["sizes"], (w, h), step)
+        if size is None or size == (w, h):
+            return {"refresh": True}
+        new_hz = display.best_rate(info["modes"], size, info["bpp"], hz)
+        trial = self._resolution_trial()
+        if not trial.start(device, (w, h, hz), (*size, new_hz)):
+            return {"refresh": True, "message": f"The display did not accept {size[0]} \u00D7 {size[1]}."}
+        timer = threading.Timer(display.REVERT_AFTER + 0.2, self._resolution_timeout)
+        timer.daemon = True
+        timer.start()
+        return {"refresh": True}
+
+    def _resolution_timeout(self) -> None:
+        if self._resolution_trial().check():
+            log.write("display: resolution not kept; put back")
+            if self.menu_open:
+                self._menu_js("window.ov && window.ov.reload && window.ov.reload()")
 
     def _cycle_output(self, step: int) -> dict:
         outputs = audio.devices()
@@ -211,6 +250,11 @@ class QuickMenuMixin:
             return self._cycle_output(step)
         if action == "refresh":
             return self._cycle_refresh(step)
+        if action == "resolution":
+            return self._cycle_resolution(step)
+        if action == "reskeep":
+            kept = self._resolution_trial().keep()
+            return {"refresh": True, **({} if kept else {"message": "Could not keep it; it was put back."})}
         if action == "status":
             # Only while the quick menu is open (a hidden page may keep its timer running).
             return {"status": self.status()} if self.menu_open else {}

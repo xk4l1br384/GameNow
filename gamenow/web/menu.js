@@ -157,6 +157,7 @@
   window.ov = {
     onInput,
     open: () => { armed = null; parent = null; clock(); load(false); },
+    reload: () => load(true),
   };
   clock();
   setInterval(clock, 10000);

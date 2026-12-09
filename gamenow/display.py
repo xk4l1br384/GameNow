@@ -14,6 +14,9 @@ from . import log, win
 
 ENUM_CURRENT_SETTINGS = -1
 DM_DISPLAYFREQUENCY = 0x00400000
+DM_PELSWIDTH, DM_PELSHEIGHT = 0x00080000, 0x00100000
+MIN_WIDTH, MIN_HEIGHT = 1024, 720   # smaller is no use on a TV
+REVERT_AFTER = 15                    # seconds to confirm a new resolution
 CDS_UPDATEREGISTRY = 0x1
 DISP_CHANGE_SUCCESSFUL = 0
 MONITOR_DEFAULTTOPRIMARY = 1
@@ -120,6 +123,61 @@ def next_rate(rates: list[int], current: int, step: int) -> int | None:
     return rates[i % len(rates)]
 
 
+def resolutions_for(modes: list[tuple[int, int, int, int]], current: tuple[int, int, int, int]) -> list[tuple[int, int]]:
+    """Resolutions (width, height) at the current colour depth, smallest first, TV-sized only."""
+    _, _, bpp, _ = current
+    sizes = {(w, h) for w, h, b, hz in modes if b == bpp and w >= MIN_WIDTH and h >= MIN_HEIGHT}
+    sizes.add(current[:2])
+    return sorted(sizes, key=lambda s: (s[0] * s[1], s[0]))
+
+
+def best_rate(modes: list[tuple[int, int, int, int]], size: tuple[int, int], bpp: int, wanted: int) -> int | None:
+    """The refresh rate to use at a new resolution: the current one if offered, else the
+    highest available (None lets Windows choose)."""
+    rates = sorted({hz for w, h, b, hz in modes if (w, h, b) == (*size, bpp) and hz > 1})
+    if not rates:
+        return None
+    return wanted if wanted in rates else rates[-1]
+
+
+class ResolutionTrial:
+    """A new resolution on probation: it is put back unless kept within REVERT_AFTER seconds,
+    so a mode the TV cannot show never leaves the screen black. `apply(device, w, h, hz,
+    persist)` changes the mode."""
+
+    def __init__(self, apply, clock) -> None:
+        self._apply, self._clock = apply, clock
+        self.pending: dict | None = None
+
+    def start(self, device, old: tuple[int, int, int], new: tuple[int, int, int]) -> bool:
+        if self.pending is not None:
+            old = self.pending["old"]     # trying another one: still revert to the original
+        if not self._apply(device, *new, persist=False):
+            return False
+        self.pending = {"device": device, "old": old, "new": new,
+                        "deadline": self._clock() + REVERT_AFTER}
+        return True
+
+    def keep(self) -> bool:
+        p, self.pending = self.pending, None
+        return bool(p) and self._apply(p["device"], *p["new"], persist=True)
+
+    def revert(self) -> bool:
+        p, self.pending = self.pending, None
+        return bool(p) and self._apply(p["device"], *p["old"], persist=False)
+
+    def seconds_left(self) -> int:
+        if self.pending is None:
+            return 0
+        return max(0, int(self.pending["deadline"] - self._clock() + 0.999))
+
+    def check(self) -> bool:
+        """Revert when time is up; True if it did."""
+        if self.pending is not None and self._clock() >= self.pending["deadline"]:
+            return self.revert()
+        return False
+
+
 def hdr_state(value: int) -> dict:
     """Bits of DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO.value."""
     return {"supported": bool(value & 0x1), "enabled": bool(value & 0x2),
@@ -176,6 +234,52 @@ def refresh_info(device: str | None) -> dict | None:
     except (OSError, AttributeError) as exc:
         log.write(f"display: refresh rates unavailable: {exc}")
         return None
+
+
+def mode_info(device: str | None) -> dict | None:
+    """{'current': (w, h, hz), 'bpp', 'sizes': [(w, h)...], 'modes': [...]} or None."""
+    if not win.IS_WINDOWS:
+        return None
+    try:
+        cur = _devmode(device, ENUM_CURRENT_SETTINGS)
+        if cur is None:
+            return None
+        modes, i = [], 0
+        while i < 2000:
+            dm = _devmode(device, i)
+            if dm is None:
+                break
+            modes.append((dm.dmPelsWidth, dm.dmPelsHeight, dm.dmBitsPerPel, dm.dmDisplayFrequency))
+            i += 1
+        current = (cur.dmPelsWidth, cur.dmPelsHeight, cur.dmBitsPerPel, cur.dmDisplayFrequency)
+        return {"current": (cur.dmPelsWidth, cur.dmPelsHeight, cur.dmDisplayFrequency),
+                "bpp": cur.dmBitsPerPel, "sizes": resolutions_for(modes, current), "modes": modes}
+    except (OSError, AttributeError) as exc:
+        log.write(f"display: modes unavailable: {exc}")
+        return None
+
+
+def set_mode(device: str | None, width: int, height: int, hz: int | None, persist: bool = False) -> bool:
+    """Change the resolution (and refresh rate). Not saved unless persist, so a restart also
+    brings back the old one."""
+    if not win.IS_WINDOWS:
+        return False
+    dm = _devmode(device, ENUM_CURRENT_SETTINGS)
+    if dm is None:
+        return False
+    dm.dmPelsWidth, dm.dmPelsHeight = width, height
+    dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT
+    if hz:
+        dm.dmDisplayFrequency = hz
+        dm.dmFields |= DM_DISPLAYFREQUENCY
+    fn = _u32().ChangeDisplaySettingsExW
+    fn.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_void_p, c_uint32, ctypes.c_void_p]
+    result = fn(device, ctypes.byref(dm), None, CDS_UPDATEREGISTRY if persist else 0, None)
+    if result != DISP_CHANGE_SUCCESSFUL:
+        log.write(f"display: could not set {width}x{height}@{hz} on {device}: code {result}")
+    else:
+        log.write(f"display: {width}x{height}@{hz or 'auto'} on {device}{' (kept)' if persist else ''}")
+    return result == DISP_CHANGE_SUCCESSFUL
 
 
 def set_refresh(device: str | None, hz: int) -> bool:
