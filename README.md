@@ -218,5 +218,6 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `KNOWN_ISSUES.md` | Open bugs, limitations and what is not yet checked on Windows |
 | `ROADMAP.md` | What comes next |
 | `CHANGELOG.md` | What changed, build by build |
+| `docs/reviews/` | The independent code reviews behind milestones 18–39 |
 | `VALIDATION.md` | Checklist for trying each feature on the PC and TV |
 | `HANDOFF.md`, `CLAUDE.md`, `AGENTS.md` | Notes for AI coding sessions working on GameNow |

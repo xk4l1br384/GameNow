@@ -3,7 +3,10 @@
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
 ## Unreleased
-- Docs: a project knowledge and handoff set: `CLAUDE.md`, `AGENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `HANDOFF.md` and this changelog. The README's file table moved to `ARCHITECTURE.md`. No application changes.
+- Docs: the independent reviews (Claude's review, ChatGPT's review notes, and Claude's response to it) are saved in `docs/reviews/`, so the finding IDs (GN-, PR-, CG-) can be traced.
+
+## 2026-12-09: documentation
+- `fe6f6c5` (dated in a later commit, `61be20d`) Docs: a project knowledge and handoff set: `CLAUDE.md`, `AGENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `HANDOFF.md` and this changelog. The README's file table moved to `ARCHITECTURE.md`. No application changes.
 
 ## 2026-12-09: review roadmap, milestones 24–39
 CI passed for every commit below, and the last one (`61f6588`) passed build and release. None of it has been validated on Windows yet.

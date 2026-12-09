@@ -17,7 +17,7 @@ Where GameNow is going and what is left. Completed work is recorded in `CHANGELO
 | Review roadmap | 18–23 | Data safety (18); security hardening and Plex races (19); supervisor, safe mode, safe updates and rollback (20–21); performance (22); library service split (23) |
 | Review roadmap | 24–39 | SDL3 controllers (24); disconnected banner (25); accessibility (26); app switcher (27); media keys (28); resolution with revert (29); storage and Steam downloads (30); YouTube website fallback (31); Wi-Fi (32); Bluetooth (33); notifications (34); captures (35); profiles (36); Plex Recently Added (37); Control Centre Wi-Fi/Bluetooth (38); final validation checklist (39) |
 
-The numbering of milestones 18–39 follows the consolidated roadmap from the external reviews: Claude's review GN-01..12 / PR-1..8, and ChatGPT's CG-01..08 plus its milestones 18–37.
+The numbering of milestones 18–39 follows the consolidated roadmap from the external reviews in `docs/reviews/`: Claude's review GN-01..12 / PR-1..8, and ChatGPT's CG-01..08 plus its milestones 18–37.
 
 ## Next (in order)
 

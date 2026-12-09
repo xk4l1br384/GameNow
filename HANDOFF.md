@@ -16,7 +16,7 @@ _Last updated: 2026-12-09, after milestone 39 and the documentation set._
 
 - A PS5-like experience on a Windows PC: controller only, as little Windows as possible.
 - The owner installs every build through the in-app updater and reports problems with `%APPDATA%\GameNow\gamenow.log`.
-- They have used other AI reviewers (Gemini, ChatGPT) to cross-check the work. Their findings are the source of milestones 18–39 (IDs GN-xx, PR-x and CG-xx in commit messages).
+- They have used other AI reviewers (Gemini, ChatGPT) to cross-check the work. Their findings are the source of milestones 18–39 (IDs GN-xx, PR-x and CG-xx in commit messages). The full reviews are in `docs/reviews/`.
 - They don't use Home Assistant.
 
 ## Next steps

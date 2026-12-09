@@ -7,13 +7,13 @@ GameNow is a controller-first, full-screen Windows launcher meant to feel like a
 3. `DECISIONS.md`: settled choices and rejected approaches. Don't re-propose a rejected one without new information.
 4. `KNOWN_ISSUES.md`: open bugs, unvalidated code, technical debt.
 5. `ROADMAP.md`: what's next and what needs an owner decision.
-6. `README.md` (user guide), `VALIDATION.md` (Windows test checklist), `CHANGELOG.md` (history).
+6. `README.md` (user guide), `VALIDATION.md` (Windows test checklist), `CHANGELOG.md` (history), `docs/reviews/` (the reviews behind milestones 18–39 and the GN-/PR-/CG- finding IDs).
 
 ## Hard rules
 
 - **Branch:** work on the branch the session designates (historically `ccr-116640f8-8ttxpi`, the repo's HEAD branch). Create a PR only when asked.
 - **Every push is a release:** each push to `ccr-116640f8-8ttxpi` or `main` builds and publishes a release that the owner's in-app updater installs. Push only work that's tested and whole.
-- **Commits:** end each message with the attribution lines the session provides. Never put AI model names or identifiers in commits, code, comments or docs.
+- **Commits:** end each message with the attribution lines the session provides. Never put AI model version identifiers in commits, code, comments or docs. Naming the tool that wrote a review, as `docs/reviews/` does, is fine.
 - **Privacy:** never write the owner's personal details (name, email, network names, tokens) into the repo, logs or outside requests.
 - **Security:** never disable or bypass UAC, Defender, SmartScreen or DRM, and never edit undocumented registry keys (D-02).
 - **Dependencies:** no new Python packages; use the standard library plus ctypes (D-11). A new native binary needs a pinned version and a SHA-256 check in CI, as SDL3 has.
