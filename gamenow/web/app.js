@@ -89,8 +89,44 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bridge = () => window.pywebview.api;
   const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
-  const navCtx = () => ({ items: data.items, shelves: data.shelves || [] });
+  const LIBRARY_SORTS = [['manual', 'My order'], ['name', 'A–Z'], ['recent', 'Recently played'], ['played', 'Most played']];
+  let librarySort = 0;
+  let libraryFavourites = false;
+  let libraryGames = [];
+  const sectionFocus = new Map();
+  const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
+    ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
+  const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
+  const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [],
+    gridCols: gameColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
+  const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scrollBehavior = () => reducedMotion() ? 'auto' : 'smooth';
+  function rememberSection() {
+    if (st.moving) return;
+    const it = currentItems()[st.index];
+    const shelf = st.section === 'home' && data.shelves[st.shelf || 0];
+    sectionFocus.set(st.section, { id: it && it.id, shelfId: shelf && shelf.id, index: st.index });
+  }
+  function restoreSection() {
+    const saved = sectionFocus.get(st.section);
+    if (!saved) return;
+    if (st.section === 'home' && saved.shelfId) {
+      const i = data.shelves.findIndex((sh) => sh.id === saved.shelfId);
+      if (i >= 0) st.shelf = i;
+    }
+    const list = currentItems();
+    const i = list.findIndex((it) => it.id === saved.id);
+    st.index = i >= 0 ? i : NAV.clamp(saved.index, list.length);
+  }
+  function focusItem(id) {
+    const bare = String(id).replace(/^recent:/, '');
+    if (libraryFavourites && data.items.games.some((it) => it.id === bare) && !libraryGames.some((it) => it.id === bare)) {
+      libraryFavourites = false;
+      syncLibrary();
+    }
+    return NAV.focusOn(st, navCtx().items, id, data.shelves || []);
+  }
 
   // --- data ----------------------------------------------------------------------------
 
@@ -158,7 +194,10 @@
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
+      const selected = !st.moving && data ? currentItems()[st.index] : null;
+      const shelfId = data && st.section === 'home' && data.shelves[st.shelf || 0] && data.shelves[st.shelf || 0].id;
       data = fresh;
+      syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
@@ -172,10 +211,14 @@
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
-      const n = currentItems().length;
-      st.index = Math.min(st.index, Math.max(0, n - 1));
-      // Shelves come and go (a first favourite, a new category): stay on a real one.
-      if (st.section === 'home') st.shelf = Math.min(st.shelf || 0, Math.max(0, (data.shelves || []).length - 1));
+      if (st.section === 'home') {
+        const nextShelf = shelfId ? data.shelves.findIndex((sh) => sh.id === shelfId) : -1;
+        st.shelf = nextShelf >= 0 ? nextShelf : NAV.clamp(st.shelf || 0, data.shelves.length);
+      }
+      const list = currentItems();
+      const selectedIndex = selected ? list.findIndex((it) => it.id === selected.id) : -1;
+      st.index = selectedIndex >= 0 ? selectedIndex : NAV.clamp(st.index, list.length);
+      if (st.section === 'games' && !list.length && st.zone === 'row') st.zone = 'tools';
       render();
       // Safe mode (the supervisor saw GameNow crash repeatedly): offer ways out, once.
       if (data.safeMode && !safeShown && !modal) {
@@ -223,12 +266,17 @@
       return handleModal(name);
     }
     const before = JSON.stringify(st);
+    const oldSection = st.section;
+    const switching = name === 'lb' || name === 'rb' || (st.zone === 'rail' && (name === 'left' || name === 'right'));
+    if (switching) rememberSection();
     const result = NAV.reduce(st, name, navCtx());
     st = result.state;
+    if (switching && st.section !== oldSection) restoreSection();
+    if (st.section === 'games' && !libraryGames.length && st.zone === 'row') st.zone = 'tools';
     if (name === 'a' && result.effects.length) sound('select');
     else if (name === 'b') sound('back');
     else if (JSON.stringify(st) !== before) sound('move');
-    render();
+    if (JSON.stringify(st) !== before || result.effects.length) render();
     if (name === 'a') pressed();
     result.effects.forEach(runEffect);
   }
@@ -237,6 +285,7 @@
   function pressed() {
     // Only what is on screen: hidden sections keep their DOM (Home keeps its scroll positions).
     const where = st.zone === 'rail' ? '#rail .tab.focus'
+      : st.zone === 'tools' ? '#libraryTools .focus'
       : st.section === 'settings' ? '#settingsView .set-row.focus'
         : st.section === 'home' ? '#shelves .card.focus' : '#row .card.focus';
     const el = document.querySelector(where);
@@ -474,6 +523,8 @@
       openOptions(e);
     } else if (e.type === 'search') {
       openSearch();
+    } else if (e.type === 'library-tool') {
+      activateLibraryTool(e.index);
     }
   }
 
@@ -531,6 +582,7 @@
     };
     $('rail').innerHTML = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
     $('stage').classList.toggle('settings', st.section === 'settings');
+    $('stage').classList.toggle('games', st.section === 'games');
   }
 
 
@@ -545,11 +597,13 @@
       heroKey = key;
       const hero = $('hero');
       hero.classList.remove('enter');
-      void hero.offsetWidth;   // restart the CSS animation
-      hero.classList.add('enter');
+      if (st.section !== 'games' && !reducedMotion()) {
+        void hero.offsetWidth;
+        hero.classList.add('enter');
+      }
     }
     renderHeroIcon(cur);
-    setBackdrop(cur);
+    setBackdrop(st.section === 'games' ? null : cur);
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
       $('heroTitle').textContent = emptyTitle(st.section);
@@ -638,31 +692,54 @@
 
   // Card artwork: wide art fills the tile; app logos sit on a glow in the brand colour;
   // program icons are centred; anything without art shows its initials. Nothing is stretched.
-  function artHtml(it) {
+  function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
-    const progress = it.progress > 0
-      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
+    const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
+      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
     const img = (src, cls) => `<img${cls ? ` class="${cls}"` : ''} src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
     if (logo) return `<div class="art logo">${img(it.icon)}${progress}</div>`;
+    if (portrait && it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
     if (it.hero) return `<div class="art">${img(it.hero, 'cover')}${progress}</div>`;
     if (it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
     if (it.icon) return `<div class="art icon">${img(it.icon)}${progress}</div>`;
     return `<div class="art glyph-art"><span class="glyph">${esc(it.glyph || initials(it.name))}</span>${progress}</div>`;
   }
 
-  function cardHtml(it, i, focus) {
+  function cardHtml(it, i, focus, portrait = false) {
     const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
-    const art = artHtml(it);
+    const art = artHtml(it, portrait);
     return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#69aeff')}">` +
       `${art}<div class="label">${esc(it.name)}</div>` +
       `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
   }
 
+  let rowItems = null, rowKey = null;
+  function renderLibraryTools() {
+    const box = $('libraryTools');
+    box.hidden = st.section !== 'games';
+    if (box.hidden) return;
+    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryFavourites ? 'Favourites only' : 'All games'];
+    const html = labels.map((label, i) => `<button type="button" data-tool="${i}" class="library-tool${st.zone === 'tools' && (st.toolIndex || 0) === i ? ' focus' : ''}">${esc(label)}</button>`).join('');
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+  function activateLibraryTool(i) {
+    if (i === 0) return openSearch();
+    const id = currentItems()[st.index] && currentItems()[st.index].id;
+    if (i === 1) librarySort = (librarySort + 1) % LIBRARY_SORTS.length;
+    else if (i === 2) libraryFavourites = !libraryFavourites;
+    else return;
+    syncLibrary();
+    const index = libraryGames.findIndex((it) => it.id === id);
+    st.index = index >= 0 ? index : 0;
+    st.moving = false;
+    render();
+  }
   function renderRow() {
     const home = st.section === 'home';
     const settings = st.section === 'settings';
     const panel = document.querySelector('.row-panel');
+    renderLibraryTools();
     panel.classList.toggle('home', home);
     panel.classList.toggle('settings', settings);
     $('shelves').classList.toggle('hidden', !home);
@@ -671,26 +748,50 @@
       // The section row is hidden here: empty it, so no stale focused card is left behind.
       $('row').innerHTML = '';
       $('row').dataset.shelf = '';
+      rowItems = null;
+      rowKey = null;
     }
     if (home) return renderShelves();
     if (settings) return renderSettings();
     const items = currentItems();
     const row = $('row');
-    $('sectionTitle').textContent = sectionInfo(st.section).title;
-    $('sectionCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    const games = st.section === 'games';
+    row.classList.toggle('library-grid', games);
+    row.classList.toggle('app-row', st.section === 'apps');
+    if (games) row.style.setProperty('--columns', String(gameColumns()));
+    $('sectionTitle').textContent = games ? 'Games library' : sectionInfo(st.section).title;
+    $('sectionCount').textContent = `${items.length} ${games ? (items.length === 1 ? 'game' : 'games') : (items.length === 1 ? 'item' : 'items')}`;
     if (row.dataset.shelf !== st.section) {
       row.dataset.shelf = st.section;
+      rowItems = null;
+      rowKey = null;
       row.classList.remove('shelf-in');
-      void row.offsetWidth;   // restart the animation
-      row.classList.add('shelf-in');
+      if (!reducedMotion() && !games) {
+        void row.offsetWidth;
+        row.classList.add('shelf-in');
+      }
     }
-    if (!items.length) {
-      row.innerHTML = `<div class="empty">${esc(emptySub(st.section))}</div>`;
-      return;
+    let rebuilt = false;
+    if (rowItems !== items) {
+      rowItems = items;
+      const key = JSON.stringify([st.section, items.map(NAV.cardKey)]);
+      if (key !== rowKey) {
+        rowKey = key;
+        const scroll = games ? row.scrollTop : row.scrollLeft;
+        row.innerHTML = items.length ? items.map((it, i) => cardHtml(it, i, false, games)).join('')
+          : `<div class="empty">${esc(games && libraryFavourites ? 'No favourites yet. Choose All games or mark a game as a favourite in Options.' : emptySub(st.section))}</div>`;
+        if (games) row.scrollTop = scroll; else row.scrollLeft = scroll;
+        rebuilt = true;
+      }
     }
-    row.innerHTML = items.map((it, i) => cardHtml(it, i, st.zone === 'row' && i === st.index)).join('');
-    const focused = row.querySelector('.card.focus');
-    if (focused) focused.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    const previous = row.querySelector('.card.focus');
+    const focused = st.zone === 'row' && items.length ? row.children[st.index] : null;
+    if (previous && previous !== focused) previous.classList.remove('focus', 'moving');
+    if (focused) {
+      focused.classList.add('focus');
+      focused.classList.toggle('moving', st.moving);
+      if (rebuilt || previous !== focused) focused.scrollIntoView({ inline: games ? 'nearest' : 'center', block: 'nearest', behavior: games ? 'auto' : scrollBehavior() });
+    }
   }
 
   // Settings: rows under group headings, and the focused row explained beside them.
@@ -734,18 +835,19 @@
   // Home: every shelf stacked vertically. The current shelf is scrolled to the top of the
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
-  let shelvesKey = null;
+  let shelvesKey = null, shelfData = null;
   function renderShelves() {
     const shelves = data.shelves || [];
     const box = $('shelves');
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
       shelvesKey = null;
+      shelfData = null;
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
-    const key = JSON.stringify([document.body.dataset.size, shelves.map((sh) =>
-      [sh.id, sh.items.map((it) => [it.id, it.name, it.icon, it.subtitle, it.favorite])])]);
+    const key = shelfData === shelves ? shelvesKey : JSON.stringify(shelves.map((sh) => [sh.id, sh.title, sh.items.map(NAV.cardKey)]));
+    shelfData = shelves;
     let fresh = false;
     if (key !== shelvesKey) {
       const scrolls = {};
@@ -793,7 +895,7 @@
     if (focused) {
       const row = active.querySelector('.row');
       const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
-      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : 'smooth' });
+      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : scrollBehavior() });
     }
   }
 
@@ -826,6 +928,7 @@
   function hintParts() {
     if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
     if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
+    if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
     const cur = currentItems()[st.index];
     const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
     if (st.section === 'settings') {
@@ -837,6 +940,7 @@
     parts.push(['y', 'Search']);
     if (st.section === 'home') { if ((data.shelves || []).length > 1) parts.push(['updown', 'Shelves']); }
     else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
+    if (st.section === 'games') parts.push(['updown', 'Browse']);
     parts.push(['lbrb', 'Sections']);
     if ((st.stack || []).length) parts.push(['b', 'Back']);
     parts.push(['menu', 'Control Centre']);
@@ -877,7 +981,9 @@
   $('rail').addEventListener('click', (ev) => {
     const btn = ev.target.closest('.tab');
     if (!btn) return;
-    st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, moving: false };
+    rememberSection();
+    st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, shelf: 0, stack: [], moving: false };
+    restoreSection();
     render();
   });
 
@@ -907,6 +1013,18 @@
     st = { ...st, zone: 'row' };
     handle('a');
   });
+  $('heroAlt').addEventListener('click', () => {
+    if (!currentItems()[st.index]) return;
+    st = { ...st, zone: 'row' };
+    handle('x');
+  });
+  $('libraryTools').addEventListener('click', (ev) => {
+    const button = ev.target.closest('[data-tool]');
+    if (!button || st.section !== 'games') return;
+    st = { ...st, zone: 'tools', toolIndex: Number(button.dataset.tool), moving: false };
+    handle('a');
+  });
+  window.addEventListener('resize', () => { if (data && st.section === 'games') render(); });
 
   // --- toast ---------------------------------------------------------------------------
 
@@ -937,7 +1055,7 @@
   function restored(id) {
     return load().then(() => {
       if (!data || modal) return;
-      st = NAV.focusOn(st, data.items, id, data.shelves || []);
+      st = focusItem(id);
       render();
     });
   }
@@ -1864,9 +1982,9 @@
   function openResult(it) {
     if (!it) return;
     closeModal();
-    let next = NAV.focusOn(st, data.items, it.id, data.shelves || []);
+    let next = focusItem(it.id);
     // Not on a Home shelf (a setting, say): go to its own section.
-    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, data.items, it.id, []);
+    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, navCtx().items, it.id, []);
     st = next;
     render();
     sound('select');

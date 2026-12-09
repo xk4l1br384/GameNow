@@ -65,6 +65,7 @@
   --card-w: calc(304 * var(--px));
   --card-art-h: calc(var(--card-w) * 9 / 16);
   --card-gap: var(--s-3);
+  --library-hero: calc(166 * var(--px));
 
   /* Focus */
   --ring: calc(3 * var(--px));
@@ -695,3 +696,37 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 .amb-clock { font-size: calc(84 * var(--px)); font-weight: 300; letter-spacing: -.02em; }
 .amb-caption b { font-size: var(--fs-page); font-weight: 700; }
 .amb-caption span { font-size: var(--fs-body); color: rgba(255, 255, 255, .78); }
+
+/* Obsidian Games library: compact selection details above a scrollable portrait grid. */
+.stage.games .hero { flex-basis: var(--library-hero); }
+.stage.games .hero-body { padding-top: 0; }
+.stage.games #heroTitle { font-size: var(--fs-page); margin: var(--s-1) 0; }
+.stage.games .hero-sub { margin-bottom: var(--s-1); -webkit-line-clamp: 1; }
+.stage.games .hero-actions > * { height: calc(42 * var(--px)); }
+.stage.games .hero-actions { gap: var(--s-1); }
+.stage.games .row-head { align-items: center; flex-wrap: wrap; }
+.library-tools { display: flex; gap: var(--s-1); margin-left: auto; flex-wrap: wrap; }
+.library-tool { border: 1px solid var(--line-strong); border-radius: var(--r-2);
+  padding: var(--s-1) var(--s-2); color: var(--text-2); background: var(--surface);
+  font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+.library-tool.focus, .library-tool:focus-visible, .hero-alt:focus-visible, .play:focus-visible {
+  outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+.library-tool.focus { background: var(--raised); color: var(--text); }
+.library-tool.pressed { transform: scale(.97); }
+#row.library-grid { display: grid; grid-template-columns: repeat(var(--columns, 7), minmax(0, 1fr));
+  align-content: start; align-items: start; flex: 1; min-height: 0; overflow: auto;
+  gap: var(--s-3); margin: 0 calc(-1 * var(--s-2)); padding: var(--s-3) var(--s-2) var(--s-4);
+  scroll-padding: var(--s-3); }
+.row-panel.home > #row.library-grid, .row-panel.settings > #row.library-grid { display: none; }
+#row.library-grid .card { width: 100%; min-width: 0; }
+#row.library-grid .card .art { height: auto; aspect-ratio: 2 / 3; }
+#row.library-grid .card.focus { transform: scale(1.025); }
+#row.library-grid .empty { grid-column: 1 / -1; }
+#row.app-row .card { flex-basis: calc(200 * var(--px)); width: calc(200 * var(--px)); }
+#row.app-row .card .art { height: auto; aspect-ratio: 1 / 1; }
+body[data-size="small"] #row.app-row .card { flex-basis: calc(158 * var(--px)); width: calc(158 * var(--px)); }
+.card-favourite { position: absolute; right: var(--s-1); top: var(--s-1); border-radius: var(--r-pill);
+  background: rgba(9, 13, 20, .86); color: #fbbf24; font-size: var(--fs-body); padding: 2px var(--s-1); }
+body[data-motion="reduce"] .card.focus, body[data-motion="reduce"] #row.library-grid .card.focus { transform: none; }
+@media (prefers-reduced-motion: reduce) { .card.focus, #row.library-grid .card.focus { transform: none; } }
+

@@ -51,3 +51,6 @@ _Last updated: 2026-12-09, during the Obsidian interface redesign._
 - When the page's state changes shape, `tests/test_web_api.py` pins the bridge allow-list and the Utilities card set.
 - Shelves arrive at the page as ids. In Python tests, use `api.expand_shelves(api.state())` to get full cards.
 - `vendor/` (the SDL3 download), `build/` and `dist/` are git-ignored build outputs.
+
+## Obsidian refinement follow-up
+- Independent branch `ui-obsidian-chatgpt` from `438c3f0`. Grid, toolbar, focus and cache changes are frontend-only. No production merge or release. Pure navigation assertions and JavaScript syntax checked in a standalone V8 harness; full Node/Python suites, browser rendering and WebView2 validation pending. Preview isolation and build-only CI remain open. Do not run experimental exe alongside production.

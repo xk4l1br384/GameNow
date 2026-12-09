@@ -62,3 +62,6 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Websites in their own window with controller support.
 - The quick menu, controller mouse/keyboard modes, the launch screen and the Recent shelf.
 - See `git log` before `514f551` for details.
+
+## Obsidian refinement (experimental)
+- Portrait Games grid, controller toolbar, session-only sorting and favourites, square Apps, favourite markers, stable section selection, cached row rendering, corrected shelf cache, clickable Options and reduced-motion scrolling. Existing backend contracts unchanged.

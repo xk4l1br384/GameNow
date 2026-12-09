@@ -82,3 +82,9 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - **Code signing:** SmartScreen will keep warning about the exe until it is signed. That needs a certificate, and a decision on who holds the key and where CI may use it.
 - **Splitting `web/app.js` into modules:** recommended in the review. It is postponed until the features above are confirmed on the TV, so a large refactor does not mix with first-time validation.
 - **Track name in the quick menu and pairing inside GameNow:** both need Windows Runtime APIs (a new dependency).
+
+## Obsidian refinement checks
+- [ ] Games grid: left/right stay on a row, up/down traverse rows; first-row Up reaches toolbar, toolbar Up reaches tabs. LT/RT skip two rows. Small tile size changes density.
+- [ ] Search, sort and favourites work using only controller, including an empty filter. Sorting never changes saved order; Move only works with My order and All games.
+- [ ] Selection survives section switches and refreshes. Search can find a game hidden by favourites filter. Options works by mouse and controller.
+- [ ] Artwork, progress and favourite status update; reduced motion stops smooth scrolling. Test long libraries and larger text/high contrast at TV resolution.

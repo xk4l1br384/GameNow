@@ -250,3 +250,49 @@ test('itemsFor gives the current shelf on Home and the section elsewhere', () =>
   assert.deepEqual(nav.itemsFor({ ...home, shelf: 9 }, homeCtx), []);
   assert.equal(nav.itemsFor(initial(), ctx)[0].id, 'g1');
 });
+
+const gridCtx = { ...many, gridCols: 4, gameTools: true, gameReorder: true };
+test('games grid: physical directions, short final row and toolbar focus', () => {
+  let s = { ...initial(), index: 3 };
+  assert.equal(reduce(s, 'right', gridCtx).state.index, 3);
+  s = reduce(s, 'down', gridCtx).state;
+  assert.equal(s.index, 7);
+  const short = { ...gridCtx, items: { ...many.items, games: many.items.games.slice(0, 10) } };
+  s = reduce(s, 'down', short).state;
+  assert.equal(s.index, 9);
+  assert.equal(reduce(s, 'down', short).state.index, 9);
+  s = reduce({ ...initial(), index: 1 }, 'up', gridCtx).state;
+  assert.equal(s.zone, 'tools');
+  s = reduce(s, 'right', gridCtx).state;
+  assert.deepEqual(reduce(s, 'a', gridCtx).effects, [{ type: 'library-tool', index: 1 }]);
+  assert.equal(reduce(s, 'up', gridCtx).state.zone, 'rail');
+  assert.equal(reduce(s, 'down', gridCtx).state.index, 1);
+  assert.equal(reduce(s, 'rb', gridCtx).state.zone, 'row');
+  assert.equal(reduce(initial(), 'rt', gridCtx).state.index, 8);
+});
+test('games grid: empty favourites can still operate the toolbar', () => {
+  const empty = { ...gridCtx, items: { ...many.items, games: [] } };
+  const s = reduce({ ...initial(), zone: 'rail' }, 'a', empty).state;
+  assert.equal(s.zone, 'tools');
+  assert.equal(reduce(s, 'down', empty).state.zone, 'tools');
+  assert.deepEqual(reduce({ ...s, toolIndex: 2 }, 'a', empty).effects, [{ type: 'library-tool', index: 2 }]);
+});
+test('sorting and filtering leave source intact; projections disable reorder', () => {
+  const list = [{ id: 'b', name: 'Game 10', favorite: true, lastPlayed: 4, playSeconds: 1 },
+    { id: 'a', name: 'Game 2', lastPlayed: 2, playSeconds: 10 }];
+  assert.deepEqual(nav.libraryItems(list, 'name').map(x => x.id), ['a', 'b']);
+  assert.deepEqual(nav.libraryItems(list, 'recent').map(x => x.id), ['b', 'a']);
+  assert.deepEqual(nav.libraryItems(list, 'played').map(x => x.id), ['a', 'b']);
+  assert.deepEqual(nav.libraryItems(list, 'manual', true).map(x => x.id), ['b']);
+  assert.deepEqual(list.map(x => x.id), ['b', 'a']);
+  const c = { ...gridCtx, gameReorder: false };
+  assert.equal(reduce(initial(), 'x', c).effects[0].movable, false);
+  assert.equal(reduce(initial(), 'startmove', c).state.moving, false);
+});
+test('card key invalidates independently changed artwork, progress and favourite status', () => {
+  const base = { id: 'g', name: 'Game', hero: 'a', progress: 0, favorite: false };
+  for (const change of [{ hero: 'b' }, { progress: 0.5 }, { favorite: true }, { color: '#fff' }, { fullArt: true }, { glyph: 'G' }, { busy: true }]) {
+    assert.notDeepEqual(nav.cardKey(base), nav.cardKey({ ...base, ...change }));
+  }
+});
+
