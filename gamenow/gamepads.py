@@ -232,6 +232,7 @@ class Controllers:
         self.sdl = sdl
         self._clock = clock or time.monotonic
         self._next_power = 0.0
+        self.connected = 0          # pads seen by the last read()
 
     @classmethod
     def open(cls) -> "Controllers":
@@ -258,6 +259,7 @@ class Controllers:
             except Exception as exc:   # noqa: BLE001 (never let SDL take the controller away)
                 log.write(f"controller: SDL3 stopped working ({exc}); XInput only")
                 self.sdl = None
+        self.connected = len(pads)
         return merge(pads)
 
     def read_all(self) -> list[Pad]:

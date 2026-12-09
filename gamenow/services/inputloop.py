@@ -38,6 +38,7 @@ class InputMixin:
         mapper_mode = padmodes.OFF
         mapper_prefs = None
         nav = navinput.NavInput(self.settings["menu_buttons"])
+        presence = navinput.PadPresence()
         next_watch = 0.0
         last = time.monotonic()
         while True:
@@ -50,6 +51,10 @@ class InputMixin:
             menu_combo = (pad is not None and self._capture is None
                           and padmodes.quick_menu_pressed(prev_buttons, buttons, combo))
             prev_buttons = buttons
+            change = presence.step(getattr(controller, "connected", 1 if pad is not None else 0), now)
+            if change:
+                log.write(f"controller: {'all controllers disconnected' if change == 'lost' else 'controller back'}")
+                self._run_js(f"window.gn && window.gn.padPresence({json.dumps(change == 'lost')})")
             # Always fed, so button state stays in step while hidden or in the menu.
             nav.combo = combo
             nav_input = nav.step(pad, now)

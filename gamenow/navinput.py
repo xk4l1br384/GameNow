@@ -97,3 +97,33 @@ class NavInput:
             self._stick_next = now + REPEAT_EVERY
             return direction
         return None
+
+
+class PadPresence:
+    """Notices when every controller has gone (unplugged, switched off, battery flat) and
+    when one is back. A short grace period hides a pad dropping out for a moment."""
+
+    GRACE = 1.5
+
+    def __init__(self) -> None:
+        self.seen = False          # a controller has been connected since GameNow started
+        self.lost = False
+        self._gone_since: float | None = None
+
+    def step(self, count: int, now: float) -> str | None:
+        """'lost' or 'back' when the state changes, else None."""
+        if count > 0:
+            self.seen = True
+            self._gone_since = None
+            if self.lost:
+                self.lost = False
+                return "back"
+            return None
+        if not self.seen or self.lost:
+            return None
+        if self._gone_since is None:
+            self._gone_since = now
+        if now - self._gone_since >= self.GRACE:
+            self.lost = True
+            return "lost"
+        return None

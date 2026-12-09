@@ -275,6 +275,19 @@ body[data-theme="light"] .shelf-cue { background: rgba(255, 255, 255, .85); }
 }
 .toast.show { opacity: 1; transform: none; }
 
+/* Controller disconnected */
+.padlost {
+  position: fixed; left: 50%; top: 4vh; z-index: 30; transform: translateX(-50%);
+  display: flex; gap: 1.2vw; align-items: center;
+  padding: 1.8vh 2vw; border-radius: 18px; max-width: 60vw;
+  background: var(--glass); border: 1px solid var(--glass-border); color: var(--text);
+  box-shadow: 0 14px 30px var(--shadow);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+.padlost-icon { font-size: 2.6vw; }
+.padlost-title { font-size: 1.5vw; font-weight: 600; }
+.padlost-text { font-size: 1.05vw; opacity: .85; margin-top: .4vh; }
+
 /* Modal */
 .modal {
   position: fixed; inset: 0; z-index: 20;

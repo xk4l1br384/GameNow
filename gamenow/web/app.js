@@ -1711,6 +1711,12 @@
     }
   }
 
+  // Every controller gone (shown until one is back; the phone remote and keyboard still work).
+  function padPresence(lost) {
+    $('padLost').classList.toggle('hidden', !lost);
+    if (!lost) toast('Controller connected');
+  }
+
   // --- startup -------------------------------------------------------------------------
 
   window.gn = {
@@ -1724,6 +1730,7 @@
     plexLinked,
     remoteText,
     remoteLaunch,
+    padPresence,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

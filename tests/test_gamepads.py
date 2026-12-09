@@ -125,3 +125,35 @@ class LoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PresenceTests(unittest.TestCase):
+    def setUp(self):
+        from gamenow import navinput
+        self.p = navinput.PadPresence()
+
+    def test_nothing_before_any_controller(self):
+        self.assertIsNone(self.p.step(0, 0.0))
+        self.assertIsNone(self.p.step(0, 10.0))
+
+    def test_lost_after_grace_then_back(self):
+        self.p.step(1, 0.0)
+        self.assertIsNone(self.p.step(0, 1.0))
+        self.assertIsNone(self.p.step(0, 2.0))
+        self.assertEqual(self.p.step(0, 2.6), "lost")
+        self.assertIsNone(self.p.step(0, 5.0))          # said once
+        self.assertEqual(self.p.step(2, 6.0), "back")
+        self.assertIsNone(self.p.step(1, 7.0))
+
+    def test_brief_dropout_is_ignored(self):
+        self.p.step(1, 0.0)
+        self.p.step(0, 1.0)
+        self.assertIsNone(self.p.step(1, 1.5))
+        self.assertIsNone(self.p.step(0, 2.0))
+        self.assertIsNone(self.p.step(0, 3.0))          # grace restarted at 2.0
+        self.assertEqual(self.p.step(0, 3.6), "lost")
+
+    def test_controllers_count_connected_pads(self):
+        c = gamepads.Controllers(FakeXInput([Pad(0, 0, 0)]), FakeSdl([Pad(0, 0, 0, index=4)]))
+        c.read()
+        self.assertEqual(c.connected, 2)
