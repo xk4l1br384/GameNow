@@ -190,8 +190,15 @@
   }
 
   const BATTERY = { full: 4, medium: 3, low: 2, empty: 1, wired: 0, unknown: 0 };
+  // The Couch Co-op shelf shows while two or more controllers are connected: reload when
+  // that changes.
+  let manyPads = null;
+
   function renderStatus(status) {
     const pads = (status && status.pads) || [];
+    const many = pads.length >= 2;
+    if (manyPads !== null && many !== manyPads && !modal) load();
+    manyPads = many;
     $('hudPads').innerHTML = pads.map((p) => {
       const bars = BATTERY[p.battery];
       const level = p.battery === 'wired' ? '<i class="plug">\u26A1</i>'
@@ -702,6 +709,10 @@
       entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
       entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      if (it.category === 'game') {
+        const coop = it.coopChoice === 'on' ? 'Yes' : it.coopChoice === 'off' ? 'No' : `Auto (${it.coop ? 'Yes' : 'No'})`;
+        entries.push({ act: 'coop', label: 'Couch co-op', value: coop });
+      }
     }
     if (modal.movable) entries.push({ act: 'move', label: 'Move' });
     if (modal.removable) entries.push({ act: 'remove', label: 'Remove', danger: true });
@@ -1031,7 +1042,10 @@
 
   function openPick() {
     const now = Date.now() / 1000;
-    modal = { kind: 'pick', filters: PICK.filters(data.items, now), filter: 0, chosen: null, reel: [], spin: 0 };
+    const filters = PICK.filters(data.items, now);
+    // With two or more controllers connected, start on couch co-op games.
+    const coop = manyPads ? filters.findIndex((f) => f.id === 'coop') : -1;
+    modal = { kind: 'pick', filters, filter: Math.max(0, coop), chosen: null, reel: [], spin: 0 };
     spinPick();
   }
 

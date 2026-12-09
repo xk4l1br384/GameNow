@@ -49,15 +49,16 @@ def next_section(current: str, delta: int) -> str:
 
 # --- Home shelves ------------------------------------------------------------------------------
 
-JUMP_BACK_IN, FAVORITES, CONTINUE_WATCHING = "jump", "favorites", "plex"
+JUMP_BACK_IN, FAVORITES, CONTINUE_WATCHING, COUCH_COOP = "jump", "favorites", "plex", "coop"
 # Category shelves, in their order when nothing has been played yet (items.CATEGORIES ids).
 CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", "Music"), ("app", "Apps"))
 SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", CONTINUE_WATCHING: "Continue Watching", FAVORITES: "Favorites",
+                COUCH_COOP: "Couch Co-op",
                 **dict(CATEGORY_SHELVES)}
 
 
 def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: bool = True,
-                 watching: list[dict] | None = None) -> list[dict]:
+                 watching: list[dict] | None = None, coop: bool = False) -> list[dict]:
     """Home's shelves. `recent` are Jump Back In cards (newest first); `cards` are
     (card, last played) for every tile, in library order, each card carrying its "category"
     and "favorite". Within a shelf the most recently played come first (ties keep library
@@ -66,13 +67,17 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
 
     With `systems`, cards carrying a "system" (emulator games) get a shelf per system, ranked
     with the category shelves, instead of joining Your Games. `watching` (Plex's Continue
-    Watching, in Plex's order) comes right after Jump Back In."""
+    Watching, in Plex's order) comes right after Jump Back In. With `coop` (two or more
+    controllers connected), couch co-op games get a shelf at the top."""
     def shelf(shelf_id: str, entries: list[tuple[dict, int]], title: str | None = None) -> dict:
         ranked = sorted(enumerate(entries), key=lambda e: (-e[1][1], e[0]))
         return {"id": shelf_id, "title": title or SHELF_TITLES[shelf_id],
                 "items": [{**card, "fixed": True} for _, (card, _) in ranked]}
 
     shelves = []
+    together = [(c, t) for c, t in cards if c.get("coop")] if coop else []
+    if together:
+        shelves.append(shelf(COUCH_COOP, together))
     if recent:
         shelves.append({"id": JUMP_BACK_IN, "title": SHELF_TITLES[JUMP_BACK_IN],
                         "items": [{**card, "fixed": True} for card in recent]})

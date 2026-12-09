@@ -42,6 +42,7 @@
       // Play history: days ago -> Unix seconds; average session in seconds.
       lastPlayed: [0, 1, 3, 40, 0, 9][i % 6] ? Math.floor(Date.now() / 1000) - [0, 1, 3, 40, 0, 9][i % 6] * 86400 : 0,
       playSeconds: [0, 151200, 99000, 46800, 0, 12600][i % 6], avgSession: [0, 5400, 1500, 3600, 0, 1200][i % 6],
+      coop: t.coopChoice ? t.coopChoice === 'on' : ['t3', 't5'].includes(t.id), coopChoice: t.coopChoice || '',
     };
   }
 
@@ -59,6 +60,9 @@
     const fixed = (list) => list.map((c) => ({ ...c, fixed: true }));
     const ranked = (entries) => fixed(entries.map((e, i) => [e, i]).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map((e) => e[0][0]));
     const out = [];
+    // Two controllers are connected in the preview, so the Couch Co-op shelf shows.
+    const coop = cards.filter((c) => c[0].coop);
+    if (coop.length) out.push({ id: 'coop', title: 'Couch Co-op', items: ranked(coop) });
     if (items.recent.length) out.push({ id: 'jump', title: titles.jump, items: fixed(items.recent) });
     if (plexLinked) out.push({ id: 'plex', title: 'Continue Watching', items: fixed(WATCHING) });
     const favs = cards.filter((c) => c[0].favorite);
@@ -178,6 +182,7 @@
         if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });
         const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
+        if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
         if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });

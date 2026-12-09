@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, hotkey, launcher, log, providers, stock, updater, win
+from . import config, hotkey, launcher, log, providers, steamstore, stock, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -32,6 +32,8 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         self.playlog = config.load_playlog(config_path)     # play sessions, 90 days (stats.py)
         self._steam_minutes: dict[str, int] = {}            # Steam's own playtime per App ID
         self._web_started: tuple[str, float] | None = None  # website tile id, monotonic start
+        self.store_cache = steamstore.StoreCache(config_path.parent / "steam_store.json")
+        self._coop_busy = threading.Lock()
         self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}
         self.startup_on = win.startup_enabled()
@@ -113,4 +115,5 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
         threading.Thread(target=self._art_worker, daemon=True).start()
         self._queue_all_art(force=False)
         threading.Thread(target=self._plex_loop, daemon=True).start()
+        threading.Thread(target=self._check_coop, daemon=True).start()
         self._check_and_update(True)

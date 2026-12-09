@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ntpath
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -17,6 +18,7 @@ from .. import (
     sections,
     shortcuts,
     stats,
+    steamstore,
     steam_library,
     stock,
     win,
@@ -101,7 +103,7 @@ class LibraryMixin:
                 card["system"] = system
             cards.append((card, played))
         shelves = sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
-                                        watching=self.plex_shelf())
+                                        watching=self.plex_shelf(), coop=self._pad_count() >= 2)
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
         if shelves and sum(1 for t in self.tiles if sections.section_of(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
@@ -275,7 +277,38 @@ class LibraryMixin:
                 "playSeconds": self._total_seconds(tile),
                 "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
                                   if tile.kind == config.STEAM else 0),
-                "avgSession": self._average_sessions().get(tile.id, 0)}
+                "avgSession": self._average_sessions().get(tile.id, 0),
+                "coop": self._is_coop(tile), "coopChoice": self.item_state.get(tile.id).coop}
+
+    # --- couch co-op ------------------------------------------------------------------------
+
+    def _is_coop(self, tile: config.Tile) -> bool:
+        choice = self.item_state.get(tile.id).coop
+        if choice:
+            return choice == "on"
+        return tile.kind == config.STEAM and self.store_cache.coop(tile.target) is True
+
+    def _pad_count(self) -> int:
+        controller = self.controller
+        if controller is None:
+            return 0
+        try:
+            return len(controller.read_all())
+        except Exception:
+            return 0
+
+    def _check_coop(self) -> None:
+        """Background: ask the Steam store about Steam games not looked up yet."""
+        if not self._coop_busy.acquire(blocking=False):
+            return   # already running
+        try:
+            appids = [t.target for t in self.tiles if t.kind == config.STEAM]
+            changed = steamstore.check(self.store_cache, appids)
+            if changed:
+                log.write(f"steam store: {changed} game(s) marked couch co-op or changed")
+                self._run_js("window.gn && window.gn.refresh()")
+        finally:
+            self._coop_busy.release()
 
     # --- play time ----------------------------------------------------------------------------
 
@@ -345,6 +378,11 @@ class LibraryMixin:
             message = ""
         elif action == "padmode":
             state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
+            message = ""
+        elif action == "coop":
+            # From the store -> Yes -> No -> from the store.
+            order = items.COOP_CHOICES
+            state.set_coop(tile.id, order[(order.index(state.get(tile.id).coop) + 1) % len(order)])
             message = ""
         else:
             return {"ok": False, "message": "Unknown option."}
@@ -528,6 +566,8 @@ class LibraryMixin:
             for tile in added:
                 self._queue_icon(tile)
                 self._queue_art(tile)
+            if self._start_threads and any(t.kind == config.STEAM for t in added):
+                threading.Thread(target=self._check_coop, daemon=True).start()
         count = len(added)
         return {"ok": True, "count": count,
                 "message": f"Added {count} game{'' if count == 1 else 's'}." if count else "Nothing new to add."}

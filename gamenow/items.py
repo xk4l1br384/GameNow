@@ -33,6 +33,7 @@ NATIVE, MOUSE_FALLBACK = "native", "mouse_fallback"
 CONTROLLER_SUPPORT = (NATIVE, MOUSE_FALLBACK)
 
 PAD_MODES = config.PAD_MODES
+COOP_CHOICES = ("", "on", "off")   # couch co-op: from the store, yes, no
 KEEP_HISTORY = 200        # items with only play history beyond this many are forgotten
 LEGACY_RECENT = 50        # entries mirrored into the old settings["recent"]
 
@@ -46,6 +47,7 @@ class ItemState:
     category: str = ""       # the player's choice; "" = the provider's default
     pad_mode: str = ""       # controller mode while it runs; "" = the default for the item
     play_seconds: int = 0    # time spent in it, launched from GameNow (stats.py)
+    coop: str = ""           # couch co-op: "on" / "off" chosen by the player; "" = from the store
 
     @staticmethod
     def from_dict(d) -> "ItemState":
@@ -63,6 +65,8 @@ class ItemState:
             s.category = d["category"]
         if d.get("pad_mode") in PAD_MODES:
             s.pad_mode = d["pad_mode"]
+        if d.get("coop") in COOP_CHOICES:
+            s.coop = d["coop"]
         if _number(d.get("play_seconds")) and d["play_seconds"] > 0:
             s.play_seconds = int(d["play_seconds"])
         return s
@@ -75,7 +79,7 @@ class ItemState:
     @property
     def chosen(self) -> bool:
         """The player picked something here (worth keeping regardless of history)."""
-        return self.favorite or bool(self.category) or bool(self.pad_mode)
+        return self.favorite or bool(self.category) or bool(self.pad_mode) or bool(self.coop)
 
 
 def _number(v) -> bool:
@@ -109,6 +113,11 @@ class ItemStore:
         state.last_played = int(when)
         state.play_count += 1
         self._prune()
+
+    def set_coop(self, item_id: str, choice: str) -> None:
+        if choice not in COOP_CHOICES:
+            raise ValueError(f"unknown co-op choice: {choice!r}")
+        self._edit(item_id).coop = choice
 
     def add_play_time(self, item_id: str, seconds: float) -> None:
         self._edit(item_id).play_seconds += int(seconds)
