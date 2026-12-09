@@ -106,6 +106,7 @@ class QuickMenuMixin:
         if level is not None:
             volume.update(level)
         items.append(volume)
+        items += self._notice_items()
         items.append({"id": "media", "label": "Media", "icon": "\u23EF",
                       "hint": "Play, pause or skip whatever is playing (music, video, Plex...)",
                       "children": [
@@ -119,6 +120,8 @@ class QuickMenuMixin:
                           "value": padmodes.MODE_LABELS[mode],
                           "hint": "Mouse: sticks move and scroll, RT clicks. Keyboard: D-pad arrows, "
                                   "A Enter, B Escape."})
+        items.append({"id": "screenshot", "label": "Screenshot", "icon": "\U0001F4F7",
+                      "hint": "Saved to Pictures > Screenshots (Utilities > Captures)"})
         if self.hidden and not self.web_mode:
             items.append({"id": "osk", "label": "On-screen keyboard", "icon": "\u2328",
                           "hint": "Windows' keyboard, to type in the app (Y in mouse mode)"})
@@ -279,6 +282,14 @@ class QuickMenuMixin:
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
+        if action == "screenshot":
+            threading.Timer(0.05, self._take_screenshot).start()
+            return {}
+        if action == "notices-clear":
+            self._clear_notices()
+            return {"refresh": True}
+        if action == "notice":
+            return {}
         if action == "media":
             if arg not in MEDIA_KEYS:
                 return {}

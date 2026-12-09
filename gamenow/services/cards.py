@@ -58,6 +58,11 @@ class CardsMixin:
                  "description": "How long you have played this week, your most-played games and "
                                 "your longest recent session.",
                  "color": "#ff7043"},
+                {"id": "action:captures", "kind": "action", "name": "Captures",
+                 "subtitle": "Screenshots and clips", "kicker": "Utility", "glyph": "\U0001F4F7",
+                 "description": "Screenshots (quick menu > Screenshot, or Win+PrtScn) and Game Bar "
+                                "clips, newest first. Pick one to view it.",
+                 "color": "#8e24aa"},
                 {"id": "action:storage", "kind": "action", "name": "Storage",
                  "subtitle": self._downloads_subtitle(), "kicker": "Utility", "glyph": "\u26C1",
                  "description": "Free space on each drive, your biggest Steam games and what Steam "

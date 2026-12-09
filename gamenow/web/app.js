@@ -398,6 +398,7 @@
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'storage') return openStorage(r.storage);
         if (r.open === 'wifi') return openWifi();
+        if (r.open === 'captures') return openCaptures(r.captures);
         if (r.open === 'bluetooth') return openBluetooth(r.bluetooth);
         if (r.open === 'pick') return openPick();
         if (r.open === 'remote') return openRemote(r);
@@ -1446,6 +1447,34 @@
     });
   }
 
+  // --- Captures: screenshots and Game Bar clips, opened in Windows' viewer ----------------
+
+  function openCaptures(c) {
+    modal = { kind: 'captures', items: (c && c.items) || [], index: 0 };
+    renderModal();
+  }
+
+  function renderCaptures() {
+    const rows = modal.items.map((x, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.index === i ? ' focus' : ''}">` +
+      `<span>${x.kind === 'video' ? '\u{1F3AC}' : '\u{1F5BC}'} ${esc(x.name)}</span><em>${esc(x.when)} · ${esc(x.size)}</em></button>`).join('')
+      || '<p class="picker-empty">No captures yet. Use Screenshot in the quick menu, or Win+PrtScn.</p>';
+    return `<h3>Captures</h3><div class="options wifi-list">${rows}</div>`;
+  }
+
+  function handleCaptures(name) {
+    const n = modal.items.length;
+    if (name === 'b') return closeModal();
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(n - 1, modal.index + 1);
+    else if (name === 'a' && n) {
+      const number = modal.items[modal.index].n;
+      closeModal();
+      return bridge().activate(`action:capture-open:${number}`).then((r) => { if (r && r.message) toast(r.message); });
+    } else return;
+    renderModal();
+  }
+
   // --- Bluetooth: paired devices; pairing happens in Windows' own page -------------------
 
   function openBluetooth(bt) {
@@ -1674,6 +1703,7 @@
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
+    if (modal.kind === 'captures') return modal.items.length ? [['updown', 'Choose'], ['a', 'View'], ['b', 'Close']] : [['b', 'Close']];
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
@@ -1733,6 +1763,8 @@
       body = renderWifi();
     } else if (modal.kind === 'bluetooth') {
       body = renderBluetooth();
+    } else if (modal.kind === 'captures') {
+      body = renderCaptures();
     } else if (modal.kind === 'remote') {
       body = renderRemote();
     } else if (modal.kind === 'pick') {
@@ -1806,6 +1838,7 @@
     if (modal.kind === 'safe') return handleSafe(name);
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
+    if (modal.kind === 'captures') return handleCaptures(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);

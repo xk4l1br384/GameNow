@@ -26,12 +26,13 @@ from .services.remotesvc import RemoteMixin
 from .services.quickmenu import QuickMenuMixin
 from .services.session import SessionMixin
 from .services.settings_actions import SettingsMixin
-from .services.storage import StorageMixin
+from .services.storage import CapturesMixin, StorageMixin
 from .services.network import NetworkMixin
+from .services.notices import NoticesMixin
 
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
-          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin, StorageMixin, NetworkMixin):
+          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
@@ -181,4 +182,5 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._queue_all_art(force=False)
         threading.Thread(target=self._plex_loop, daemon=True).start()
         threading.Thread(target=self._check_coop, daemon=True).start()
+        threading.Thread(target=self._notice_watch, daemon=True).start()
         self._check_and_update(True)

@@ -15,6 +15,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Wi-Fi** (Settings): nearby networks with signal strength; pick one and type its password with the on-screen keyboard. GameNow adds it the way Windows' own Wi-Fi menu does (Windows stores the password encrypted), so it reconnects by itself later. Saved and open networks connect straight away. Networks with a company sign-in (Enterprise) still need Windows' settings. GameNow never writes network names or passwords to its log.
 - **Bluetooth** (Settings): your paired controllers, headsets and other devices, and which are connected. **Pair a new device** opens Windows' own Bluetooth page with the controller working as a mouse; close it and GameNow comes back. (Pairing itself stays in Windows: it needs Windows Runtime APIs and sometimes a PIN prompt.)
+- **Captures** (Utilities): screenshots and Game Bar clips (Pictures > Screenshots, Videos > Captures), newest first. Pick one to view it in Windows' viewer, with the controller as a mouse; the quick menu brings you back.
 - **Storage** (Utilities): free space on each drive (drives under 10% free are flagged), your biggest Steam games, and what Steam is downloading, updating or has paused, with progress. The Storage card shows how many Steam downloads are running.
 - **Accessibility** (Settings): **Text size** (Normal, Large, Larger), **High contrast** (solid panels, strong outlines, a yellow highlight), **Reduce motion** (no sliding, zooming or moving backgrounds) and **Swap A and B** (B selects and A goes back, in GameNow only; games are not affected).
 - **Controller**: works with Xbox pads (XInput), a Steam Controller running through Steam Input, and — without Steam — DualSense, DualShock 4, Switch Pro and most other gamepads (through the bundled SDL3 library). Several controllers can drive GameNow at once. On PlayStation pads the touchpad click works as **View**. If every controller disconnects while GameNow is on screen, a banner says so until one is back (the phone remote, keyboard and mouse keep working). GameNow only reads them: it does not change rumble, lights or the controller's mode, so games and Steam see the pad exactly as before.
@@ -123,6 +124,8 @@ its own works too, but Steam opens its own menu on it). A drawer slides in on th
 - Back to GameNow, and Volume (left/right to change, A to mute).
 - **Controller as**: Off, Mouse or Keyboard for the app in front (remembered per app).
 - **Switch to**: every other open app or game window (as Alt+Tab would list them, without GameNow or Windows itself); pick one to bring it to the front.
+- **Notifications**: GameNow's own: a controller battery running low, a Steam download finishing, a screenshot saved, an update ready. The latest 20 are listed here (with *Clear all*), and a banner appears when GameNow is on screen. Windows' own notifications are left as they are (there is no documented way to hold them back).
+- **Screenshot**: takes one with Windows' Win+PrtScn (saved to Pictures > Screenshots) after the menu is out of the way.
 - **Media**: play/pause, next and previous for whatever is playing (Spotify, a browser, Plex and other apps that use Windows media controls), even when it is not in front. GameNow does not show the track name yet (that needs Windows Runtime APIs GameNow does not use).
 - Close the app in front. It's asked to close first; if it's still running after 4 seconds, it's ended.
   GameNow never closes itself or Windows processes.
@@ -216,7 +219,9 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/services/library.py` | State for the page, Home shelves, items and their options, recent play, saving |
 | `gamenow/wifi.py`, `gamenow/services/network.py` | Wi-Fi: nearby networks, joining one (`netsh wlan`, a temporary profile file deleted at once) |
 | `gamenow/bluetooth.py` | Paired Bluetooth devices and their connection state (read-only) |
-| `gamenow/services/storage.py` | The Storage screen: drives, biggest games, Steam downloads |
+| `gamenow/services/notices.py` | GameNow's notifications: history, banner, battery and download watcher |
+| `gamenow/captures.py` | Screenshot and clip folders, newest captures |
+| `gamenow/services/storage.py` | The Storage and Captures screens, screenshots |
 | `gamenow/services/cards.py` | The Utilities and Settings cards |
 | `gamenow/services/artwork.py` | Tile icons and artwork (Steam, SteamGridDB, generated icons) |
 | `gamenow/services/importing.py` | Import games, Add game, the program picker |

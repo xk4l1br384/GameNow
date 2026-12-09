@@ -78,6 +78,10 @@ class SettingsMixin:
             return self._open_bluetooth_settings()
         if action == "wifi":
             return {"open": "wifi", "refresh": False}
+        if action == "captures":
+            return {"open": "captures", "captures": self._captures(), "refresh": False}
+        if action.startswith("capture-open:"):
+            return self._open_capture(action.split(":", 1)[1])
         if action == "storage":
             return {"open": "storage", "storage": self._storage(), "refresh": False}
         if action == "stats":
@@ -235,7 +239,7 @@ class SettingsMixin:
         self.update = info
         if auto:
             self._set_update_status("Update available")
-            self._toast("An update is available. Open Settings and choose Update GameNow.")
+            self._notify("An update is available. Open Settings and choose Update GameNow.", "\u2B06")
             return
         if not updater.is_frozen():
             self._set_update_status("Update available")

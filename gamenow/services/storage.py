@@ -1,9 +1,10 @@
 """Storage and downloads: drive space, the biggest installed games and Steam's download queue."""
 from __future__ import annotations
 
+import os
 import time
 
-from .. import log, steam_library, win
+from .. import captures, config, log, steam_library, system, win
 from ..steam_library import size_text
 
 LOW_SPACE = 0.10   # a drive under 10% free is flagged
@@ -77,3 +78,47 @@ class StorageMixin:
         except OSError:
             active = []
         return f"{len(active)} Steam download{'s' if len(active) != 1 else ''}" if active else "Drives and space"
+
+
+# A capture opened in Windows' viewer (Photos or Media Player): the controller works as a mouse.
+VIEWER = config.Tile(config.PROGRAM, "Captures", "explorer.exe", "#8e24aa", id="capture-viewer")
+
+
+class CapturesMixin:
+    """Screenshots from the quick menu and the Captures list (Utilities)."""
+
+    def _captures(self) -> dict:
+        items = captures.list_captures(captures.folders())
+        self._capture_paths = [c["path"] for c in items]   # the page refers to them by number
+        return {"items": [{"n": i, "name": c["name"], "kind": c["kind"],
+                           "when": captures.when_text(c["mtime"]), "size": size_text(c["bytes"])}
+                          for i, c in enumerate(items)]}
+
+    def _open_capture(self, number: str) -> dict:
+        paths = getattr(self, "_capture_paths", [])
+        try:
+            path = paths[int(number)]
+        except (ValueError, IndexError):
+            return {"message": "That capture is no longer there.", "refresh": False}
+        try:
+            os.startfile(path)   # type: ignore[attr-defined]  # Windows only
+        except (OSError, AttributeError) as exc:
+            log.write(f"captures: could not open a capture: {exc}")
+            return {"message": "Windows could not open it.", "refresh": False}
+        self.watch = None
+        self.active_tile = VIEWER
+        self._hide()
+        return {"refresh": False}
+
+    def _take_screenshot(self) -> None:
+        """Win+PrtScn (saved to Pictures\\Screenshots), with the quick menu out of the way."""
+        before = captures.newest_mtime(captures.folders())
+        self._close_menu()
+        time.sleep(0.5)
+        system.tap("lwin", "snapshot")
+        for _ in range(15):
+            time.sleep(0.2)
+            if captures.newest_mtime(captures.folders()) > before:
+                self._notify("Screenshot saved to Pictures > Screenshots", "\U0001F4F7")
+                return
+        log.write("captures: no new screenshot appeared")
