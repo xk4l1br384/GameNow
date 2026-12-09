@@ -102,6 +102,7 @@ DEFAULT_SETTINGS = {
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
+    "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     # Mouse mode: which stick moves the cursor, speed, dead zone, response (padmodes.MOUSE_CHOICES)
     "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
@@ -136,7 +137,7 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons
-    for flag in ("sounds", "boot_animation", "web_in_edge"):
+    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if isinstance(stored.get("mouse"), dict):

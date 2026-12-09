@@ -20,6 +20,7 @@ from .. import (
     stock,
     win,
 )
+from ..providers import retroarch
 from .common import (
     BOOT_VIDEO,
     RECENT_COUNT,
@@ -72,7 +73,7 @@ class LibraryMixin:
 
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
-               "action:shell": "shell", "action:edgeweb": "edgeweb"}
+               "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -93,8 +94,12 @@ class LibraryMixin:
             played = self.item_state.get(tile.id).last_played
             if tile.kind == config.STEAM:
                 played = max(played, int(steam_played.get(tile.target, 0)))
-            cards.append((self._tile_item(tile), played))
-        return sections.home_shelves(self._recent_items(), cards)
+            card = self._tile_item(tile)
+            system = retroarch.system_of(tile)
+            if system:
+                card["system"] = system
+            cards.append((card, played))
+        return sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"])
 
     def _section_items(self, section: str) -> list[dict]:
         if section == sections.HOME:
@@ -106,9 +111,9 @@ class LibraryMixin:
         if section == sections.UTILITIES:
             return [
                 {"id": "action:import", "kind": "action", "name": "Import games",
-                 "subtitle": "Steam, Epic Games, GOG", "kicker": "Utility", "glyph": "S",
+                 "subtitle": "Steam, Epic, GOG, RetroArch", "kicker": "Utility", "glyph": "S",
                  "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
-                                "and lets you pick which to add.",
+                                "and games in your RetroArch playlists, and lets you pick which to add.",
                  "color": "#1a9fff"},
                 {"id": "action:add", "kind": "action", "name": "Add game",
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
@@ -173,6 +178,12 @@ class LibraryMixin:
                             "with the controller as a mouse. Off: they open inside GameNow with "
                             "controller navigation.",
              "color": "#0078d4"},
+            {"id": "action:systems", "kind": "action", "name": "Emulator shelves",
+             "subtitle": "On" if self.settings["system_shelves"] else "Off", "kicker": "Setting",
+             "glyph": "\u25A4",
+             "description": "Gives each RetroArch system (SNES, PlayStation, ...) its own shelf on "
+                            "Home. Off: emulator games sit on Your Games.",
+             "color": "#8e24aa"},
             {"id": "action:menukey", "kind": "action", "name": "Quick menu buttons",
              "subtitle": padmodes.combo_label(self.settings["menu_buttons"]),
              "kicker": "Setting", "glyph": "\u2302",
@@ -217,6 +228,9 @@ class LibraryMixin:
             subtitle, description, kicker = "Epic Games", "Starts through the Epic Games Launcher.", "Epic Games"
         elif tile.id.startswith("gog-"):
             subtitle, description, kicker = "GOG game", tile.target, "GOG"
+        elif tile.id.startswith("ra-"):
+            subtitle = retroarch.system_of(tile) or "RetroArch"
+            description, kicker = f"Runs in RetroArch ({subtitle}).", "RetroArch"
         else:
             subtitle, description, kicker = "Program", tile.target, "Program"
         if tile.id == "stock-plex":
@@ -643,7 +657,8 @@ class LibraryMixin:
                 time.sleep(0.5)
                 continue
             try:
-                built = icons.build(tile)
+                art = self.registry.provider_for(tile).artwork(tile)
+                built = icons.build(tile, art.get("poster") if tile.id.startswith("ra-") else None)
             except Exception as exc:
                 log.write(f"icon worker error for '{tile.name}': {exc}")
                 built = False

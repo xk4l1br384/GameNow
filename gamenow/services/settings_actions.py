@@ -72,8 +72,9 @@ class SettingsMixin:
                                                           -1 if direction == "back" else 1)
             self._save()
             return {}
-        if action in ("sounds", "boot", "edgeweb"):
-            key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge"}[action]
+        if action in ("sounds", "boot", "edgeweb", "systems"):
+            key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge",
+                   "systems": "system_shelves"}[action]
             self.settings[key] = not self.settings[key]
             self._save()
             return {}

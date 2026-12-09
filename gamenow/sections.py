@@ -26,8 +26,8 @@ UTILITY_ACTIONS = (("import", "Import games"), ("add", "Add game"))
 SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("exit", "Exit GameNow"))
 
 
-# Programs added by a game store's import (GOG) are games, not apps.
-GAME_ID_PREFIXES = ("gog-", "epic-")
+# Programs added by a game store's import (GOG, RetroArch) are games, not apps.
+GAME_ID_PREFIXES = ("gog-", "epic-", "ra-")
 
 
 def section_of(tile: config.Tile) -> str:
@@ -55,15 +55,18 @@ CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", 
 SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", FAVORITES: "Favorites", **dict(CATEGORY_SHELVES)}
 
 
-def home_shelves(recent: list[dict], cards: list[tuple[dict, int]]) -> list[dict]:
+def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: bool = True) -> list[dict]:
     """Home's shelves. `recent` are Jump Back In cards (newest first); `cards` are
     (card, last played) for every tile, in library order, each card carrying its "category"
     and "favorite". Within a shelf the most recently played come first (ties keep library
     order); the category shelves are ordered by their most recent play. Empty shelves are
-    left out. Home cards are fixed: they launch and have options, but are not moved there."""
-    def shelf(shelf_id: str, entries: list[tuple[dict, int]]) -> dict:
+    left out. Home cards are fixed: they launch and have options, but are not moved there.
+
+    With `systems`, cards carrying a "system" (emulator games) get a shelf per system, ranked
+    with the category shelves, instead of joining Your Games."""
+    def shelf(shelf_id: str, entries: list[tuple[dict, int]], title: str | None = None) -> dict:
         ranked = sorted(enumerate(entries), key=lambda e: (-e[1][1], e[0]))
-        return {"id": shelf_id, "title": SHELF_TITLES[shelf_id],
+        return {"id": shelf_id, "title": title or SHELF_TITLES[shelf_id],
                 "items": [{**card, "fixed": True} for _, (card, _) in ranked]}
 
     shelves = []
@@ -74,10 +77,16 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]]) -> list[dict
     if favorites:
         shelves.append(shelf(FAVORITES, favorites))
     by_category = []
+    on_system = (lambda c: bool(c.get("system"))) if systems else (lambda c: False)
     for rank, (category, _) in enumerate(CATEGORY_SHELVES):
-        entries = [(c, t) for c, t in cards if c.get("category") == category]
+        entries = [(c, t) for c, t in cards if c.get("category") == category and not on_system(c)]
         if entries:
             latest = max(t for _, t in entries)
             by_category.append((-latest, rank, shelf(category, entries)))
+    names = sorted({c["system"] for c, _ in cards if on_system(c)}, key=str.lower)
+    for rank, name in enumerate(names, start=len(CATEGORY_SHELVES)):
+        entries = [(c, t) for c, t in cards if on_system(c) and c["system"] == name]
+        latest = max(t for _, t in entries)
+        by_category.append((-latest, rank, shelf(f"system:{name}", entries, name)))
     shelves.extend(entry[2] for entry in sorted(by_category, key=lambda e: (e[0], e[1])))
     return shelves

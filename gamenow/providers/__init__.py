@@ -13,14 +13,15 @@ from .base import Provider
 from .custom import CustomProvider
 from .epic import EpicProvider
 from .gog import GogProvider
+from .retroarch import RetroArchProvider
 from .steam import SteamProvider
 from .stock import StockProvider
 
 __all__ = ["Provider", "Registry", "default_registry", "CustomProvider", "EpicProvider", "GogProvider",
-           "SteamProvider", "StockProvider"]
+           "RetroArchProvider", "SteamProvider", "StockProvider"]
 
 # Sources of games the Import games screen scans, in the order it lists them.
-GAME_SOURCES = (("steam", "Steam"), ("epic", "Epic Games"), ("gog", "GOG"))
+GAME_SOURCES = (("steam", "Steam"), ("epic", "Epic Games"), ("gog", "GOG"), ("retroarch", "RetroArch"))
 
 
 class Registry:
@@ -60,4 +61,5 @@ class Registry:
 
 
 def default_registry(steam_root: Callable[[], Path | None]) -> Registry:
-    return Registry([SteamProvider(steam_root), EpicProvider(), GogProvider(), StockProvider(), CustomProvider()])
+    return Registry([SteamProvider(steam_root), EpicProvider(), GogProvider(), RetroArchProvider(steam_root),
+                     StockProvider(), CustomProvider()])

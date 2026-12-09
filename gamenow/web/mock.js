@@ -68,7 +68,7 @@
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
-      { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic Games, GOG', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
+      { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
     items.settings = [
@@ -163,6 +163,8 @@
         { key: 'epic-Fennel', name: 'Rocket Rally', source: 'Epic Games', added: false },
         { key: 'epic-Sugar', name: 'Hollow Pines', source: 'Epic Games', added: false },
         { key: 'gog-1207658924', name: 'Lantern Keep', source: 'GOG', added: false },
+        { key: 'ra-snes-0a1b2c3d4e', name: 'Comet Quest', source: 'RetroArch', added: false },
+        { key: 'ra-snes-1b2c3d4e5f', name: 'Sky Knights', source: 'RetroArch', added: false },
       ] }), 300)),
       import_games: (keys) => {
         const names = { 'steam-2040': 'Starfall Tactics', 'epic-Fennel': 'Rocket Rally', 'epic-Sugar': 'Hollow Pines', 'gog-1207658924': 'Lantern Keep' };

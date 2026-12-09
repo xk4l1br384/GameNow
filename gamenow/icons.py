@@ -52,9 +52,10 @@ def _source_for(tile: config.Tile) -> Path | None:
     return None
 
 
-def build(tile: config.Tile) -> bool:
-    """Create the PNG for a tile. Blocking (runs PowerShell), so call from a worker thread."""
-    src = _source_for(tile)
+def build(tile: config.Tile, source: Path | None = None) -> bool:
+    """Create the PNG for a tile, from `source` (e.g. RetroArch box art) or the usual place.
+    Blocking (runs PowerShell), so call from a worker thread."""
+    src = source if source is not None and source.exists() else _source_for(tile)
     if src is None:
         log.write(f"icon: no source image found for '{tile.name}' ({tile.kind})")
         return False

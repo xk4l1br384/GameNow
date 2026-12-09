@@ -253,11 +253,17 @@ def running_pids(tile: config.Tile, processes: Iterable[dict] | None = None,
     if match is None:
         return []
     if processes is None:
-        processes = _all_processes(with_cmdline=edge_profile(tile) is not None)
+        processes = _all_processes(with_cmdline=edge_profile(tile) is not None or tile.id.startswith("ra-"))
     return [info["pid"] for info in processes if match(info)]
 
 
 def _matcher(tile: config.Tile, steam_dir: Callable[[str], Path | None]) -> Callable[[dict], bool] | None:
+    if tile.kind == config.PROGRAM and tile.id.startswith("ra-") and tile.args:
+        # RetroArch runs every game: match the game file on its command line too.
+        target = _norm(os.path.expandvars(tile.target))
+        rom = tile.args.rsplit('"', 2)[-2].lower() if tile.args.count('"') >= 2 else tile.args.lower()
+        return lambda info: (bool(info.get("exe")) and _norm(info["exe"]) == target
+                             and rom in " ".join(info.get("cmdline") or ()).lower())
     if tile.kind == config.PROGRAM:
         target = _norm(os.path.expandvars(tile.target))
         return lambda info: bool(info.get("exe")) and _norm(info["exe"]) == target
@@ -288,7 +294,7 @@ def _all_processes(with_cmdline: bool) -> Iterable[dict]:
 
     for proc in psutil.process_iter(["pid", "exe", "name"]):
         info = dict(proc.info)
-        if with_cmdline and (info.get("name") or "").lower() == "msedge.exe":
+        if with_cmdline and (info.get("name") or "").lower() in ("msedge.exe", "retroarch.exe"):
             try:
                 info["cmdline"] = proc.cmdline()
             except Exception:
