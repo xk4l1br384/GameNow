@@ -16,7 +16,7 @@ class SettingsMixin:
 
     def _run_action(self, action: str) -> dict:
         if action == "import":
-            return {"message": self.import_steam()}
+            return {"open": "import", "refresh": False}
         if action == "add":
             return {"open": "add", "refresh": False}
         if action == "sgdb":

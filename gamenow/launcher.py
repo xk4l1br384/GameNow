@@ -261,6 +261,11 @@ def _matcher(tile: config.Tile, steam_dir: Callable[[str], Path | None]) -> Call
     if tile.kind == config.PROGRAM:
         target = _norm(os.path.expandvars(tile.target))
         return lambda info: bool(info.get("exe")) and _norm(info["exe"]) == target
+    if tile.kind == config.URI:
+        if not tile.folder:
+            return None
+        prefix = _norm(tile.folder) + "\\"
+        return lambda info: _norm(info.get("exe") or "").startswith(prefix)
     if tile.kind == config.STORE:
         marker = "\\windowsapps\\" + store_package_name(tile.target).lower() + "_"
         return lambda info: marker in _norm(info.get("exe") or "x")
@@ -322,6 +327,13 @@ def launch(tile: config.Tile) -> tuple[Callable[[], bool], float]:
         command = [path] if not tile.args else f'"{path}" {tile.args}'
         proc = subprocess.Popen(command, cwd=os.path.dirname(path) or None, env=win.child_env())
         return program_probe(proc.pid, path, started_at), 20.0
+
+    if tile.kind == config.URI:
+        if tile.folder and not os.path.isdir(tile.folder):
+            raise FileNotFoundError(f"The game is no longer installed in {tile.folder}")
+        win.open_uri(tile.target)
+        # The launcher may start first, sign in or update the game: allow it time.
+        return (folder_probe(tile.folder) if tile.folder else (lambda: True)), 120.0
 
     if tile.kind == config.STORE:
         win.open_store_app(tile.target)

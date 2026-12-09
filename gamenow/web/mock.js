@@ -24,7 +24,7 @@
   // Last played (Unix seconds) per tile, for Home's ordering.
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
-  const sectionOf = (t) => (t.kind === 'program' ? 'apps' : 'games');
+  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic)-/.test(t.id) ? 'apps' : 'games');
 
   function item(t, i) {
     const game = t.kind !== 'program';
@@ -68,7 +68,7 @@
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
-      { id: 'action:import', kind: 'action', name: 'Import Steam games', subtitle: 'Add every installed game', description: 'Reads your Steam libraries and adds games you do not have yet.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
+      { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic Games, GOG', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
     items.settings = [
@@ -112,6 +112,7 @@
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id === 'action:import') return ok({ open: 'import', refresh: false });
         if (id.startsWith('action:mouse-')) {
           const [key, dir] = id.slice('action:mouse-'.length).split(':');
           const values = Object.keys(MOUSE[key]);
@@ -156,6 +157,18 @@
         return ok({ ok: true, message: 'Added ' + (name || 'New game') + '.' });
       },
       pick_exe: () => ok('C:\\Games\\Example\\Example.exe'),
+      scan_games: () => new Promise((resolve) => setTimeout(() => resolve({ games: [
+        { key: 'steam-1001', name: 'Neon Drift', source: 'Steam', added: true },
+        { key: 'steam-2040', name: 'Starfall Tactics', source: 'Steam', added: false },
+        { key: 'epic-Fennel', name: 'Rocket Rally', source: 'Epic Games', added: false },
+        { key: 'epic-Sugar', name: 'Hollow Pines', source: 'Epic Games', added: false },
+        { key: 'gog-1207658924', name: 'Lantern Keep', source: 'GOG', added: false },
+      ] }), 300)),
+      import_games: (keys) => {
+        const names = { 'steam-2040': 'Starfall Tactics', 'epic-Fennel': 'Rocket Rally', 'epic-Sugar': 'Hollow Pines', 'gog-1207658924': 'Lantern Keep' };
+        keys.forEach((k) => tiles.push({ id: k, kind: k.startsWith('steam') ? 'steam' : 'program', name: names[k] || k, target: k }));
+        return ok({ ok: true, count: keys.length, message: 'Added ' + keys.length + ' game' + (keys.length === 1 ? '' : 's') + '.' });
+      },
       programs: () => new Promise((resolve) => setTimeout(() => resolve({ programs: [
         { name: 'Discord', target: 'C:\\Users\\me\\AppData\\Local\\Discord\\Update.exe', args: '--processStart Discord.exe', folder: 'Discord Inc' },
         { name: 'Kodi', target: 'C:\\Program Files\\Kodi\\kodi.exe', args: '', folder: 'Kodi' },

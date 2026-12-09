@@ -11,10 +11,16 @@ from typing import Callable
 from .. import config, items
 from .base import Provider
 from .custom import CustomProvider
+from .epic import EpicProvider
+from .gog import GogProvider
 from .steam import SteamProvider
 from .stock import StockProvider
 
-__all__ = ["Provider", "Registry", "default_registry", "CustomProvider", "SteamProvider", "StockProvider"]
+__all__ = ["Provider", "Registry", "default_registry", "CustomProvider", "EpicProvider", "GogProvider",
+           "SteamProvider", "StockProvider"]
+
+# Sources of games the Import games screen scans, in the order it lists them.
+GAME_SOURCES = (("steam", "Steam"), ("epic", "Epic Games"), ("gog", "GOG"))
 
 
 class Registry:
@@ -54,4 +60,4 @@ class Registry:
 
 
 def default_registry(steam_root: Callable[[], Path | None]) -> Registry:
-    return Registry([SteamProvider(steam_root), StockProvider(), CustomProvider()])
+    return Registry([SteamProvider(steam_root), EpicProvider(), GogProvider(), StockProvider(), CustomProvider()])

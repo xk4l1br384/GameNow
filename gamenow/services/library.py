@@ -13,6 +13,7 @@ from .. import (
     items,
     log,
     padmodes,
+    providers,
     sections,
     shortcuts,
     steam_library,
@@ -104,9 +105,10 @@ class LibraryMixin:
             return [self._tile_item(t) for t in sections.tiles_in(section, self.tiles)]
         if section == sections.UTILITIES:
             return [
-                {"id": "action:import", "kind": "action", "name": "Import Steam games",
-                 "subtitle": "Add every installed game", "kicker": "Utility", "glyph": "S",
-                 "description": "Reads your Steam libraries and adds games you do not have yet.",
+                {"id": "action:import", "kind": "action", "name": "Import games",
+                 "subtitle": "Steam, Epic Games, GOG", "kicker": "Utility", "glyph": "S",
+                 "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
+                                "and lets you pick which to add.",
                  "color": "#1a9fff"},
                 {"id": "action:add", "kind": "action", "name": "Add game",
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
@@ -211,6 +213,10 @@ class LibraryMixin:
             subtitle, description, kicker = ("TV app", "The TV version, in Microsoft Edge. Your "
                                              "controller works as a remote; the quick menu closes it.",
                                              "TV app")
+        elif tile.kind == config.URI:
+            subtitle, description, kicker = "Epic Games", "Starts through the Epic Games Launcher.", "Epic Games"
+        elif tile.id.startswith("gog-"):
+            subtitle, description, kicker = "GOG game", tile.target, "GOG"
         else:
             subtitle, description, kicker = "Program", tile.target, "Program"
         if tile.id == "stock-plex":
@@ -400,6 +406,50 @@ class LibraryMixin:
                 self._queue_art(tile)
         return f"Found {len(games)} installed game(s). Added {len(added)} new."
 
+    # --- Import games: Steam, Epic and GOG, chosen from a checklist ---------------------------
+
+    def _discovered(self) -> list[tuple[str, config.Tile]]:
+        """(source label, tile) for every game the stores report as installed."""
+        found = []
+        for name, label in providers.GAME_SOURCES:
+            try:
+                tiles = self.registry.get(name).discover()
+            except Exception as exc:   # one broken source must not hide the others
+                log.write(f"import: {label} scan failed: {exc}")
+                continue
+            found += [(label, t) for t in tiles]
+        return found
+
+    def _already_added(self, tile: config.Tile) -> bool:
+        if tile.kind == config.STEAM:   # older imports gave Steam tiles random ids
+            return any(t.kind == config.STEAM and t.target == tile.target for t in self.tiles)
+        return any(t.id == tile.id for t in self.tiles)
+
+    def scan_games(self) -> dict:
+        """Installed games for the Import games checklist."""
+        games = [{"key": t.id, "name": t.name, "source": label, "added": self._already_added(t)}
+                 for label, t in self._discovered()]
+        log.write(f"import: found {len(games)} game(s), "
+                  f"{sum(1 for g in games if not g['added'])} not yet in GameNow")
+        return {"games": games}
+
+    def import_games(self, keys: list) -> dict:
+        wanted = {str(k) for k in (keys or [])}
+        added = []
+        for _, tile in self._discovered():
+            if tile.id in wanted and not self._already_added(tile):
+                tile.color = self._next_color()
+                self.tiles.append(tile)
+                added.append(tile)
+        if added:
+            self._save()
+            for tile in added:
+                self._queue_icon(tile)
+                self._queue_art(tile)
+        count = len(added)
+        return {"ok": True, "count": count,
+                "message": f"Added {count} game{'' if count == 1 else 's'}." if count else "Nothing new to add."}
+
     def add_tile(self, kind: str, target: str, name: str, args: str = "") -> dict:
         name = (name or "").strip()
         args = (args or "").strip()
@@ -537,7 +587,7 @@ class LibraryMixin:
 
     def _wants_art(self, tile: config.Tile) -> bool:
         # Stock tiles bring their own artwork; websites rarely exist on SteamGridDB.
-        return not stock.is_stock(tile.id) and tile.kind in (config.STEAM, config.PROGRAM, config.STORE)
+        return not stock.is_stock(tile.id) and tile.kind in (config.STEAM, config.PROGRAM, config.STORE, config.URI)
 
     def _queue_art(self, tile: config.Tile, force: bool = False) -> bool:
         if not self._wants_art(tile) or not griddb.read_key():

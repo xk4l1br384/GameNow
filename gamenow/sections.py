@@ -22,12 +22,16 @@ SETTINGS = "settings"
 ORDER = (HOME, GAMES, APPS, UTILITIES, SETTINGS)
 TITLES = {HOME: "Home", RECENT: "Recent", GAMES: "Games", APPS: "Apps", UTILITIES: "Utilities", SETTINGS: "Settings"}
 
-UTILITY_ACTIONS = (("import", "Import Steam games"), ("add", "Add game"))
+UTILITY_ACTIONS = (("import", "Import games"), ("add", "Add game"))
 SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("exit", "Exit GameNow"))
 
 
+# Programs added by a game store's import (GOG) are games, not apps.
+GAME_ID_PREFIXES = ("gog-", "epic-")
+
+
 def section_of(tile: config.Tile) -> str:
-    if tile.kind in (config.BIG_PICTURE, config.STEAM):
+    if tile.kind in (config.BIG_PICTURE, config.STEAM, config.URI) or tile.id.startswith(GAME_ID_PREFIXES):
         return GAMES
     return APPS  # programs and websites
 

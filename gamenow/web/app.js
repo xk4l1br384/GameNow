@@ -285,6 +285,7 @@
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
+        if (r.open === 'import') return openImport();
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -593,9 +594,9 @@
 
   function emptySub(section) {
     return {
-      home: 'Import your Steam library or add a game from Utilities.',
+      home: 'Import your games or add one from Utilities.',
       recent: 'Games and apps you play show up here.',
-      games: 'Import your Steam library or add a game from Utilities.',
+      games: 'Import your games or add one from Utilities.',
       apps: 'Add a program (.exe) from Utilities.',
     }[section] || '';
   }
@@ -1006,6 +1007,94 @@
     return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
+  // --- Import games: a checklist of installed Steam, Epic and GOG games ------------------
+  // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
+  // reaches the buttons.
+
+  function openImport() {
+    modal = { kind: 'import', games: null, picked: new Set(), index: 0, onButtons: false, choice: 1 };
+    renderModal();
+    bridge().scan_games().then((r) => {
+      if (!modal || modal.kind !== 'import') return;
+      // New games first, then the ones already added (shown for reference).
+      const games = (r && r.games) || [];
+      modal.games = games.filter((g) => !g.added).concat(games.filter((g) => g.added));
+      modal.games.forEach((g) => { if (!g.added) modal.picked.add(g.key); });
+      modal.onButtons = !modal.games.some((g) => !g.added);
+      renderModal();
+    });
+  }
+
+  function handleImport(name) {
+    const games = modal.games || [];
+    const fresh = games.filter((g) => !g.added);
+    if (name === 'b') return closeModal();
+    if (modal.games === null) return;
+    if (modal.onButtons) {
+      if (name === 'left' || name === 'right') modal.choice = name === 'left' ? 0 : 1;
+      else if (name === 'up' && games.length) { modal.onButtons = false; modal.index = games.length - 1; }
+      else if (name === 'a') return modal.choice === 0 || !modal.picked.size ? closeModal() : runImport();
+      else if (name === 'y') return toggleAll(fresh);
+      else return;
+      return renderModal();
+    }
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') {
+      if (modal.index >= games.length - 1) { modal.onButtons = true; modal.choice = 1; } else modal.index += 1;
+    } else if (name === 'lt') modal.index = Math.max(0, modal.index - 6);
+    else if (name === 'rt') modal.index = Math.min(games.length - 1, modal.index + 6);
+    else if (name === 'y') return toggleAll(fresh);
+    else if (name === 'a') {
+      const g = games[modal.index];
+      if (!g || g.added) return;
+      if (modal.picked.has(g.key)) modal.picked.delete(g.key); else modal.picked.add(g.key);
+    } else return;
+    renderModal();
+  }
+
+  function toggleAll(fresh) {
+    const all = fresh.every((g) => modal.picked.has(g.key));
+    modal.picked = new Set(all ? [] : fresh.map((g) => g.key));
+    renderModal();
+  }
+
+  function runImport() {
+    const keys = Array.from(modal.picked);
+    modal.busy = true;
+    renderModal();
+    bridge().import_games(keys).then((r) => {
+      closeModal();
+      if (r && r.message) toast(r.message);
+      load();
+    });
+  }
+
+  function renderImport() {
+    if (modal.games === null) {
+      return `<h3>Import games</h3><p class="picker-empty">Looking for games from Steam, Epic Games and GOG…</p>`;
+    }
+    const games = modal.games;
+    const fresh = games.filter((g) => !g.added).length;
+    const text = !games.length ? 'No games from Steam, Epic Games or GOG were found on this PC.'
+      : !fresh ? 'Every game installed on this PC is already in GameNow.'
+        : `Found ${fresh} new game${fresh === 1 ? '' : 's'}. Untick any you don't want, then add them.`;
+    const rows = games.map((g, i) => {
+      const on = modal.picked.has(g.key);
+      return `<button type="button" class="picker-item check${!modal.onButtons && i === modal.index ? ' focus' : ''}${g.added ? ' added' : ''}" data-game="${i}">` +
+        `<span class="tick${on ? ' on' : ''}">${on ? '✓' : ''}</span>` +
+        `<span class="picker-name">${esc(g.name)}</span>` +
+        `<span class="picker-folder">${esc(g.added ? `${g.source} · Already added` : g.source)}</span></button>`;
+    }).join('');
+    const count = modal.picked.size;
+    const saved = modal.choice;
+    if (!modal.onButtons) modal.choice = -1;
+    const buttons = `<div class="modal-actions${modal.onButtons ? ' active' : ''}">${button(fresh ? 'Cancel' : 'Close', 0)}` +
+      (fresh ? button(modal.busy ? 'Adding…' : `Add ${count} game${count === 1 ? '' : 's'}`, 1, true) : '') + `</div>`;
+    modal.choice = saved;
+    return `<h3>Import games</h3><p>${esc(text)}</p>` +
+      (games.length ? `<div class="picker-list">${rows}</div>` : '') + buttons;
+  }
+
   // --- universal search (Y) -------------------------------------------------------------
   // Opens with the keyboard up; results update as you type. RT (or Done) moves down to the
   // results, Y goes back to typing, A opens the result, B closes and nothing has moved.
@@ -1078,6 +1167,11 @@
     if (modal.osk && modal.kind === 'search') return [['a', 'Type'], ['x', 'Delete'], ['y', 'Space'], ['lt', 'Shift'], ['rt', 'Results'], ['b', modal.query ? 'Hide keyboard' : 'Close']];
     if (modal.osk) return [['a', 'Type'], ['x', 'Delete'], ['y', 'Space'], ['lt', 'Shift'], ['rt', 'Done'], ['b', 'Cancel']];
     if (modal.kind === 'search') return [['updown', 'Choose'], ['a', 'Open'], ['y', 'Edit search'], ['b', 'Close']];
+    if (modal.kind === 'import') {
+      return modal.games && modal.games.some((g) => !g.added)
+        ? [['updown', 'Choose'], ['a', modal.onButtons ? 'Select' : 'Tick'], ['y', 'All / none'], ['b', 'Cancel']]
+        : [['b', 'Close']];
+    }
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
     if (form()) {
       const onBox = modal.row < form().fields.length;
@@ -1121,6 +1215,8 @@
         `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
     } else if (modal.kind === 'search') {
       body = renderSearch();
+    } else if (modal.kind === 'import') {
+      body = renderImport();
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -1132,9 +1228,12 @@
         `<span class="h">${PAD_BADGES[key]}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
+    card.querySelectorAll('button[data-game]').forEach((btn) => {
+      btn.addEventListener('click', () => { modal.onButtons = false; modal.index = Number(btn.dataset.game); handleImport('a'); });
+    });
     card.querySelectorAll('button[data-result]').forEach((btn) => {
       btn.addEventListener('click', () => openResult(searchResults()[Number(btn.dataset.result)]));
     });
@@ -1154,6 +1253,7 @@
       btn.addEventListener('click', () => {
         modal.choice = Number(btn.dataset.choice);
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
+        if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         activateModal();
       });
     });
@@ -1175,6 +1275,7 @@
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
     if (modal.kind === 'search') return handleSearch(name);
+    if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);

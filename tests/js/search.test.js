@@ -14,7 +14,7 @@ const items = {
     { id: 'a1', name: 'Plex', category: 'video', provider: 'stock', subtitle: 'App', favorite: true },
     { id: 'a2', name: 'YouTube Music', category: 'music', provider: 'stock', subtitle: 'App' },
   ],
-  utilities: [{ id: 'action:import', kind: 'action', name: 'Import Steam games', kicker: 'Utility' }],
+  utilities: [{ id: 'action:import', kind: 'action', name: 'Import games', kicker: 'Utility' }],
   settings: [{ id: 'action:startup', kind: 'action', name: 'Start with Windows', kicker: 'Setting' },
     { id: 'action:sounds', kind: 'action', name: 'Sounds', kicker: 'Setting' }],
 };

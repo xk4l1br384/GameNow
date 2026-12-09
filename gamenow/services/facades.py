@@ -29,6 +29,12 @@ class PageApi:
     def programs(self) -> dict:
         return self._api.programs()
 
+    def scan_games(self) -> dict:
+        return self._api.scan_games()
+
+    def import_games(self, keys: list) -> dict:
+        return self._api.import_games([str(k) for k in (keys or [])][:2000])
+
     def remove(self, tile_id: str) -> dict:
         return self._api.remove(tile_id)
 

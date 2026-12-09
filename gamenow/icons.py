@@ -44,6 +44,11 @@ def _source_for(tile: config.Tile) -> Path | None:
         exe = Path(os.path.expandvars(tile.target))
         return exe if exe.exists() else None
 
+    if tile.kind == config.URI:   # Epic: the game's own program
+        from .providers import epic
+        exe = epic.exe_for(tile)
+        return Path(exe) if exe and Path(exe).exists() else None
+
     return None
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow"
 CONFIG_PATH = APP_DIR / "config.json"
-SCHEMA_VERSION = 3  # 3: per-item state under "items" (was settings["recent"] / ["pad_modes"])
+SCHEMA_VERSION = 4  # 3: per-item state under "items"; 4: "uri" tiles (Epic) with an install folder
 ICON_DIR = APP_DIR / "icons512"  # 512 px; the old 128 px "icons" folder is no longer used
 
 BIG_PICTURE = "bigpicture"
@@ -19,7 +19,8 @@ PROGRAM = "program"
 WEB = "web"
 STORE = "store"  # Microsoft Store app; target is its AppUserModelID ("Family!AppId")
 TV = "tv"        # website shown in Microsoft Edge as a TV app (e.g. YouTube's TV interface)
-KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB, STORE, TV)
+URI = "uri"      # started through another launcher's link (Epic: com.epicgames.launcher://...)
+KINDS = (BIG_PICTURE, STEAM, PROGRAM, WEB, STORE, TV, URI)
 
 PALETTE = ["#1a9fff", "#e86a2c", "#4caf50", "#9c27b0", "#f0b400", "#e91e63", "#00897b", "#5c6bc0"]
 
@@ -32,6 +33,7 @@ class Tile:
     color: str = PALETTE[0]
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     args: str = ""   # PROGRAM only: command-line arguments (from a Start-menu shortcut)
+    folder: str = ""  # URI only: install folder; the game counts as running while a process runs from it
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -44,6 +46,8 @@ class Tile:
             raise ValueError("program tile needs a path")
         if self.kind in (WEB, TV) and not self.target.lower().startswith(("http://", "https://")):
             raise ValueError("website address must start with http:// or https://")
+        if self.kind == URI and "://" not in self.target:
+            raise ValueError(f"invalid launch link: {self.target!r}")
         if self.kind == STORE and "!" not in self.target:
             raise ValueError(f"invalid Store app id: {self.target!r}")
 
@@ -56,12 +60,14 @@ class Tile:
             color=str(d.get("color") or PALETTE[0]),
             id=str(d.get("id") or uuid.uuid4().hex),
             args=str(d.get("args") or ""),
+            folder=str(d.get("folder") or ""),
         )
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        if not d["args"]:
-            del d["args"]   # keeps configs readable by older builds unchanged
+        for optional in ("args", "folder"):
+            if not d[optional]:
+                del d[optional]   # keeps configs readable by older builds unchanged
         return d
 
 

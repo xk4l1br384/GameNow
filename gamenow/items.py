@@ -25,6 +25,7 @@ LAUNCH_METHODS = {
     config.STORE: URI,         # shell:AppsFolder\<AppUserModelID>
     config.WEB: BROWSER_APP,
     config.TV: BROWSER_APP,
+    config.URI: URI,           # another launcher's link (Epic)
 }
 
 # Controller support.

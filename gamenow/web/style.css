@@ -594,3 +594,14 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 }
 .result-art img { width: 100%; height: 100%; object-fit: cover; }
 .result-art .ico { width: 60%; height: 60%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Import games checklist */
+.picker-item.check { justify-content: flex-start; align-items: center; gap: 1.1vw; }
+.picker-item.check .picker-folder { margin-left: auto; }
+.picker-item.added { opacity: .5; }
+.tick {
+  flex: none; width: 1.9vw; height: 1.9vw; border-radius: 8px; display: grid; place-items: center;
+  border: 2px solid var(--muted); font-size: 1.1vw; font-weight: 800; color: var(--on-accent);
+}
+.tick.on { background: var(--accent); border-color: var(--accent); }
+.picker-item.added .tick { border-style: dashed; }
