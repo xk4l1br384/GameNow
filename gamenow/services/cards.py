@@ -1,0 +1,166 @@
+"""The Utilities and Settings cards."""
+from __future__ import annotations
+
+
+from .. import (
+    griddb,
+    padmodes,
+    sections,
+)
+from .common import (
+    BOOT_VIDEO,
+)
+
+
+class CardsMixin:
+    """The cards of the Utilities and Settings sections, and their live state (switches, spinners)."""
+
+    # Settings that are on/off show a switch on their card.
+    TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
+               "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems"}
+
+    def _decorate_action(self, item: dict) -> None:
+        """Live state for an action card: a switch for on/off settings, a spinner while busy."""
+        if item["id"] in self.TOGGLES:
+            item["toggle"] = item["subtitle"] in ("On", "Opens quick menu")
+        if item["id"] == "action:update" and self.update_status.endswith("..."):
+            item["busy"] = True
+        if item["id"] == "action:update" and self.update_status == "Update available":
+            item["badge"] = "New"
+        if item["id"] in ("action:sgdb", "action:art") and not griddb.read_key():
+            item["badge"] = "Set up"
+
+    def _section_items(self, section: str) -> list[dict]:
+        if section == sections.HOME:
+            return []   # Home is drawn from "shelves"
+        if section == sections.RECENT:
+            return self._recent_items()
+        if section in (sections.GAMES, sections.APPS):
+            return [self._tile_item(t) for t in sections.tiles_in(section, self.tiles)]
+        if section == sections.UTILITIES:
+            return [
+                {"id": "action:import", "kind": "action", "name": "Import games",
+                 "subtitle": "Steam, Epic, GOG, RetroArch", "kicker": "Utility", "glyph": "S",
+                 "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
+                                "and games in your RetroArch playlists, and lets you pick which to add.",
+                 "color": "#1a9fff"},
+                {"id": "action:add", "kind": "action", "name": "Add game",
+                 "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
+                 "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
+                 "color": "#2de2a6"},
+                {"id": "action:pick", "kind": "action", "name": "What should I play?",
+                 "subtitle": "Let GameNow choose", "kicker": "Utility", "glyph": "\u2684",
+                 "description": "Picks one of your games for you, leaning towards ones you haven't "
+                                "played in a while.",
+                 "color": "#7e57c2"},
+                {"id": "action:stats", "kind": "action", "name": "Play time",
+                 "subtitle": self._week_subtitle(), "kicker": "Utility", "glyph": "\u25F7",
+                 "description": "How long you have played this week, your most-played games and "
+                                "your longest recent session.",
+                 "color": "#ff7043"},
+                {"id": "action:art", "kind": "action", "name": "Refresh artwork",
+                 "subtitle": "From SteamGridDB" if griddb.read_key() else "Needs a SteamGridDB key",
+                 "kicker": "Utility", "glyph": "\u25A6",
+                 "description": "Downloads tile and banner artwork from SteamGridDB for every game "
+                                "and program again. Stock tiles keep their own artwork.",
+                 "color": "#3a7bd5"},
+            ]
+        return [
+            {"id": "action:size", "kind": "action", "name": "Tile size",
+             "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
+             "description": "Switch between large and small tiles.", "color": "#c77dff"},
+            {"id": "action:theme", "kind": "action", "name": "Theme",
+             "subtitle": self.settings["theme"].title(), "kicker": "Setting",
+             "glyph": "\u263E" if self.settings["theme"] == "dark" else "\u2600",
+             "description": "Switch between the dark and light theme.", "color": "#5b6b8c"},
+            {"id": "action:startup", "kind": "action", "name": "Start with Windows",
+             "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
+             "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
+            {"id": "action:update", "kind": "action", "name": "Update GameNow",
+             "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
+             "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
+             "color": "#4caf50"},
+            {"id": "action:sgdb", "kind": "action", "name": "SteamGridDB",
+             "subtitle": "Key saved" if griddb.read_key() else "Not set up",
+             "kicker": "Setting", "glyph": "SG",
+             "description": "Enter your SteamGridDB API key so GameNow can download tile and banner "
+                            "artwork. Get a free key at steamgriddb.com under Preferences, API.",
+             "color": "#3a7bd5"},
+            self._plex_card(),
+            {"id": "action:remote", "kind": "action", "name": "Phone remote",
+             "subtitle": "On" if self.settings["remote"] else "Off", "kicker": "Setting", "glyph": "\u260E",
+             "description": "Use your phone as a remote: buttons, typing into any text box, your "
+                            "library and volume. Scan the code shown here with the phone's camera "
+                            "(same Wi-Fi as this PC).",
+             "color": "#29b6f6"},
+            {"id": "action:restore", "kind": "action", "name": "Restore stock tiles",
+             "subtitle": (f"{len(self.settings['hidden_stock'])} removed"
+                          if self.settings["hidden_stock"] else "All shown"),
+             "kicker": "Setting", "glyph": "\u21BA",
+             "description": "Brings back Steam Big Picture, Plex, YouTube Music, YouTube and Netflix "
+                            "if you removed any of them.",
+             "color": "#00897b"},
+            {"id": "action:sounds", "kind": "action", "name": "Sounds",
+             "subtitle": "On" if self.settings["sounds"] else "Off", "kicker": "Setting",
+             "glyph": "\u266A", "description": "Clicks as you move around the launcher.",
+             "color": "#f0b400"},
+            {"id": "action:dim", "kind": "action", "name": "Screen dimming",
+             "subtitle": (f"After {self.settings['dim_minutes']} min" if self.settings["dim_minutes"]
+                          else "Off"),
+             "kicker": "Setting", "glyph": "\u25D0",
+             "description": "Dims the launcher when nothing has been pressed for a while, which "
+                            "protects OLED TVs. Any button wakes it.",
+             "color": "#5c6bc0"},
+            {"id": "action:idle", "kind": "action", "name": "Idle screen",
+             "subtitle": "Screensaver" if self.settings["idle_screen"] == "screensaver" else "Dim",
+             "kicker": "Setting", "glyph": "\u25A3",
+             "description": "What the TV shows when nothing has been pressed for a while (see Screen "
+                            "dimming for how long). Screensaver: slowly moving artwork from your "
+                            "library, then a dark screen after an hour. Dim: a dark screen with a "
+                            "clock. Both keep moving, which protects OLED TVs.",
+             "color": "#26c6da"},
+            {"id": "action:boot", "kind": "action", "name": "Startup animation",
+             "subtitle": "On" if self.settings["boot_animation"] else "Off", "kicker": "Setting",
+             "glyph": "\u25B6",
+             "description": "Plays an intro when GameNow starts. To use your own video, save it as "
+                            f"{BOOT_VIDEO}.",
+             "color": "#e91e63"},
+            {"id": "action:edgeweb", "kind": "action", "name": "Websites in Edge",
+             "subtitle": "On" if self.settings["web_in_edge"] else "Off", "kicker": "Setting",
+             "glyph": "e",
+             "description": "Opens website tiles in Microsoft Edge, each with its own sign-in, "
+                            "with the controller as a mouse. Off: they open inside GameNow with "
+                            "controller navigation.",
+             "color": "#0078d4"},
+            {"id": "action:systems", "kind": "action", "name": "Emulator shelves",
+             "subtitle": "On" if self.settings["system_shelves"] else "Off", "kicker": "Setting",
+             "glyph": "\u25A4",
+             "description": "Gives each RetroArch system (SNES, PlayStation, ...) its own shelf on "
+                            "Home. Off: emulator games sit on Your Games.",
+             "color": "#8e24aa"},
+            {"id": "action:menukey", "kind": "action", "name": "Quick menu buttons",
+             "subtitle": padmodes.combo_label(self.settings["menu_buttons"]),
+             "kicker": "Setting", "glyph": "\u2302",
+             "description": "The controller buttons that open GameNow's quick menu from anywhere. "
+                            "Choose a combination Steam and your games don't use.",
+             "color": "#107c10"},
+            {"id": "action:mouse", "kind": "action", "name": "Controller as mouse",
+             "subtitle": ("Right stick" if self.settings["mouse"]["stick"] == "right" else "Left stick")
+                         + " \u00B7 " + padmodes.mouse_label(self.settings["mouse"], "speed"),
+             "kicker": "Setting", "glyph": "\u2316",
+             "description": "How the controller drives the mouse in apps set to Mouse: which stick "
+                            "moves the pointer (the other scrolls), how fast, the dead zone and the "
+                            "response curve. Y opens the Windows on-screen keyboard.",
+             "color": "#26a69a",
+             "mouse": [{"key": k, "label": padmodes.MOUSE_LABELS[k],
+                        "value": padmodes.mouse_label(self.settings["mouse"], k)}
+                       for k in padmodes.MOUSE_LABELS]},
+            {"id": "action:shell", "kind": "action", "name": "Replace Windows desktop",
+             "subtitle": "On" if self._shell_on() else "Off", "kicker": "Setting", "glyph": "\u229E",
+             "description": "Starts GameNow instead of the Windows desktop when you sign in, like a "
+                            "console. The quick menu's Windows desktop item still opens it.",
+             "color": "#ff7a3d"},
+            {"id": "action:exit", "kind": "action", "name": "Exit GameNow",
+             "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
+             "description": "Closes GameNow.", "color": "#ff4d6d"},
+        ]

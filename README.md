@@ -206,7 +206,12 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `build.bat` | Builds `dist\GameNow.exe` with PyInstaller |
 | `gamenow/web_app.py` | Entry point: creates the pywebview window |
 | `gamenow/api.py` | `Api`, the back end the pages call, built from the services below |
-| `gamenow/services/library.py` | Tiles, sections, recent items, artwork and icons |
+| `gamenow/services/library.py` | State for the page, Home shelves, items and their options, recent play, saving |
+| `gamenow/services/cards.py` | The Utilities and Settings cards |
+| `gamenow/services/artwork.py` | Tile icons and artwork (Steam, SteamGridDB, generated icons) |
+| `gamenow/services/importing.py` | Import games, Add game, the program picker |
+| `gamenow/services/playtime.py`, `coop.py`, `ambient.py` | Play time and stats; couch co-op; the screensaver's slides |
+| `gamenow/services/plexsvc.py`, `remotesvc.py` | Plex shelves and linking; the phone remote |
 | `gamenow/services/session.py` | Launching, the launch screen, website windows, hiding and restoring GameNow |
 | `gamenow/services/settings_actions.py` | Utilities and Settings cards, startup entry, in-app updates |
 | `gamenow/services/inputloop.py` | Controller loop, controller modes, recording menu buttons |
