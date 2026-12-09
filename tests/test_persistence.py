@@ -114,7 +114,7 @@ class OpenConfigTests(unittest.TestCase):
         self.library("A")
         data = config.open_config(self.path).data
         self.assertEqual([t.name for t in config.tiles_from(data)], ["A"])
-        self.assertEqual(config.settings_from(data)["theme"], "dark")
+        self.assertEqual(config.settings_from(data)["theme"], "obsidian")
         self.assertIsInstance(config.items_from(data), items.ItemStore)
         self.assertEqual(config.playlog_from(data), [])
 

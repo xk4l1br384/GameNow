@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from .. import (
+    config,
     griddb,
     padmodes,
     sections,
@@ -17,7 +18,8 @@ class CardsMixin:
 
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
-               "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems"}
+               "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
+               "action:dynamicbg": "dynamicbg"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -80,9 +82,14 @@ class CardsMixin:
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},
             {"id": "action:theme", "kind": "action", "name": "Theme",
-             "subtitle": self.settings["theme"].title(), "kicker": "Setting",
-             "glyph": "\u263E" if self.settings["theme"] == "dark" else "\u2600",
-             "description": "Switch between the dark and light theme.", "color": "#5b6b8c"},
+             "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
+             "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
+             "description": "Obsidian (the standard look), Classic (the earlier look, with its "
+                            "wallpaper) or Light.", "color": "#5b6b8c"},
+            {"id": "action:dynamicbg", "kind": "action", "name": "Dynamic background",
+             "subtitle": "On" if self.settings["dynamic_bg"] else "Off", "kicker": "Setting", "glyph": "\u25D0",
+             "description": "The background takes on the selected game's artwork and colour. "
+                            "Off: a plain dark background.", "color": "#37474f"},
             {"id": "action:profiles", "kind": "action", "name": "Profile",
              "subtitle": self._profile_name(), "kicker": "Setting", "glyph": "\U0001F464",
              "description": "One GameNow per person: each profile has its own games, favourites, "

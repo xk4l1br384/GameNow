@@ -101,11 +101,28 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.api.add_tile("web", "javascript:alert(1)", "x")["ok"])
 
     def test_theme_toggle_persists_and_is_in_state(self):
-        self.assertEqual(self.api.state()["theme"], "dark")
+        self.assertEqual(self.api.state()["theme"], "obsidian")
         self.api.activate("action:theme")
-        self.assertEqual(self.api.state()["theme"], "light")
+        self.assertEqual(self.api.state()["theme"], "dark")
+        self.assertIn("Classic", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
+        self.assertEqual(config.load_settings(self.path)["theme"], "dark")   # kept after a reload
+        self.api.activate("action:theme")
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
-        self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
+        self.api.activate("action:theme")
+        self.assertEqual(self.api.state()["theme"], "obsidian")
+
+    def test_dynamic_background_setting(self):
+        self.assertTrue(self.api.state()["dynamicBg"])
+        self.api.activate("action:dynamicbg")
+        self.assertFalse(self.api.state()["dynamicBg"])
+        self.assertFalse(config.load_settings(self.path)["dynamic_bg"])
+
+    def test_stock_apps_have_a_tagline_other_tiles_none(self):
+        apps = {i["id"]: i for i in self.api.state()["items"]["apps"]}
+        self.assertEqual(apps["stock-netflix"]["tagline"], "Movies, series and originals.")
+        self.api.add_tile("web", "https://example.com", "Example")
+        site = next(i for i in self.api.state()["items"]["apps"] if i["name"] == "Example")
+        self.assertEqual(site["tagline"], "")
 
     def test_accessibility_settings_cycle_persist_and_reach_the_page(self):
         st = self.api.state()

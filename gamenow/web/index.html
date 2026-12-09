@@ -6,38 +6,51 @@
   <title>GameNow</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-size="large" data-theme="dark">
-  <div id="bg"></div>
-  <main class="shell">
-    <nav class="rail glass" id="rail" aria-label="Sections"></nav>
-    <section class="stage">
-      <div class="hero glass" id="hero">
-        <div class="hero-art" id="heroArt"></div>
-        <div class="hero-icon" id="heroIcon" style="--c:#1a9fff"></div>
-        <div class="hero-body">
-          <div class="kicker" id="kicker"></div>
-          <h1 id="heroTitle">GameNow</h1>
-          <p class="hero-sub" id="heroSub">Loading your library...</p>
+<body data-size="large" data-theme="obsidian">
+  <!-- Background: base colour, a soft glow in the selected item's colour, and its artwork
+       (two layers so a new selection crossfades), under a scrim that keeps text readable. -->
+  <div id="bg" aria-hidden="true">
+    <div class="bg-glow" id="bgGlow"></div>
+    <div class="bg-art" id="bgArtA"></div><div class="bg-art" id="bgArtB"></div>
+    <div class="bg-scrim"></div>
+  </div>
+  <header class="topbar">
+    <div class="brand" aria-label="GameNow">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 19 12 7 19.5z"/><path d="M4 8v8"/></svg>
+      <span>GameNow</span>
+    </div>
+    <nav class="tabs" id="rail" aria-label="Sections"></nav>
+    <div class="status" id="hud" aria-label="Status">
+      <span id="hudPads"></span><span id="hudNet"></span><span id="hudClock"></span>
+    </div>
+  </header>
+  <main class="stage" id="stage">
+    <section class="hero" id="hero">
+      <div class="hero-body">
+        <div class="kicker" id="kicker"></div>
+        <h1 id="heroTitle">GameNow</h1>
+        <p class="hero-sub" id="heroSub">Loading your library...</p>
+        <div class="hero-actions">
           <button class="play" id="heroPlay" type="button" hidden></button>
+          <span class="hero-alt" id="heroAlt"></span>
         </div>
       </div>
-      <div class="row-panel glass">
-        <div class="row-head">
-          <h2 id="sectionTitle"></h2>
-          <span id="sectionCount"></span>
-        </div>
-        <div class="row" id="row"></div>
-        <div class="shelves hidden" id="shelves"></div>
-        <div class="hint" id="hint"></div>
+      <div class="hero-icon" id="heroIcon" hidden></div>
+    </section>
+    <section class="row-panel" id="rowPanel">
+      <div class="row-head">
+        <h2 id="sectionTitle"></h2>
+        <span id="sectionCount"></span>
       </div>
+      <div class="row" id="row"></div>
+      <div class="shelves hidden" id="shelves"></div>
+      <div class="settings-view hidden" id="settingsView"></div>
     </section>
   </main>
-  <div class="hud glass" id="hud" aria-label="Status">
-    <span id="hudPads"></span><span id="hudNet"></span><span id="hudClock"></span>
-  </div>
+  <footer class="hintbar"><div class="hint" id="hint"></div></footer>
   <div class="toast" id="toast" role="status"></div>
-  <div class="padlost glass hidden" id="padLost" role="alert">
-    <div class="padlost-icon" aria-hidden="true">&#x1F3AE;</div>
+  <div class="padlost hidden" id="padLost" role="alert">
+    <svg class="padlost-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3M3 3l18 18"/></svg>
     <div>
       <div class="padlost-title">Controller disconnected</div>
       <div class="padlost-text">Turn a controller on or plug one in to carry on. The phone remote, keyboard and mouse still work.</div>
@@ -46,7 +59,7 @@
   <div class="splash hidden" id="splash" role="status">
     <div class="spinner"></div>
     <div class="splash-text">Launching <span id="splashName"></span>...</div>
-    <div class="splash-hint">B to step aside</div>
+    <div class="splash-hint" id="splashHint">B to step aside</div>
   </div>
   <div class="dim hidden" id="dim"><div class="dim-clock" id="dimClock"></div></div>
   <div class="ambient hidden" id="ambient">
@@ -54,10 +67,10 @@
     <div class="amb-caption" id="ambCaption"><div class="amb-clock" id="ambClock"></div><b id="ambName"></b><span id="ambLine"></span></div>
   </div>
   <div class="boot hidden" id="boot">
-    <div class="boot-logo">Game<b>Now</b></div>
+    <div class="boot-logo"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 19 12 7 19.5z"/><path d="M4 8v8"/></svg>GameNow</div>
     <video id="bootVideo" playsinline hidden></video>
   </div>
-  <div class="modal hidden" id="modal"><div class="modal-card glass" id="modalCard"></div></div>
+  <div class="modal hidden" id="modal"><div class="modal-card" id="modalCard" role="dialog" aria-modal="true"></div></div>
 
   <script>
     // Show any script failure on the splash instead of leaving a silent blank screen.

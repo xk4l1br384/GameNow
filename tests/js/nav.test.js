@@ -13,12 +13,13 @@ const ctx = {
   },
 };
 
-test('rail up/down changes section and resets index', () => {
-  let s = { ...initial(), zone: 'rail' };
-  s = reduce(s, 'down', ctx).state;
-  assert.equal(s.section, 'apps');
-  s = reduce(s, 'up', ctx).state;
-  assert.equal(s.section, 'games');
+test('section tabs: left/right change section and stay on the tabs', () => {
+  let s = { ...initial(), zone: 'rail', index: 1 };
+  s = reduce(s, 'right', ctx).state;
+  assert.deepEqual([s.section, s.zone, s.index], ['apps', 'rail', 0]);
+  s = reduce(s, 'left', ctx).state;
+  assert.deepEqual([s.section, s.zone], ['games', 'rail']);
+  assert.equal(reduce(s, 'up', ctx).state.zone, 'rail');   // nothing above the tabs
 });
 
 test('lb/rb switch sections from either zone and clamp at the ends', () => {
@@ -28,16 +29,18 @@ test('lb/rb switch sections from either zone and clamp at the ends', () => {
   assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
 });
 
-test('right or A from the rail enters the row when it has items', () => {
-  const s = reduce({ ...initial(), zone: 'rail' }, 'right', ctx).state;
-  assert.equal(s.zone, 'row');
-  assert.equal(s.index, 0);
+test('down or A from the tabs enters the row when it has items, back on the same tile', () => {
+  const s = reduce({ ...initial(), zone: 'rail' }, 'down', ctx).state;
+  assert.deepEqual([s.zone, s.index], ['row', 0]);
+  assert.equal(reduce({ ...initial(), zone: 'rail', index: 1 }, 'a', ctx).state.index, 1);
   const empty = reduce({ ...initial(), zone: 'rail', section: 'apps' }, 'a', ctx).state;
   assert.equal(empty.zone, 'rail');
 });
 
-test('left on the first tile goes back to the rail; b does too', () => {
-  assert.equal(reduce(initial(), 'left', ctx).state.zone, 'rail');
+test('left on the first tile stays there; up and B go to the tabs', () => {
+  const s = reduce(initial(), 'left', ctx).state;
+  assert.deepEqual([s.zone, s.index], ['row', 0]);
+  assert.equal(reduce({ ...initial(), index: 1 }, 'up', ctx).state.zone, 'rail');
   assert.equal(reduce({ ...initial(), index: 1 }, 'b', ctx).state.zone, 'rail');
 });
 
@@ -94,18 +97,36 @@ test('recent shortcuts launch and have options, but cannot be removed or moved',
   assert.equal(reduce(s, 'startmove', ctx).state.moving, false);
 });
 
-test('settings and utility cards can be moved but not removed', () => {
-  const c = { items: { ...ctx.items, settings: [
-    { id: 'action:size', kind: 'action', name: 'Size' },
-    { id: 'action:theme', kind: 'action', name: 'Theme' },
+test('utility cards can be moved but not removed', () => {
+  const c = { items: { ...ctx.items, utilities: [
+    { id: 'action:add', kind: 'action', name: 'Add' },
+    { id: 'action:art', kind: 'action', name: 'Art' },
   ] } };
-  let s = { ...initial(), section: 'settings' };
+  let s = { ...initial(), section: 'utilities' };
   assert.deepEqual(reduce(s, 'x', c).effects,
-    [{ type: 'options', id: 'action:size', name: 'Size', movable: true, removable: false }]);
+    [{ type: 'options', id: 'action:add', name: 'Add', movable: true, removable: false }]);
   s = reduce(s, 'startmove', c).state;
   assert.equal(s.moving, true);
   const r = reduce(s, 'right', c);
-  assert.deepEqual(r.effects, [{ type: 'move', id: 'action:size', delta: 1 }]);
+  assert.deepEqual(r.effects, [{ type: 'move', id: 'action:add', delta: 1 }]);
+});
+
+test('settings is a vertical list: up/down move, up from the top reaches the tabs, rows do not move', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ id: `action:s${i}`, kind: 'action', name: `S${i}` }));
+  const c = { items: { ...ctx.items, settings: rows } };
+  let s = { ...initial(), section: 'settings' };
+  s = reduce(s, 'down', c).state;
+  assert.equal(s.index, 1);
+  assert.equal(reduce(s, 'right', c).state.index, 1);         // left/right do nothing
+  s = reduce(s, 'rt', c).state;
+  assert.equal(s.index, 6);
+  s = reduce({ ...s, index: 11 }, 'down', c).state;
+  assert.equal(s.index, 11);                                    // clamps at the end
+  assert.equal(reduce({ ...s, index: 0 }, 'up', c).state.zone, 'rail');
+  assert.deepEqual(reduce({ ...s, index: 2 }, 'a', c).effects, [{ type: 'activate', id: 'action:s2', name: 'S2' }]);
+  assert.deepEqual(reduce({ ...s, index: 2 }, 'x', c).effects,
+    [{ type: 'options', id: 'action:s2', name: 'S2', movable: false, removable: false }]);
+  assert.equal(reduce({ ...s, index: 2 }, 'startmove', c).state.moving, false);
 });
 
 test('focusOn selects the launched tile in the current section', () => {

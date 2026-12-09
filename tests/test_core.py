@@ -42,7 +42,18 @@ class ConfigTests(unittest.TestCase):
         config.save(config.default_tiles(), self.path, settings={"tile_size": "large", "theme": "light"})
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
         self.path.write_text(json.dumps({"settings": {"theme": "neon"}}), encoding="utf-8")
+        self.assertEqual(config.load_settings(self.path)["theme"], "obsidian")
+
+    def test_old_default_dark_moves_to_obsidian_once(self):
+        # Saved before the redesign: "dark" was just the default, so it becomes Obsidian.
+        self.path.write_text(json.dumps({"settings": {"theme": "dark"}}), encoding="utf-8")
+        self.assertEqual(config.load_settings(self.path)["theme"], "obsidian")
+        # Chosen as Classic after the redesign (theme_v2 saved): it stays.
+        self.path.write_text(json.dumps({"settings": {"theme": "dark", "theme_v2": True}}), encoding="utf-8")
         self.assertEqual(config.load_settings(self.path)["theme"], "dark")
+        # Light was always a choice: kept.
+        self.path.write_text(json.dumps({"settings": {"theme": "light"}}), encoding="utf-8")
+        self.assertEqual(config.load_settings(self.path)["theme"], "light")
 
     def test_invalid_setting_falls_back(self):
         self.path.write_text(json.dumps({"settings": {"tile_size": "huge"}, "tiles": []}), encoding="utf-8")

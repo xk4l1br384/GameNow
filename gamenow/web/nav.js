@@ -1,6 +1,8 @@
 // Pure navigation logic for the GameNow front end. No DOM access, so it can be tested in Node.
 //
 // State: { section, zone: 'rail' | 'row', index, moving, stack, shelf }
+//   zone 'rail' is the section tabs across the top (left/right change section, down enters)
+//   Settings is a vertical list (up/down move, LT/RT page); every other section is a row
 //   shelf: on Home, which shelf (ctx.shelves[shelf]) the row is on; up/down change it
 //   stack: places to come back to (focus stack), newest last: [{ section, zone, index }]
 // Input names: up, down, left, right, a, b, x, y, lb, rb, lt, rt, view, startmove (from the options menu)
@@ -17,6 +19,7 @@
   }
 
   const PAGE = 5;          // tiles per LT / RT jump
+  const VERTICAL = new Set(['settings']);   // sections laid out as a list, not a row
   const STACK_MAX = 8;
 
   // Focus stack: remember where we are before going somewhere temporary, and come back.
@@ -98,8 +101,10 @@
     const cur = items[clamp(state.index, n)];
     // Recent items are shortcuts (fixed): they launch, but cannot be moved or removed.
     const isTile = !!cur && cur.kind === 'tile' && !cur.fixed;
-    // Utilities and Settings cards can be rearranged too, but not removed.
-    const movable = isTile || (!!cur && cur.kind === 'action' && !cur.fixed);
+    // Utilities cards can be rearranged too, but not removed. Settings rows sit in fixed
+    // groups, so they are not moved.
+    const vertical = VERTICAL.has(state.section);
+    const movable = isTile || (!!cur && cur.kind === 'action' && !cur.fixed && !vertical);
     const effects = [];
     const s = { ...state };
 
@@ -130,13 +135,40 @@
       return { state: s, effects };
     }
 
+    // Section tabs across the top.
     if (s.zone === 'rail') {
-      if (input === 'up') return { state: changeSection(s, -1), effects };
-      if (input === 'down') return { state: changeSection(s, 1), effects };
-      if ((input === 'right' || input === 'a') && n > 0) {
-        return { state: { ...s, zone: 'row', index: 0, moving: false }, effects };
+      if (input === 'left') return { state: { ...changeSection(s, -1), zone: 'rail' }, effects };
+      if (input === 'right') return { state: { ...changeSection(s, 1), zone: 'rail' }, effects };
+      if ((input === 'down' || input === 'a') && n > 0) {
+        return { state: { ...s, zone: 'row', index: clamp(s.index, n), moving: false }, effects };
       }
       return { state: s, effects };
+    }
+
+    // Settings: a vertical list.
+    if (vertical) {
+      switch (input) {
+        case 'up':
+          if (s.index === 0) return { state: { ...s, zone: 'rail' }, effects };
+          return { state: { ...s, index: s.index - 1 }, effects };
+        case 'down':
+          return { state: { ...s, index: clamp(s.index + 1, n) }, effects };
+        case 'lt':
+        case 'rt':
+          if (!n) return { state: s, effects };
+          return { state: { ...s, index: clamp(s.index + (input === 'rt' ? PAGE : -PAGE), n) }, effects };
+        case 'a':
+          if (cur) effects.push({ type: 'activate', id: cur.id, name: cur.name });
+          return { state: s, effects };
+        case 'x':
+          if (cur) effects.push({ type: 'options', id: cur.id, name: cur.name, movable: false, removable: false });
+          return { state: s, effects };
+        case 'b':
+          if ((s.stack || []).length) return { state: pop(s), effects };
+          return { state: { ...s, zone: 'rail' }, effects };
+        default:
+          return { state: s, effects };
+      }
     }
 
     // Row zone
@@ -149,8 +181,8 @@
           }
           return { state: s, effects };
         }
-        if (s.index === 0) return { state: { ...s, zone: 'rail' }, effects };
-        s.index -= 1;
+        // The tabs are above, not to the left: the first tile is the edge.
+        s.index = Math.max(0, s.index - 1);
         return { state: s, effects };
 
       case 'right':
@@ -201,7 +233,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, initial, reduce, clamp, focusOn, push, pop, itemsFor };
+  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

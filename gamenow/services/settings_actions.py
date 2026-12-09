@@ -33,7 +33,9 @@ class SettingsMixin:
             self._save()
             return {}
         if action == "theme":
-            self.settings["theme"] = "light" if self.settings["theme"] == "dark" else "dark"
+            themes = config.THEMES
+            i = themes.index(self.settings["theme"]) if self.settings["theme"] in themes else 0
+            self.settings["theme"] = themes[(i + 1) % len(themes)]
             self._save()
             return {}
         if action == "startup":
@@ -107,8 +109,9 @@ class SettingsMixin:
             self.settings["text_size"] = sizes[(i + 1) % len(sizes)]
             self._save()
             return {}
-        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab", "youtubetv"):
-            key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge",
+        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab", "youtubetv",
+                      "dynamicbg"):
+            key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge", "dynamicbg": "dynamic_bg",
                    "youtubetv": "youtube_tv",
                    "systems": "system_shelves", "contrast": "high_contrast",
                    "motion": "reduce_motion", "swapab": "swap_ab"}[action]

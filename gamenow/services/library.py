@@ -52,6 +52,7 @@ class LibraryMixin:
             "shelves": self._compact_shelves(self._home_shelves()),
             "tileSize": self.settings["tile_size"],
             "theme": self.settings["theme"],
+            "dynamicBg": self.settings["dynamic_bg"],
             "textSize": self.settings["text_size"],
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],
@@ -142,6 +143,8 @@ class LibraryMixin:
         return {
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
+            # A line about the service for stock apps; other tiles show their facts instead.
+            "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
             "icon": self._tile_icon(tile),
             # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
             "fullArt": stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,

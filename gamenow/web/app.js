@@ -33,6 +33,23 @@
     edgeweb: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5s1.3-6.1 3.9-8.5z"/>',
     shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     exit: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+    stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    storage: '<ellipse cx="12" cy="6" rx="8" ry="2.8"/><path d="M4 6v12c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8V6M4 12c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8"/>',
+    captures: '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.5-2h5L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
+    profiles: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>',
+    textsize: '<path d="M3 19 8 6l5 13M4.8 14.5h6.4M14 19l3.5-9 3.5 9M15.2 16h4.6"/>',
+    contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+    motion: '<path d="M3 12h4M3 7h7M3 17h7"/><circle cx="16" cy="12" r="5"/>',
+    swapab: '<path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+    plex: '<path d="M9 4h4l6 8-6 8H9l6-8z"/>',
+    wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/>',
+    bluetooth: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
+    remote: '<rect x="7" y="2.5" width="10" height="19" rx="3"/><path d="M11 18h2"/><circle cx="12" cy="8" r="2"/>',
+    idle: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/><path d="M16 4h3l-3 4h3"/>',
+    youtubetv: '<rect x="2.5" y="5" width="19" height="13" rx="3"/><path d="m10 8.5 5 3-5 3z"/><path d="M8 21h8"/>',
+    systems: '<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 12.5h3M8.5 11v3M15 11.5h.01M17 13.5h.01M8 7V4h8v3"/>',
+    mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
+    dynamicbg: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15c4-4 7-5 10-2s5 2 8-1"/><circle cx="16" cy="9" r="1.5"/>',
   };
 
   function actionGlyph(it) {
@@ -104,6 +121,28 @@
     items.forEach((it) => { it.icon = iconCache.get(it.icon) || null; });
   }
 
+  // Settings are shown as grouped rows. The list is put in group order here, so the
+  // navigation index and what is on screen always agree. Unknown settings go last.
+  const SETTING_GROUPS = [
+    ['Appearance', ['theme', 'dynamicbg', 'size', 'sounds', 'boot', 'dim', 'idle']],
+    ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
+    ['Controller', ['menukey', 'mouse']],
+    ['Network and devices', ['wifi', 'bluetooth', 'remote']],
+    ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
+    ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'exit']],
+  ];
+  function groupSettings(list) {
+    const key = (it) => String(it.id).replace(/^action:/, '');
+    const out = [];
+    const used = new Set();
+    SETTING_GROUPS.forEach(([title, ids]) => ids.forEach((id) => {
+      const it = list.find((x) => key(x) === id);
+      if (it) { out.push({ ...it, group: title }); used.add(it.id); }
+    }));
+    list.filter((it) => !used.has(it.id)).forEach((it) => out.push({ ...it, group: 'More' }));
+    return out;
+  }
+
   // Home shelves name library items by id; fill them in from the item lists.
   function expandShelves(d) {
     const byId = new Map();
@@ -118,6 +157,7 @@
       const fresh = await bridge().state();
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
+      if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
       data = fresh;
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
@@ -127,7 +167,8 @@
         refreshStatus();
       }
       document.body.dataset.size = data.tileSize || 'large';
-      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark';
+      document.body.dataset.theme = ['obsidian', 'dark', 'light'].includes(data.theme) ? data.theme : 'obsidian';
+      document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
@@ -188,7 +229,16 @@
     else if (name === 'b') sound('back');
     else if (JSON.stringify(st) !== before) sound('move');
     render();
+    if (name === 'a') pressed();
     result.effects.forEach(runEffect);
+  }
+
+  // A short "pressed" state on whatever A was used on, so the press is seen as well as heard.
+  function pressed() {
+    const el = document.querySelector('.card.focus, .set-row.focus, .tab.focus');
+    if (!el) return;
+    el.classList.add('pressed');
+    setTimeout(() => el.classList.remove('pressed'), 140);
   }
 
   // --- sounds ----------------------------------------------------------------------------
@@ -244,18 +294,16 @@
       const bars = BATTERY[p.battery];
       const level = p.battery === 'wired' ? '<i class="plug">\u26A1</i>'
         : bars ? `<i class="bat b${bars}" title="${esc(p.battery)}"></i>` : '';
-      return `<span class="pad${p.battery === 'low' || p.battery === 'empty' ? ' warn' : ''}">` +
+      return `<span class="ctl${p.battery === 'low' || p.battery === 'empty' ? ' warn' : ''}">` +
         `<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/></svg>` +
         `${pads.length > 1 ? `<sub>${p.slot}</sub>` : ''}${level}</span>`;
     }).join('');
     const net = status && status.network;
     $('hudNet').innerHTML = net === 'wifi'
-      ? '<svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>' +
-        (status.ssid ? `<span class="ssid">${esc(status.ssid)}</span>` : '')
+      ? `<svg viewBox="0 0 24 24" aria-label="Wi-Fi${status.signal ? ` ${status.signal}%` : ''}"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>`
       : net === 'ethernet'
         ? '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="11" rx="2"/><path d="M9 15v4h6v-4M9 8v3M12 8v3M15 8v3"/></svg>'
         : net === 'offline' ? '<span class="warn">Offline</span>' : '';
-    alignHeroIcon();
   }
 
   function refreshStatus() {
@@ -468,33 +516,24 @@
     renderHint();
   }
 
+  // Section tabs across the top, between the LB and RB glyphs that switch them. The current
+  // section is underlined; when the tabs themselves have focus it also gets the focus ring.
   function renderRail() {
-    const btn = (sec) => {
+    const tab = (sec) => {
       const active = sec.id === st.section;
       const focus = st.zone === 'rail' && active;
-      return `<button type="button" class="rail-btn${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}" title="${esc(sec.title)}">` +
-        `${ICONS[sec.id] || ''}<span>${esc(sec.title)}</span></button>`;
+      return `<button type="button" class="tab${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}"` +
+        `${active ? ' aria-current="page"' : ''}>${esc(sec.title)}</button>`;
     };
-    // Home on top; the library sections grouped under it; Settings pinned to the bottom.
-    // LB above and RB below show which shoulder button steps which way.
-    const home = data.sections.filter((x) => x.id === 'home');
-    const bottom = data.sections.filter((x) => x.id === 'settings');
-    const middle = data.sections.filter((x) => x.id !== 'home' && x.id !== 'settings');
-    $('rail').innerHTML =
-      '<span class="rail-key lb">LB</span>' +
-      `<div class="rail-group">${home.map(btn).join('')}</div>` +
-      (home.length ? '<div class="rail-divider"></div>' : '') +
-      `<div class="rail-group">${middle.map(btn).join('')}</div>` +
-      `<div class="rail-group bottom"><div class="rail-divider"></div>${bottom.map(btn).join('')}</div>` +
-      '<span class="rail-key rb">RB</span>';
+    $('rail').innerHTML = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
+    $('stage').classList.toggle('settings', st.section === 'settings');
   }
 
 
   let heroKey = null;
   function renderHero() {
     const items = currentItems();
-    const cur = items[st.index];
-    const art = $('heroArt');
+    const cur = st.section === 'settings' ? null : items[st.index];
     const play = $('heroPlay');
     // Replay the entrance only when the selection changes, not on every refresh.
     const key = cur ? cur.id : `empty:${st.section}`;
@@ -506,88 +545,126 @@
       hero.classList.add('enter');
     }
     renderHeroIcon(cur);
+    setBackdrop(cur);
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
       $('heroTitle').textContent = emptyTitle(st.section);
       $('heroSub').textContent = emptySub(st.section);
       play.hidden = true;
-      art.classList.remove('sharp');
-      art.style.backgroundImage = 'linear-gradient(135deg, #1b2333, #0b0f18)';
+      $('heroAlt').innerHTML = '';
       return;
     }
-    $('kicker').textContent = cur.kicker || '';
+    $('kicker').innerHTML = heroMeta(cur).map(esc).join('<span class="dot">\u00B7</span>');
     $('heroTitle').textContent = cur.name;
-    $('heroSub').textContent = cur.description || cur.subtitle || '';
+    // Stock apps get a line about the service; games and apps show only their facts (the
+    // generic "Opens the ... app" descriptions are not repeated here).
+    $('heroSub').textContent = cur.kind === 'tile' ? (cur.tagline || '') : (cur.description || '');
     play.hidden = false;
-    play.textContent = cur.kind === 'tile' ? '▶  Launch' : cur.kind === 'plex' ? (cur.progress > 0 ? '▶  Resume' : cur.local === false ? 'Open' : '▶  Play') : 'Open';
-    // Set only background-image: the shorthand would reset the stylesheet's cover sizing
-    // and tile the picture across the banner.
-    // A SteamGridDB hero is banner art: shown sharp, with a fade behind the text.
-    // Stock logos would blur into a giant wordmark, so those get a glow in the brand colour;
-    // other game art and icons are blurred into the banner.
-    const logo = cur.icon && cur.icon.startsWith('stock/');
-    art.classList.toggle('sharp', !!cur.hero);
-    art.style.backgroundImage = cur.hero
-      ? `url("${cur.hero}")`
-      : cur.icon && !logo
-        ? `url("${cur.icon}")`
-        : `linear-gradient(135deg, ${cur.color || '#1a9fff'}, #0b0f18 70%)`;
+    play.innerHTML = `${buttonGlyph('a')}<span>${esc(primaryLabel(cur))}</span>`;
+    $('heroAlt').innerHTML = `${buttonGlyph('x')}<span>Options</span>`;
   }
 
-  // Centre the banner icon under the status bar, and in the space between the bar and the
-  // bottom of the banner. Measured, because the bar's width changes (controllers, clock).
-  function alignHeroIcon() {
-    const box = $('heroIcon');
-    const hud = $('hud').getBoundingClientRect();
-    const hero = $('hero').getBoundingClientRect();
-    if (box.hidden || !hud.width || !hero.width) return;
-    const w = box.offsetWidth;
-    const h = box.offsetHeight;
-    const centreX = hud.left + hud.width / 2;
-    box.style.right = `${Math.max(0, hero.right - centreX - w / 2)}px`;
-    const below = Math.max(hud.bottom, hero.top);
-    const top = below - hero.top + Math.max(0, (hero.bottom - below - h) / 2);
-    box.style.top = `${top}px`;
-    box.style.marginTop = '0';
+  // The word on the main button for an item.
+  function primaryLabel(cur) {
+    if (!cur) return 'Select';
+    if (cur.kind === 'tile') return cur.category === 'game' ? 'Play' : 'Launch';
+    if (cur.kind === 'plex') return cur.progress > 0 ? 'Resume' : cur.local === false ? 'Open' : 'Play';
+    if (st.section === 'settings') {
+      const on = typeof cur.toggle === 'boolean' ? cur.toggle : cur.subtitle === 'On' ? true : cur.subtitle === 'Off' ? false : null;
+      return on === null ? 'Select' : on ? 'Turn off' : 'Turn on';
+    }
+    return 'Open';
   }
-  window.addEventListener('resize', alignHeroIcon);
 
+  // Facts we already have about the item: what it is, when it was last played, how long.
+  function heroMeta(cur) {
+    if (cur.kind !== 'tile') return [cur.kicker, cur.subtitle].filter(Boolean);
+    const parts = [];
+    const recent = String(cur.id).startsWith('recent:');
+    parts.push(recent ? 'Recently played' : (cur.kicker || ''));
+    const played = recent ? cur.subtitle : playedLabel(cur.lastPlayed);
+    if (played) parts.push(played);
+    if (cur.playSeconds >= 60) parts.push(`${playTime(cur.playSeconds)} played`);
+    return parts.filter(Boolean);
+  }
+
+  function playedLabel(ts) {
+    if (!ts) return '';
+    const then = new Date(ts * 1000);
+    const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diff = Math.round((day(new Date()) - day(then)) / 86400000);
+    if (diff <= 0) return 'Played today';
+    if (diff === 1) return 'Played yesterday';
+    if (diff < 7) return `Played ${diff} days ago`;
+    return `Played ${then.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+  }
+
+  function buttonGlyph(key) {
+    const set = GLYPHS[(data && data.padStyle) || 'xbox'] || GLYPHS.xbox;
+    return `<span class="glyph-btn">${esc(set[badgeKey(key)] || key)}</span>`;
+  }
+
+  // Background: the selected item's wide artwork (crossfaded between two layers) over a soft
+  // glow in its colour. Only artwork already on this PC is used; nothing is downloaded for it.
+  let bgKey = null;
+  let bgLayer = 0;
+  function setBackdrop(cur) {
+    $('bgGlow').style.setProperty('--glow', (cur && cur.color) || '#69aeff');
+    const art = cur && cur.kind !== 'action' && cur.hero ? cur.hero : '';
+    if (art === bgKey) return;
+    bgKey = art;
+    const layers = [$('bgArtA'), $('bgArtB')];
+    const next = layers[bgLayer];
+    layers[1 - bgLayer].classList.remove('on');
+    if (!art) { next.classList.remove('on'); return; }
+    next.style.backgroundImage = `url("${String(art).replace(/"/g, '%22')}")`;
+    next.classList.add('on');
+    bgLayer = 1 - bgLayer;
+  }
+
+  // Utilities show their icon large in the hero; games and apps have their artwork behind.
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
-    if (!cur) { box.hidden = true; return; }
+    if (!cur || cur.kind !== 'action') { box.hidden = true; return; }
     box.hidden = false;
-    box.style.setProperty('--c', cur.color || '#1a9fff');
-    if (cur.kind === 'action') {
-      box.className = 'hero-icon action';
-      box.innerHTML = actionArt(cur);
-    } else if (cur.icon) {
-      box.className = `hero-icon${cur.fullArt ? ' full' : ''}`;
-      box.innerHTML = `<img src="${esc(cur.icon)}" alt="">`;
-    } else {
-      box.className = 'hero-icon';
-      box.innerHTML = `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
-    }
-    alignHeroIcon();
+    const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
+    box.innerHTML = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
+      : `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
+  }
+
+  // Card artwork: wide art fills the tile; app logos sit on a glow in the brand colour;
+  // program icons are centred; anything without art shows its initials. Nothing is stretched.
+  function artHtml(it) {
+    if (it.kind === 'action') return actionArt(it);
+    const progress = it.progress > 0
+      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
+    const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
+    const img = (src, cls) => `<img${cls ? ` class="${cls}"` : ''} src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
+    if (logo) return `<div class="art logo">${img(it.icon)}${progress}</div>`;
+    if (it.hero) return `<div class="art">${img(it.hero, 'cover')}${progress}</div>`;
+    if (it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
+    if (it.icon) return `<div class="art icon">${img(it.icon)}${progress}</div>`;
+    return `<div class="art glyph-art"><span class="glyph">${esc(it.glyph || initials(it.name))}</span>${progress}</div>`;
   }
 
   function cardHtml(it, i, focus) {
     const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
-    const progress = it.progress > 0
-      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
-    const art = it.kind === 'action' ? actionArt(it)
-      : `<div class="art${it.fullArt ? ' full' : ''}${it.kind === 'plex' ? ' poster' : ''}">${it.icon
-        ? `<img src="${esc(it.icon)}" alt="">`
-        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}${progress}</div>`;
-    return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
+    const art = artHtml(it);
+    return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#69aeff')}">` +
       `${art}<div class="label">${esc(it.name)}</div>` +
       `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
   }
 
   function renderRow() {
     const home = st.section === 'home';
-    document.querySelector('.row-panel').classList.toggle('home', home);
+    const settings = st.section === 'settings';
+    const panel = document.querySelector('.row-panel');
+    panel.classList.toggle('home', home);
+    panel.classList.toggle('settings', settings);
     $('shelves').classList.toggle('hidden', !home);
+    $('settingsView').classList.toggle('hidden', !settings);
     if (home) return renderShelves();
+    if (settings) return renderSettings();
     const items = currentItems();
     const row = $('row');
     $('sectionTitle').textContent = sectionInfo(st.section).title;
@@ -607,6 +684,44 @@
     if (focused) focused.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
 
+  // Settings: rows under group headings, and the focused row explained beside them.
+  function settingValue(it) {
+    const onoff = typeof it.toggle === 'boolean' ? it.toggle
+      : it.subtitle === 'On' ? true : it.subtitle === 'Off' ? false : null;
+    if (onoff === null) return { html: `<span class="value">${esc(it.subtitle || '')}</span>`, text: it.subtitle || '' };
+    return { html: `<span class="value">${onoff ? 'On' : 'Off'}</span><span class="switch${onoff ? ' on' : ''}"><i></i></span>`,
+      text: onoff ? 'On' : 'Off' };
+  }
+  function renderSettings() {
+    const items = currentItems();
+    const view = $('settingsView');
+    const oldList = view.querySelector('.settings-list');
+    const scroll = oldList ? oldList.scrollTop : 0;
+    let group = null;
+    const rows = items.map((it, i) => {
+      const head = it.group !== group ? `<div class="set-group">${esc(it.group)}</div>` : '';
+      group = it.group;
+      const key = String(it.id).replace(/^action:/, '');
+      const svg = ACTION_ICONS[key];
+      const icon = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : '<span class="ico"></span>';
+      const focus = st.zone === 'row' && i === st.index;
+      const badge = it.badge ? `<span class="badge">${esc(it.badge)}</span>` : '';
+      return `${head}<div class="set-row${focus ? ' focus' : ''}${key === 'exit' ? ' danger' : ''}" data-i="${i}">` +
+        `${icon}<span class="name">${esc(it.name)}</span>${badge}${settingValue(it).html}</div>`;
+    }).join('');
+    const cur = items[Math.min(st.index, items.length - 1)];
+    const detail = cur ? (() => {
+      const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
+      return `<aside class="set-detail">${svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : ''}` +
+        `<h3>${esc(cur.name)}</h3><div class="now">${esc(settingValue(cur).text)}</div><p>${esc(cur.description || '')}</p></aside>`;
+    })() : '';
+    view.innerHTML = `<div class="settings-col"><h2 class="settings-title">Settings</h2><div class="settings-list">${rows}</div></div>${detail}`;
+    const list = view.querySelector('.settings-list');
+    list.scrollTop = scroll;
+    const focused = list.querySelector('.set-row.focus');
+    if (focused) focused.scrollIntoView({ block: 'nearest' });
+  }
+
   // Home: every shelf stacked vertically. The current shelf is scrolled to the top of the
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
@@ -617,7 +732,7 @@
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
       shelvesKey = null;
-      box.innerHTML = `<div class="shelves-view"><div class="shelf-track"><div class="empty">${esc(emptySub('home'))}</div></div></div>`;
+      box.innerHTML = '';   // the hero above already says what to do
       return;
     }
     const key = JSON.stringify([document.body.dataset.size, shelves.map((sh) =>
@@ -634,7 +749,7 @@
           `<div class="shelf-head"><h3>${esc(sh.title)}</h3>` +
           `<span class="count">${sh.items.length} item${sh.items.length === 1 ? '' : 's'}</span>` +
           `<span class="shelf-pos"><span class="pos-text"></span><span class="dots">${dots}</span>` +
-          '<span class="pad wide">▲▼</span></span></div>' +
+          '</span></div>' +
           `<div class="row">${sh.items.map((it, i) => cardHtml(it, i, false)).join('')}</div></section>`).join('') +
         '</div></div><div class="shelf-cue down"></div>';
       box.querySelectorAll('.shelf').forEach((el) => {
@@ -673,38 +788,55 @@
     }
   }
 
-  // Controller hints as button badges, only those that apply where the focus is.
-  const PAD_BADGES = {
-    a: '<span class="pad a">A</span>', b: '<span class="pad b">B</span>',
-    x: '<span class="pad x">X</span>', y: '<span class="pad y">Y</span>',
-    updown: '<span class="pad wide">▲▼</span>', leftright: '<span class="pad wide">◀▶</span>',
-    lbrb: '<span class="pad shoulder">LB</span><span class="pad shoulder">RB</span>',
-    ltrt: '<span class="pad shoulder">LT</span><span class="pad shoulder">RT</span>',
-    lt: '<span class="pad shoulder">LT</span>', rt: '<span class="pad shoulder">RT</span>',
-    menu: '<span class="pad wide">Menu</span>', view: '<span class="pad wide">View</span>',
+  // Controller button glyphs. One set per controller family, so PlayStation labels can be
+  // shown once the back end reports which controller is in use (data.padStyle); Xbox until then.
+  const GLYPHS = {
+    xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', menu: '\u2261', view: '\u29C9' },
+    playstation: { a: '\u2715', b: '\u25CB', x: '\u25A1', y: '\u25B3', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', menu: '\u2261', view: '\u29C9' },
   };
-  function hintParts() {
-    if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
-    if (st.zone === 'rail') return [['updown', 'Sections'], ['a', 'Open'], ['menu', 'Quick menu']];
-    const launch = st.section === 'home' || st.section === 'games' || st.section === 'apps';
-    const parts = [['a', launch ? 'Launch' : 'Select'], ['x', 'Options'], ['y', 'Search']];
-    if (st.section === 'home') parts.push(['updown', 'Shelves']);
-    else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
-    parts.push(['lbrb', 'Sections']);
-    if ((st.stack || []).length) parts.push(['b', 'Back']);
-    else if (st.section !== 'settings') parts.push(['view', 'Settings']);
-    parts.push(['menu', 'Quick menu']);
-    return parts;
-  }
-
-  function renderHint() {
-    $('hint').innerHTML = hintParts().map(([key, label]) =>
-      `<span class="h">${PAD_BADGES[badgeKey(key)]}${esc(label)}</span>`).join('');
+  const FACE = new Set(['a', 'b', 'x', 'y', 'menu', 'view']);
+  function glyph(button) {
+    const set = GLYPHS[(data && data.padStyle) || 'xbox'] || GLYPHS.xbox;
+    return `<span class="pad${FACE.has(button) ? ' face' : ' shoulder'}">${esc(set[button] || button)}</span>`;
   }
   // Swap A and B (accessibility): show the button that actually does it.
   function badgeKey(key) {
     if (!(data && data.swapAB)) return key;
     return key === 'a' ? 'b' : key === 'b' ? 'a' : key;
+  }
+  function padBadge(key) {
+    const k = badgeKey(key);
+    if (k === 'updown') return '<span class="pad shoulder">\u25B2\u25BC</span>';
+    if (k === 'leftright') return '<span class="pad shoulder">\u25C0\u25B6</span>';
+    if (k === 'lbrb') return `${glyph('lb')}${glyph('rb')}`;
+    if (k === 'ltrt') return `${glyph('lt')}${glyph('rt')}`;
+    return glyph(k);
+  }
+
+  // Only the actions that apply where the focus is.
+  function hintParts() {
+    if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
+    if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
+    const cur = currentItems()[st.index];
+    const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
+    if (st.section === 'settings') {
+      parts.push(['updown', 'Choose']);
+      parts.push(['b', (st.stack || []).length ? 'Back' : 'Sections']);
+      parts.push(['menu', 'Control Centre']);
+      return parts;
+    }
+    parts.push(['y', 'Search']);
+    if (st.section === 'home') { if ((data.shelves || []).length > 1) parts.push(['updown', 'Shelves']); }
+    else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
+    parts.push(['lbrb', 'Sections']);
+    if ((st.stack || []).length) parts.push(['b', 'Back']);
+    parts.push(['menu', 'Control Centre']);
+    return parts;
+  }
+
+  function renderHint() {
+    $('hint').innerHTML = hintParts().map(([key, label]) =>
+      `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('');
   }
 
 
@@ -734,10 +866,17 @@
   // --- mouse ---------------------------------------------------------------------------
 
   $('rail').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('.rail-btn');
+    const btn = ev.target.closest('.tab');
     if (!btn) return;
     st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, moving: false };
     render();
+  });
+
+  $('settingsView').addEventListener('click', (ev) => {
+    const row = ev.target.closest('.set-row');
+    if (!row) return;
+    st = { ...st, zone: 'row', index: Number(row.dataset.i), moving: false };
+    handle('a');
   });
 
   $('row').addEventListener('click', (ev) => {
@@ -1146,7 +1285,7 @@
 
   function renderPrograms() {
     const search = `<div class="picker-search${modal.osk ? ' editing' : ''}">` +
-      `<span class="pad y">Y</span><span>${modal.filter ? esc(modal.filter) : 'Search'}</span></div>`;
+      `${glyph('y')}<span>${modal.filter ? esc(modal.filter) : 'Search'}</span></div>`;
     let list;
     if (modal.programs === null) list = `<p class="picker-empty">Reading the Start menu…</p>`;
     else {
@@ -1851,7 +1990,7 @@
     const hints = modalHints();
     if (hints.length) {
       body += `<div class="hint modal-hint">` + hints.map(([key, label]) =>
-        `<span class="h">${PAD_BADGES[badgeKey(key)]}${esc(label)}</span>`).join('') + `</div>`;
+        `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
     card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick');

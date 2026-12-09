@@ -150,7 +150,9 @@ def tiles_from(data) -> list[Tile]:
 
 
 DEFAULT_SETTINGS = {
-    "tile_size": "large", "theme": "dark", "hidden_stock": [],
+    "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
+    "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
+    "dynamic_bg": True,        # the background follows the selected item's art and colour
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "idle_screen": "screensaver",   # what idle shows: "screensaver" (artwork) or "dim"
@@ -174,7 +176,9 @@ DEFAULT_SETTINGS = {
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
 TILE_SIZES = ("small", "large")
-THEMES = ("dark", "light")
+# Obsidian is the default look. "dark" is the earlier look (shown as Classic), kept as a variant.
+THEMES = ("obsidian", "dark", "light")
+THEME_LABELS = {"obsidian": "Obsidian", "dark": "Classic", "light": "Light"}
 TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
@@ -194,6 +198,10 @@ def settings_from(data) -> dict:
         settings["tile_size"] = stored["tile_size"]
     if stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
+        # Before the redesign "dark" was simply the default: move it to Obsidian once. Anyone
+        # who picks Classic afterwards keeps it (theme_v2 is saved from then on).
+        if stored["theme"] == "dark" and stored.get("theme_v2") is not True:
+            settings["theme"] = "obsidian"
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]
@@ -202,7 +210,7 @@ def settings_from(data) -> dict:
         settings["menu_buttons"] = buttons
     if stored.get("text_size") in TEXT_SIZES:
         settings["text_size"] = stored["text_size"]
-    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote", "youtube_tv",
+    for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote", "youtube_tv", "dynamic_bg",
                  "high_contrast", "reduce_motion", "swap_ab"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]

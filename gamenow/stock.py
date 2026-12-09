@@ -27,23 +27,26 @@ class Stock:
     install_url: str = ""              # web page to open (inside GameNow) when not installed
     category: str = "app"              # items.CATEGORIES: the dashboard shelf it belongs on
     controller_support: str = "native" # "mouse_fallback": starts with the controller as a mouse
+    tagline: str = ""                  # one line about the service, shown with the selected item
 
 
 STOCK = (
-    Stock(config.BIG_PICTURE, config.BIG_PICTURE, "Steam Big Picture", "", "#1a9fff", category="game"),
+    Stock(config.BIG_PICTURE, config.BIG_PICTURE, "Steam Big Picture", "", "#1a9fff", category="game",
+          tagline="Your Steam library, made for the controller."),
     Stock("stock-plex", config.PROGRAM, "Plex", r"%ProgramFiles%\Plex\Plex HTPC\Plex HTPC.exe",
           "#e5a00d",
           candidates=(r"%ProgramFiles%\Plex\Plex HTPC\Plex HTPC.exe",
                       r"%ProgramFiles(x86)%\Plex\Plex HTPC\Plex HTPC.exe",
                       r"%LOCALAPPDATA%\Programs\Plex HTPC\Plex HTPC.exe"),
-          install_url="https://www.plex.tv/apps-devices/", category="video"),
+          install_url="https://www.plex.tv/apps-devices/", category="video",
+          tagline="Stream movies, TV shows and your own media."),
     Stock("stock-ytmusic", config.WEB, "YouTube Music", "https://music.youtube.com/", "#ff0033",
-          category="music"),
+          category="music", tagline="Music, playlists and mixes."),
     Stock("stock-youtube", config.TV, "YouTube", "https://www.youtube.com/tv", "#ff0000",
-          category="video"),
+          category="video", tagline="Videos and channels, made for the big screen."),
     Stock("stock-netflix", config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App",
           "#e50914", install_store_id="9WZDNCRFJ3TJ",
-          category="video", controller_support="mouse_fallback"),
+          category="video", controller_support="mouse_fallback", tagline="Movies, series and originals."),
 )
 BY_ID = {s.id: s for s in STOCK}
 
