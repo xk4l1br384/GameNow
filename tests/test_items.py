@@ -339,5 +339,6 @@ class HomeStateTests(unittest.TestCase):
         from gamenow import launcher
         from unittest import mock
         with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "edge_path", return_value="msedge.exe"), \
                 mock.patch.object(launcher, "running_pids", return_value=[]):
             self.assertEqual(self.api.activate("stock-youtube")["splash"], "YouTube")

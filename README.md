@@ -151,7 +151,8 @@ inside GameNow with controller navigation.
 
 **YouTube (TV).** The YouTube tile opens YouTube's TV interface in Microsoft Edge, full screen, with
 its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close it from the quick
-menu.
+menu. **Settings → YouTube** switches between the TV interface and the regular website (inside
+GameNow, with controller navigation); GameNow also uses the website when Edge is not installed.
 
 **Home.** The first rail section is a dashboard of shelves; up/down moves between them:
 **Jump Back In** (your five most recently played games and apps: Steam's own history plus launches
@@ -193,11 +194,10 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 - The icon step runs PowerShell (built into Windows) once per tile.
 - **Guide button** (if you choose it for the quick menu) is read through XInput's undocumented
   `XInputGetStateEx`. If your setup does not report it, pick other buttons.
-- **YouTube TV** depends on YouTube accepting Edge's TV identity. If it shows the normal site
-  instead, tell me and the browser identity can be changed (`TV_USER_AGENT` in `gamenow/launcher.py`).
-- **Not built yet:** audio output switching (Windows has no documented API for it), Plex
-  *Continue Watching* (needs your Plex server address and token), and automatic per-app HDR or
-  resolution changes.
+- **YouTube TV** depends on YouTube accepting Edge's TV identity. If YouTube stops serving it,
+  set **Settings → YouTube** to *Website* (or change `TV_USER_AGENT` in `gamenow/launcher.py`).
+- **Not built yet:** automatic per-app HDR or resolution changes, and showing the playing track's
+  name (Windows Runtime media sessions).
 
 ## Files
 

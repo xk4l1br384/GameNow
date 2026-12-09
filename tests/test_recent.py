@@ -137,7 +137,8 @@ class ApiFlowTests(unittest.TestCase):
         self.assertEqual(len(self.api.state()["items"]["recent"]), web_app.RECENT_COUNT)
 
     def test_launch_shows_splash_and_records_recent(self):
-        with mock.patch.object(launcher, "launch", return_value=(lambda: False, 30.0)):
+        with mock.patch.object(launcher, "launch", return_value=(lambda: False, 30.0)), \
+                mock.patch.object(launcher, "edge_path", return_value="msedge.exe"):
             result = self.api.activate("stock-youtube")
         self.assertEqual(result, {"splash": "YouTube", "refresh": False})
         self.assertEqual(self.api.launching.id, "stock-youtube")

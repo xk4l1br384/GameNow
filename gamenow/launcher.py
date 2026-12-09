@@ -193,6 +193,14 @@ def profile_marker(profile: Path) -> str:
     return f"--user-data-dir={profile} "
 
 
+def tv_fallback_url(url: str) -> str:
+    """The regular site for a TV interface address (youtube.com/tv -> youtube.com/)."""
+    base = url.split("#", 1)[0].rstrip("/")
+    if base.lower().endswith("/tv"):
+        base = base[:-3]
+    return base + "/"
+
+
 def edge_profile(tile: config.Tile) -> Path | None:
     if tile.kind == config.TV:
         return TV_PROFILE

@@ -47,6 +47,17 @@ class SessionMixin:
             if isinstance(resolved, dict):
                 return resolved
             tile = resolved
+        if tile.kind == config.TV:
+            reason = ("" if self.settings["youtube_tv"] and launcher.edge_path() is not None
+                      else "set to the website" if not self.settings["youtube_tv"] else "Edge not found")
+            if reason:
+                # The TV interface needs Edge (it identifies as a TV browser); the regular site
+                # works in GameNow's own window with controller navigation.
+                log.write(f"{tile.name}: opening the regular site ({reason})")
+                self._mark_recent(tile)
+                return self._open_web(config.Tile(kind=config.WEB, name=tile.name,
+                                                  target=launcher.tv_fallback_url(tile.target),
+                                                  color=tile.color, id=tile.id))
         if self._switch_to_running(tile):
             return {"refresh": False}
         # Let the app (or the game Steam starts) come to the front over GameNow.

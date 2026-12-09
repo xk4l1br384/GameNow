@@ -92,8 +92,9 @@ class SettingsMixin:
             self.settings["text_size"] = sizes[(i + 1) % len(sizes)]
             self._save()
             return {}
-        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab"):
+        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab", "youtubetv"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge",
+                   "youtubetv": "youtube_tv",
                    "systems": "system_shelves", "contrast": "high_contrast",
                    "motion": "reduce_motion", "swapab": "swap_ab"}[action]
             self.settings[key] = not self.settings[key]

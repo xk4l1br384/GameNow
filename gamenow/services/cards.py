@@ -158,6 +158,13 @@ class CardsMixin:
                             "with the controller as a mouse. Off: they open inside GameNow with "
                             "controller navigation.",
              "color": "#0078d4"},
+            {"id": "action:youtubetv", "kind": "action", "name": "YouTube",
+             "subtitle": "TV interface" if self.settings["youtube_tv"] else "Website",
+             "kicker": "Setting", "glyph": "\u25B6",
+             "description": "TV interface: YouTube's big-screen layout, made for a controller "
+                            "(opens in Microsoft Edge). Website: the regular YouTube site inside "
+                            "GameNow. GameNow uses the website by itself if Edge is missing.",
+             "color": "#ff0000"},
             {"id": "action:systems", "kind": "action", "name": "Emulator shelves",
              "subtitle": "On" if self.settings["system_shelves"] else "Off", "kicker": "Setting",
              "glyph": "\u25A4",
