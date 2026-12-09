@@ -187,7 +187,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_link_then_continue_watching_on_home(self):
         self.link()
-        stored = json.loads((Path(self._tmp.name) / "plex.json").read_text())
+        stored = plex.load(Path(self._tmp.name) / "plex.json")   # tokens are encrypted on disk (Windows)
         self.assertEqual((stored["token"], stored["server"]["name"], stored["server"]["uri"]),
                          ("user-token", "Living Room", "http://192.168.1.5:32400"))
         shelves = self.api.state()["shelves"]
@@ -214,7 +214,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_server_moved_is_found_again(self):
         self.link()
-        data = json.loads((Path(self._tmp.name) / "plex.json").read_text())
+        data = plex.load(Path(self._tmp.name) / "plex.json")
         data["server"]["uri"] = "http://192.168.1.99:32400"   # old address
         (Path(self._tmp.name) / "plex.json").write_text(json.dumps(data))
         http = FakeHttp(down={"http://192.168.1.99:32400"})
