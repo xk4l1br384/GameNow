@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cc = require('../../gamenow/web/ccgrid.js');
+
+const media = { id: 'media', label: 'Media', children: [
+  { id: 'media', arg: 'playpause', label: 'Play / pause' },
+  { id: 'media', arg: 'next', label: 'Next' },
+  { id: 'media', arg: 'prev', label: 'Previous' },
+] };
+const ITEMS = [
+  { id: 'home', label: 'Back to GameNow' },
+  { id: 'volume', label: 'Volume', slider: true, level: 40 },
+  media,
+  { id: 'screenshot', label: 'Screenshot' },
+  { id: 'switcher', label: 'Switch to', children: [{ id: 'switch', arg: '11', label: 'Spotify' }] },
+  { id: 'close', label: 'Close Netflix', confirm: 'Close Netflix?' },
+  { id: 'kill', label: 'Force close Netflix', danger: true, confirm: 'End Netflix now?' },
+  { id: 'refresh', label: 'Refresh rate', cycle: true, value: '60 Hz' },
+  { id: 'connections', label: 'Wi-Fi and Bluetooth', children: [] },
+  { id: 'desktop', label: 'Windows desktop' },
+  { id: 'power', label: 'Power', children: [] },
+  { id: 'dismiss', label: 'Close menu' },
+  { id: 'future', label: 'Something new' },
+];
+
+const keys = (rows) => rows.map((row) => row.map((c) => c.key));
+
+test('layout: home, volume, media in order, the app row, then tiles in pairs; nothing lost', () => {
+  const rows = cc.layout(ITEMS);
+  assert.deepEqual(keys(rows), [
+    ['home'], ['volume'], ['media:prev', 'media:playpause', 'media:next'], ['switcher', 'close', 'kill'],
+    ['screenshot', 'refresh'], ['connections', 'power'], ['desktop', 'future'],
+  ]);
+  // Every item except Close menu (B does that) has a cell.
+  const shown = new Set(rows.flat().map((c) => c.id));
+  ITEMS.filter((it) => it.id !== 'dismiss').forEach((it) => assert.ok(shown.has(it.id), it.id));
+});
+
+test('layout: no app row when nothing can be closed or switched; empty input is safe', () => {
+  const rows = cc.layout(ITEMS.filter((it) => !['switcher', 'close', 'kill', 'home'].includes(it.id)));
+  assert.deepEqual(keys(rows)[0], ['volume']);
+  assert.deepEqual(cc.layout([]), []);
+  assert.deepEqual(cc.move([], { r: 3, c: 3 }, 'down'), { r: 0, c: 0 });
+});
+
+test('move: left/right within a row, clamped', () => {
+  const rows = cc.layout(ITEMS);
+  assert.deepEqual(cc.move(rows, { r: 2, c: 0 }, 'left'), { r: 2, c: 0 });
+  assert.deepEqual(cc.move(rows, { r: 2, c: 0 }, 'right'), { r: 2, c: 1 });
+  assert.deepEqual(cc.move(rows, { r: 2, c: 2 }, 'right'), { r: 2, c: 2 });
+});
+
+test('move: up/down keep the column in proportion', () => {
+  const rows = cc.layout(ITEMS);
+  assert.deepEqual(cc.move(rows, { r: 1, c: 0 }, 'down'), { r: 2, c: 1 });   // volume -> middle media button
+  assert.deepEqual(cc.move(rows, { r: 3, c: 2 }, 'down'), { r: 4, c: 1 });   // Force close -> right tile
+  assert.deepEqual(cc.move(rows, { r: 3, c: 0 }, 'down'), { r: 4, c: 0 });
+  assert.deepEqual(cc.move(rows, { r: 4, c: 1 }, 'up'), { r: 3, c: 2 });   // right half -> right button
+  assert.deepEqual(cc.move(rows, { r: 0, c: 0 }, 'up'), { r: 0, c: 0 });
+  assert.deepEqual(cc.move(rows, { r: 6, c: 1 }, 'down'), { r: 6, c: 1 });
+});
+
+test('find locates a control by key after a refresh', () => {
+  const rows = cc.layout(ITEMS);
+  assert.deepEqual(cc.find(rows, 'kill'), { r: 3, c: 2 });
+  assert.equal(cc.find(rows, 'gone'), null);
+});

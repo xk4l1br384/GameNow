@@ -4,7 +4,8 @@
    stays readable on small screens, and the Text size setting scales it (--ts).
    Components use these tokens only; add a token here rather than a one-off value. */
 
-:root {
+/* Declared on body too: the type tokens use --ts, which the Text size setting changes on body. */
+:root, body {
   --px: min(calc(100vw / 1920), calc(100vh / 1080));
   --ts: 1;
 

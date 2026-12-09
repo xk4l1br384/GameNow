@@ -98,5 +98,17 @@ class ConnectionsTests(unittest.TestCase):
         timer.assert_not_called()
 
 
+class LookTests(unittest.TestCase):
+    def test_control_centre_follows_theme_and_accessibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
+            api.activate("action:contrast")
+            with mock.patch.object(system, "top_windows", return_value=[]):
+                look = api.menu_state()["look"]
+        self.assertEqual(look["theme"], "obsidian")
+        self.assertTrue(look["highContrast"])
+        self.assertEqual(look["textSize"], "normal")
+
+
 if __name__ == "__main__":
     unittest.main()

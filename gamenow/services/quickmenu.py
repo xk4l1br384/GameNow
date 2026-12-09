@@ -157,7 +157,13 @@ class QuickMenuMixin:
              ]},
             {"id": "dismiss", "label": "Close menu", "icon": "\u2190"},
         ]
-        return {"items": items, "status": self.status()}
+        return {"items": items, "status": self.status(), "look": self._menu_look()}
+
+    def _menu_look(self) -> dict:
+        """The Control Centre follows the launcher's theme and accessibility settings."""
+        return {"theme": self.settings["theme"], "textSize": self.settings["text_size"],
+                "highContrast": self.settings["high_contrast"], "reduceMotion": self.settings["reduce_motion"],
+                "swapAB": self.settings["swap_ab"]}
 
     # --- display and sound hardware -------------------------------------------------------
 

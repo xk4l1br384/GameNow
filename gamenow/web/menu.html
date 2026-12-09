@@ -6,17 +6,18 @@
   <title>GameNow Menu</title>
   <link rel="stylesheet" href="menu.css">
 </head>
-<body>
-  <aside class="drawer">
-    <header>
+<body data-theme="obsidian">
+  <aside class="cc" aria-label="Control Centre">
+    <header class="cc-head">
       <div class="clock" id="clock"></div>
       <div class="status" id="status"></div>
     </header>
     <div class="perf" id="perf"></div>
-    <div class="note" id="note"></div>
-    <ul class="items" id="items"></ul>
-    <footer id="hint">A select · B close</footer>
+    <div class="note" id="note" role="status"></div>
+    <div class="cc-body" id="body"></div>
+    <footer class="cc-hint" id="hint"></footer>
   </aside>
+  <script src="ccgrid.js"></script>
   <script src="menu.js"></script>
 </body>
 </html>
