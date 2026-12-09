@@ -49,13 +49,15 @@ def next_section(current: str, delta: int) -> str:
 
 # --- Home shelves ------------------------------------------------------------------------------
 
-JUMP_BACK_IN, FAVORITES = "jump", "favorites"
+JUMP_BACK_IN, FAVORITES, CONTINUE_WATCHING = "jump", "favorites", "plex"
 # Category shelves, in their order when nothing has been played yet (items.CATEGORIES ids).
 CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", "Music"), ("app", "Apps"))
-SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", FAVORITES: "Favorites", **dict(CATEGORY_SHELVES)}
+SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", CONTINUE_WATCHING: "Continue Watching", FAVORITES: "Favorites",
+                **dict(CATEGORY_SHELVES)}
 
 
-def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: bool = True) -> list[dict]:
+def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: bool = True,
+                 watching: list[dict] | None = None) -> list[dict]:
     """Home's shelves. `recent` are Jump Back In cards (newest first); `cards` are
     (card, last played) for every tile, in library order, each card carrying its "category"
     and "favorite". Within a shelf the most recently played come first (ties keep library
@@ -63,7 +65,8 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
     left out. Home cards are fixed: they launch and have options, but are not moved there.
 
     With `systems`, cards carrying a "system" (emulator games) get a shelf per system, ranked
-    with the category shelves, instead of joining Your Games."""
+    with the category shelves, instead of joining Your Games. `watching` (Plex's Continue
+    Watching, in Plex's order) comes right after Jump Back In."""
     def shelf(shelf_id: str, entries: list[tuple[dict, int]], title: str | None = None) -> dict:
         ranked = sorted(enumerate(entries), key=lambda e: (-e[1][1], e[0]))
         return {"id": shelf_id, "title": title or SHELF_TITLES[shelf_id],
@@ -73,6 +76,9 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
     if recent:
         shelves.append({"id": JUMP_BACK_IN, "title": SHELF_TITLES[JUMP_BACK_IN],
                         "items": [{**card, "fixed": True} for card in recent]})
+    if watching:
+        shelves.append({"id": CONTINUE_WATCHING, "title": SHELF_TITLES[CONTINUE_WATCHING],
+                        "items": [{**card, "fixed": True} for card in watching]})
     favorites = [(c, t) for c, t in cards if c.get("favorite")]
     if favorites:
         shelves.append(shelf(FAVORITES, favorites))

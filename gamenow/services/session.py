@@ -26,6 +26,10 @@ class SessionMixin:
     def activate(self, item_id: str) -> dict:
         if item_id.startswith("action:"):
             return self._run_action(item_id.split(":", 1)[1])
+        if item_id.startswith("plex:"):
+            if self.launching is not None or self.hidden:
+                return {"refresh": False}
+            return self._plex_play(item_id)
         if item_id.startswith("recent:"):
             tile = self._recent_tile(item_id.split(":", 1)[1])
         else:
@@ -235,6 +239,9 @@ class SessionMixin:
 
     def _on_web_loaded(self) -> None:
         """Every full page load in the website window: (re)install the controller layer."""
+        sign_in = self._plex_sign_in_script()
+        if sign_in:
+            self._web_script(sign_in)
         try:
             script = PAD_JS.read_text(encoding="utf-8")
         except OSError as exc:
@@ -296,6 +303,9 @@ class SessionMixin:
             except Exception as exc:
                 log.write(f"could not close website window: {exc}")
         log.write("closed website")
+        if self._plex_token_for_web:   # back from Plex: its progress has changed
+            self._plex_token_for_web = None
+            self._plex_wake.set()
 
     def _on_web_closed(self) -> None:
         """The website window closed some other way (Alt+F4): bring the launcher back."""

@@ -43,6 +43,13 @@
   }
 
   // Same rules as sections.home_shelves in Python.
+  // Continue Watching once Plex is "linked" (Settings > Plex links after a few seconds here).
+  let plexLinked = true;
+  const WATCHING = [
+    { id: 'plex:101', kind: 'plex', name: 'Harbor Lights', subtitle: 'S2 E5 · 31 min left', progress: 0.42, kicker: 'Continue Watching', description: 'The Long Tide', color: '#e5a00d', category: 'video', provider: 'plex' },
+    { id: 'plex:102', kind: 'plex', name: 'The Glass Orchard', subtitle: '2021 · 1 h 12 min left', progress: 0.18, kicker: 'Continue Watching', color: '#e5a00d', category: 'video', provider: 'plex' },
+    { id: 'plex:103', kind: 'plex', name: 'Northbound', subtitle: 'S1 E2 · Crossing', progress: 0, kicker: 'Continue Watching', color: '#e5a00d', category: 'video', provider: 'plex' },
+  ];
   function shelves(items) {
     const titles = { jump: 'Jump Back In', favorites: 'Favorites', game: 'Your Games', video: 'Movies & TV', music: 'Music', app: 'Apps' };
     const cards = tiles.map((t, i) => [item(t, i), played[t.id] || 0]);
@@ -50,6 +57,7 @@
     const ranked = (entries) => fixed(entries.map((e, i) => [e, i]).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map((e) => e[0][0]));
     const out = [];
     if (items.recent.length) out.push({ id: 'jump', title: titles.jump, items: fixed(items.recent) });
+    if (plexLinked) out.push({ id: 'plex', title: 'Continue Watching', items: fixed(WATCHING) });
     const favs = cards.filter((c) => c[0].favorite);
     if (favs.length) out.push({ id: 'favorites', title: titles.favorites, items: ranked(favs) });
     const cats = ['game', 'video', 'music', 'app'].map((cat, rank) => {
@@ -78,6 +86,7 @@
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
       { id: 'action:mouse', kind: 'action', name: 'Controller as mouse', subtitle: mouse.stick === 'right' ? 'Right stick · ' + MOUSE.speed[mouse.speed] : 'Left stick · ' + MOUSE.speed[mouse.speed], description: 'How the controller drives the mouse in apps set to Mouse.', kicker: 'Setting', glyph: '\u2316', color: '#26a69a',
         mouse: Object.keys(MOUSE).map((key) => ({ key, label: MOUSE_LABELS[key], value: MOUSE[key][mouse[key]] })) },
+      { id: 'action:plex', kind: 'action', name: 'Plex', subtitle: plexLinked ? 'Linked · Living Room' : 'Not linked', description: 'Shows your Plex Continue Watching on Home.', kicker: 'Setting', glyph: '\u25B6', color: '#e5a00d' },
       { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'View + LB + RB', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
       { id: 'action:sounds', kind: 'action', name: 'Sounds', subtitle: 'Off', toggle: false, description: 'Clicks.', kicker: 'Setting', glyph: 'S', color: '#f0b400' },
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
@@ -113,6 +122,13 @@
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
+        if (id === 'action:plex') {
+          if (plexLinked) return ok({ refresh: false, confirm: { title: 'Unlink Plex?', text: 'Continue Watching disappears from Home.', yes: 'Unlink', then: 'action:plex-unlink' } });
+          setTimeout(() => { plexLinked = true; window.gn.plexLinked({ ok: true, message: 'Plex linked to Living Room.' }); }, 3000);
+          return ok({ open: 'plexlink', code: 'K7QD', url: 'plex.tv/link', refresh: false });
+        }
+        if (id === 'action:plex-unlink') { plexLinked = false; return ok({ message: 'Plex unlinked.' }); }
+        if (id.startsWith('plex:')) { setTimeout(() => window.gn.restored(id), 1500); return ok({ refresh: false }); }
         if (id.startsWith('action:mouse-')) {
           const [key, dir] = id.slice('action:mouse-'.length).split(':');
           const values = Object.keys(MOUSE[key]);

@@ -286,6 +286,7 @@
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'import') return openImport();
+        if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
@@ -402,7 +403,7 @@
     $('heroTitle').textContent = cur.name;
     $('heroSub').textContent = cur.description || cur.subtitle || '';
     play.hidden = false;
-    play.textContent = cur.kind === 'tile' ? '▶  Launch' : 'Open';
+    play.textContent = cur.kind === 'tile' ? '▶  Launch' : cur.kind === 'plex' ? (cur.progress > 0 ? '▶  Resume' : '▶  Play') : 'Open';
     // Set only background-image: the shorthand would reset the stylesheet's cover sizing
     // and tile the picture across the banner.
     // A SteamGridDB hero is banner art: shown sharp, with a fade behind the text.
@@ -455,10 +456,12 @@
 
   function cardHtml(it, i, focus) {
     const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
+    const progress = it.progress > 0
+      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
     const art = it.kind === 'action' ? actionArt(it)
-      : `<div class="art${it.fullArt ? ' full' : ''}">${it.icon
+      : `<div class="art${it.fullArt ? ' full' : ''}${it.kind === 'plex' ? ' poster' : ''}">${it.icon
         ? `<img src="${esc(it.icon)}" alt="">`
-        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}</div>`;
+        : `<span class="glyph">${esc(it.glyph || initials(it.name))}</span>`}${progress}</div>`;
     return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#1a9fff')}">` +
       `${art}<div class="label">${esc(it.name)}</div>` +
       `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
@@ -779,6 +782,7 @@
 
   function closeModal() {
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
+    if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     modal = null;
     $('modal').classList.add('hidden');
     render();
@@ -1007,6 +1011,22 @@
     return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
+  // --- Plex: link with a code entered on a phone ------------------------------------------
+
+  function openPlexLink(code, url) {
+    modal = { kind: 'plexlink', code, url, choice: 0 };
+    renderModal();
+  }
+
+  function plexLinked(r) {
+    if (modal && modal.kind === 'plexlink') {
+      modal = null;
+      $('modal').classList.add('hidden');
+    }
+    if (r && r.message) toast(r.message);
+    load();
+  }
+
   // --- Import games: a checklist of installed Steam, Epic and GOG games ------------------
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
@@ -1180,6 +1200,7 @@
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'capture') return [];
+    if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
   }
 
@@ -1217,6 +1238,11 @@
       body = renderSearch();
     } else if (modal.kind === 'import') {
       body = renderImport();
+    } else if (modal.kind === 'plexlink') {
+      body = `<h3>Link Plex</h3><p>On your phone or computer, go to <b>${esc(modal.url)}</b>, ` +
+        `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
+        `<p class="combo-note"><span class="spin"></span> Waiting for the code…</p>` +
+        `<div class="modal-actions">${button('Cancel', 0)}</div>`;
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -1292,6 +1318,7 @@
 
   function modalButtonCount() {
     if (modal.kind === 'confirm') return 2;
+    if (modal.kind === 'plexlink') return 1;
     if (modal.kind === 'options') return optionEntries().length;
     if (modal.step === 'type') return 4;
     return 2;
@@ -1308,6 +1335,7 @@
       }
       return closeModal();
     }
+    if (modal.kind === 'plexlink') return closeModal();
     if (modal.kind === 'confirm') {
       const yes = modal.choice === 1 ? modal.onYes : null;
       closeModal();
@@ -1333,6 +1361,7 @@
     captured,
     launchFailed,
     restored,
+    plexLinked,
   };
 
   // If the library never arrives, say so on screen instead of leaving a blank splash.

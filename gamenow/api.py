@@ -13,12 +13,13 @@ from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.inputloop import InputMixin
 from .services.library import LibraryMixin
+from .services.plexsvc import PlexMixin
 from .services.quickmenu import QuickMenuMixin
 from .services.session import SessionMixin
 from .services.settings_actions import SettingsMixin
 
 
-class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin):
+class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True) -> None:
@@ -66,6 +67,7 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin)
         # Recently played (Steam's history, read in the background)
         self._steam_played: dict[str, int] = {}
         self._steam_names: dict[str, str] = {}
+        self._plex_init()
         for tile in self.tiles:
             self._queue_icon(tile)
 
@@ -107,4 +109,5 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin)
         threading.Thread(target=self._icon_worker, daemon=True).start()
         threading.Thread(target=self._art_worker, daemon=True).start()
         self._queue_all_art(force=False)
+        threading.Thread(target=self._plex_loop, daemon=True).start()
         self._check_and_update(True)

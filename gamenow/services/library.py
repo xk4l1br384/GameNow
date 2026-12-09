@@ -99,7 +99,8 @@ class LibraryMixin:
             if system:
                 card["system"] = system
             cards.append((card, played))
-        return sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"])
+        return sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
+                                     watching=self.plex_shelf())
 
     def _section_items(self, section: str) -> list[dict]:
         if section == sections.HOME:
@@ -147,6 +148,7 @@ class LibraryMixin:
              "description": "Enter your SteamGridDB API key so GameNow can download tile and banner "
                             "artwork. Get a free key at steamgriddb.com under Preferences, API.",
              "color": "#3a7bd5"},
+            self._plex_card(),
             {"id": "action:restore", "kind": "action", "name": "Restore stock tiles",
              "subtitle": (f"{len(self.settings['hidden_stock'])} removed"
                           if self.settings["hidden_stock"] else "All shown"),

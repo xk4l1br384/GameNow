@@ -605,3 +605,11 @@ body[data-theme="light"] .card .glyph { text-shadow: 0 4px 16px rgba(0,0,0,.35);
 }
 .tick.on { background: var(--accent); border-color: var(--accent); }
 .picker-item.added .tick { border-style: dashed; }
+
+/* Plex: Continue Watching posters and link code */
+.card .art.poster img { object-fit: cover; }
+.card .art .progress { position: absolute; left: 8%; right: 8%; bottom: 7%; height: .55vh; min-height: 4px; border-radius: 99px; background: rgba(0, 0, 0, .55); overflow: hidden; }
+.card .art .progress b { display: block; height: 100%; background: #e5a00d; border-radius: inherit; }
+.plex-code { font-size: 4.2vw !important; letter-spacing: .35em; text-align: center; }
+.combo-note .spin { display: inline-block; width: 1vw; height: 1vw; margin-right: .5vw; vertical-align: -.15vw; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
