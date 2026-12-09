@@ -58,3 +58,17 @@ Status: **Active** (in force), **Rejected** (considered and turned down), **Defe
 | D-41 | Plex playback uses Plex's web player in a GameNow window, signed in by handing over the token. | Active | Plex HTPC has no documented deep link. |
 | D-42 | Media controls are sent as Windows media keys. | Active | Windows routes them to the current media session without WinRT. |
 | D-43 | Code signing. | Deferred | It needs a certificate, a key-custody decision and permission for CI to use the key. |
+
+## Interface (GameNow Obsidian redesign)
+
+| ID | Decision | Status | Reason |
+|---|---|---|---|
+| D-44 | The interface is restyled ("GameNow Obsidian") on the existing HTML/CSS/JS front end. There is no new framework (no React or Electron) and no back-end rewrite. | Active | The owner's brief: a glow-up with the same functionality and architecture. |
+| D-45 | Obsidian is the default theme. The old default `dark` moves to Obsidian once (`theme_v2`); later choices are kept. Classic (`dark`) and Light remain as colour variants of the same layout, not as a second layout. | Active | The owner chose "switch me; keep variants". Two layouts would double maintenance. |
+| D-46 | The left rail is replaced by section tabs across the top. LB/RB still switch; Up from the first row reaches the tabs; Left on the first tile no longer leaves the row. | Active | Matches the owner's mockups and modern console layouts. |
+| D-47 | Settings are grouped rows (Appearance, Accessibility, Controller, Network and devices, Apps and media, Profile and system), ordered by group, with a detail panel. Settings rows can no longer be rearranged with Move; Utilities still can. | Active | The brief asks for meaningful groups. User ordering conflicts with fixed groups. |
+| D-48 | The background uses only artwork already on the PC (the item's `hero`) and the item's existing colour for the glow. There is no image analysis, no new downloads and no full-screen blur. Settings → Dynamic background turns it off. | Active | Brief: no new network requests or expensive effects. Colours are already curated per item. |
+| D-49 | App logos (`stock/` art) always sit on a dark tile, in every theme. | Active | The logos are made for dark backgrounds. On Light they washed out. |
+| D-50 | The Control Centre is the modernised right-hand panel (the owner's first mockup) in the existing quick-menu window. A bottom dock that opens panels was not built. | Active (dock: Deferred) | The owner chose the panel. A dock needs the quick-menu window moved and resized over games, which the brief says to treat as a separate approved change. |
+| D-51 | Cycle controls in the Control Centre (refresh rate, resolution, sound output) step forward with A. Left/right move between tiles. | Active | A two-column grid needs left/right for movement. The choices wrap round, so nothing is out of reach. |
+| D-52 | Controller glyphs are monochrome. A PlayStation glyph set exists and is chosen by `data.padStyle`, which the back end does not send yet. | Active | Brief: prepare PlayStation glyphs without building controller identification in this task. |

@@ -235,7 +235,11 @@
 
   // A short "pressed" state on whatever A was used on, so the press is seen as well as heard.
   function pressed() {
-    const el = document.querySelector('.card.focus, .set-row.focus, .tab.focus');
+    // Only what is on screen: hidden sections keep their DOM (Home keeps its scroll positions).
+    const where = st.zone === 'rail' ? '#rail .tab.focus'
+      : st.section === 'settings' ? '#settingsView .set-row.focus'
+        : st.section === 'home' ? '#shelves .card.focus' : '#row .card.focus';
+    const el = document.querySelector(where);
     if (!el) return;
     el.classList.add('pressed');
     setTimeout(() => el.classList.remove('pressed'), 140);
@@ -663,6 +667,11 @@
     panel.classList.toggle('settings', settings);
     $('shelves').classList.toggle('hidden', !home);
     $('settingsView').classList.toggle('hidden', !settings);
+    if (home || settings) {
+      // The section row is hidden here: empty it, so no stale focused card is left behind.
+      $('row').innerHTML = '';
+      $('row').dataset.shelf = '';
+    }
     if (home) return renderShelves();
     if (settings) return renderSettings();
     const items = currentItems();

@@ -2,10 +2,26 @@
 
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
-## Unreleased
-- Docs: the independent reviews (Claude's review, ChatGPT's review notes, and Claude's response to it) are saved in `docs/reviews/`, so the finding IDs (GN-, PR-, CG-) can be traced.
+## Unreleased (branch `ui-obsidian`, not merged or released)
+- **GameNow Obsidian interface redesign** (`840e4fa`, `8f8cd9b` and the commit that adds this entry): the same features with a new look. See README "Look" and DECISIONS D-44 to D-52.
+  - Design tokens in `style.css` that scale from 720p to 4K. Obsidian is the default theme (an existing "dark" setting moves to it once), and Classic and Light remain as variants.
+  - Top section tabs replace the left rail. The hero shows facts we already have, with a Play/Launch/Resume button.
+  - The background takes on the selected game's art and colour (Settings → Dynamic background turns it off).
+  - Cards use 16:9 edge-to-edge art. Utilities use one SVG icon family on neutral surfaces.
+  - Settings are grouped rows with a detail panel (rows can no longer be rearranged).
+  - The hint bar is context-sensitive, with a PlayStation glyph set ready.
+  - Every dialog is restyled with the same tokens.
+  - The quick menu becomes the Control Centre panel (`ccgrid.js`, tested), following the launcher's theme and accessibility settings.
+  - Fixes found along the way:
+    - Text size had no effect in the new stylesheets;
+    - the last Settings row sat under the bottom fade;
+    - hidden sections kept stale focus, so the A-press feedback went to an invisible card;
+    - app logos washed out in Light;
+    - the empty library showed its message twice.
+- Swap A and B now also swaps the Control Centre's hints (was KNOWN_ISSUES).
 
 ## 2026-12-09: documentation
+- `4dbb74c` Docs: the independent reviews (Claude's review, ChatGPT's review notes, and Claude's response to it) are saved in `docs/reviews/`, so the finding IDs (GN-, PR-, CG-) can be traced.
 - `fe6f6c5` (dated in a later commit, `61be20d`) Docs: a project knowledge and handoff set: `CLAUDE.md`, `AGENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `HANDOFF.md` and this changelog. The README's file table moved to `ARCHITECTURE.md`. No application changes.
 
 ## 2026-12-09: review roadmap, milestones 24–39

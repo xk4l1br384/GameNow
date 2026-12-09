@@ -5,74 +5,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GameNow Menu (preview)</title>
   <link rel="stylesheet" href="menu.css">
-  <style>body { width: 560px; height: 900px; margin: 0 auto; }</style>
+  <!-- Browser preview only: the Control Centre with sample data, as if a game were in front.
+       The real window is menu.html, opened by GameNow. Add ?theme=light|dark to the address. -->
+  <style>html, body { width: 576px; height: 1080px; margin: 0 auto; }</style>
 </head>
-<body>
-  <aside class="drawer">
-    <header>
+<body data-theme="obsidian">
+  <aside class="cc" aria-label="Control Centre">
+    <header class="cc-head">
       <div class="clock" id="clock"></div>
       <div class="status" id="status"></div>
     </header>
     <div class="perf" id="perf"></div>
-    <div class="note" id="note"></div>
-    <ul class="items" id="items"></ul>
-    <footer id="hint">A select · B close</footer>
+    <div class="note" id="note" role="status"></div>
+    <div class="cc-body" id="body"></div>
+    <footer class="cc-hint" id="hint"></footer>
   </aside>
   <script>
-    // Stand-in for the Python side so the quick menu can be opened in a normal browser.
-    // Arrow keys move, Enter selects, Escape goes back.
     (function () {
-      let volume = { level: 35, muted: false };
-      const outputs = ['LG TV (NVIDIA High Definition Audio)', 'Headphones (Xbox Wireless)', 'Speakers (Realtek)'];
-      const rates = [60, 100, 120];
-      let output = 0, rate = 2, hdrOn = true;
-      const ok = (v) => Promise.resolve(v);
-      const state = () => ({
-        status: { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82, perf: { cpu: 23, gpu: 64, ram: 58 } },
-        items: [
-          { id: 'home', label: 'Back to GameNow', icon: '⌂' },
-          Object.assign({ id: 'volume', label: 'Volume', icon: '\u{1F50A}', hint: 'Left / right to change, A to mute', slider: true }, volume),
-          { id: 'mode', label: 'Controller as', icon: '\u{1F3AE}', value: 'Controller', hint: 'Mouse: sticks move and scroll, RT clicks.' },
-          { id: 'close', label: 'Close Neon Drift', icon: '✕', hint: 'Asks it to close; ends it if it has not after 4 seconds', confirm: 'Close Neon Drift? Unsaved progress may be lost.' },
-          { id: 'kill', label: 'Force close Neon Drift', icon: '⚠', danger: true, hint: 'For a frozen app: ends it right away', confirm: 'End Neon Drift now? Unsaved progress will be lost.' },
-          { id: 'output', label: 'Sound output', icon: '🎧', cycle: true, value: outputs[output], hint: 'Left / right to switch' },
-          { id: 'refresh', label: 'Refresh rate', icon: '⇅', cycle: true, value: rates[rate] + ' Hz', hint: 'Left / right to change' },
-          { id: 'hdr', label: 'HDR', icon: '☀', value: hdrOn ? 'On' : 'Off', hint: 'A to switch' },
-          { id: 'desktop', label: 'Windows desktop', icon: '⊞' },
-          { id: 'power', label: 'Power', icon: '⏻', hint: 'Sleep, restart, shut down, lock', children: [
-            { id: 'sleep', label: 'Sleep', icon: '☾', confirm: 'Put the PC to sleep?' },
-            { id: 'restart', label: 'Restart', icon: '↻', confirm: 'Restart the PC?' },
-            { id: 'shutdown', label: 'Shut down', icon: '⏻', confirm: 'Shut down the PC?' },
-            { id: 'lock', label: 'Lock', icon: '\u{1F512}', hint: 'Show the Windows sign-in screen' },
-          ] },
-          { id: 'dismiss', label: 'Close menu', icon: '←' },
-        ],
-      });
-      window.pywebview = {
-        api: {
-          state: () => ok(state()),
-          action: (id, arg) => {
-            if (id === 'volume') {
-              if (arg === 'mute') volume.muted = !volume.muted;
-              else {
-                const step = 5;
-                volume.level = arg === 'up' ? Math.min(100, (Math.floor(volume.level / step) + 1) * step)
-                  : Math.max(0, (Math.ceil(volume.level / step) - 1) * step);
-                if (arg === 'up') volume.muted = false;
-              }
-              return ok({ volume: { ...volume } });
-            }
-            const step = arg === 'prev' ? -1 : 1;
-            if (id === 'output') { output = (output + step + outputs.length) % outputs.length; return ok({ refresh: true }); }
-            if (id === 'refresh') { rate = (rate + step + rates.length) % rates.length; return ok({ refresh: true }); }
-            if (id === 'hdr') { hdrOn = !hdrOn; return ok({ refresh: true }); }
-            if (id === 'status') return ok({ status: state().status });
-            return ok({});
-          },
+      const theme = new URLSearchParams(location.search).get('theme') || 'obsidian';
+      let volume = { level: 72, muted: false };
+      const items = () => [
+        { id: 'home', label: 'Back to GameNow', icon: '' },
+        { id: 'volume', label: 'Volume', slider: true, ...volume },
+        { id: 'media', label: 'Media', children: [
+          { id: 'media', arg: 'playpause', label: 'Play / pause' },
+          { id: 'media', arg: 'next', label: 'Next' },
+          { id: 'media', arg: 'prev', label: 'Previous' }] },
+        { id: 'mode', label: 'Controller as', value: 'Mouse' },
+        { id: 'screenshot', label: 'Screenshot' },
+        { id: 'osk', label: 'On-screen keyboard' },
+        { id: 'switcher', label: 'Switch to', children: [{ id: 'switch', arg: '1', label: 'Spotify' }, { id: 'switch', arg: '2', label: 'Steam' }] },
+        { id: 'close', label: 'Close Aether Drift', confirm: 'Close Aether Drift? Unsaved progress may be lost.' },
+        { id: 'kill', label: 'Force close Aether Drift', danger: true, confirm: 'End Aether Drift now? Unsaved progress will be lost.' },
+        { id: 'refresh', label: 'Refresh rate', cycle: true, value: '120 Hz' },
+        { id: 'resolution', label: 'Resolution', cycle: true, value: '3840 × 2160' },
+        { id: 'hdr', label: 'HDR', value: 'On' },
+        { id: 'connections', label: 'Wi-Fi and Bluetooth', children: [
+          { id: 'open-page', arg: 'wifi', label: 'Wi-Fi networks' }, { id: 'open-page', arg: 'bluetooth', label: 'Bluetooth devices' }] },
+        { id: 'desktop', label: 'Windows desktop' },
+        { id: 'power', label: 'Power', children: [
+          { id: 'sleep', label: 'Sleep', confirm: 'Put the PC to sleep?' }, { id: 'restart', label: 'Restart', confirm: 'Restart the PC?' },
+          { id: 'shutdown', label: 'Shut down', confirm: 'Shut down the PC?' }, { id: 'lock', label: 'Lock', hint: 'Show the Windows sign-in screen' }] },
+        { id: 'dismiss', label: 'Close menu' },
+      ];
+      const status = { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', signal: 80, perf: { cpu: 18, gpu: 34, ram: 42 } };
+      window.pywebview = { api: {
+        state: () => Promise.resolve({ items: items(), status, look: { theme } }),
+        action: (id, arg) => {
+          if (id === 'volume') {
+            if (arg === 'mute') volume = { ...volume, muted: !volume.muted };
+            else volume = { ...volume, level: Math.max(0, Math.min(100, volume.level + (arg === 'up' ? 5 : -5))) };
+            return Promise.resolve({ volume });
+          }
+          return Promise.resolve(id === 'status' ? { status } : { message: `Preview: ${id} ${arg || ''}`.trim() });
         },
-      };
+      } };
     })();
   </script>
+  <script src="ccgrid.js"></script>
   <script src="menu.js"></script>
 </body>
 </html>

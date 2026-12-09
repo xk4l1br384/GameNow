@@ -2,9 +2,24 @@
 
 A snapshot of where development stands, for the next session. Rewrite the **Current state** and **Next steps** sections whenever you stop. The history lives in `CHANGELOG.md`.
 
-_Last updated: 2026-12-09, after milestone 39 and the documentation set._
+_Last updated: 2026-12-09, during the Obsidian interface redesign._
 
-## Current state
+## In flight: the Obsidian redesign (branch `ui-obsidian`)
+
+- **What:** the owner asked for a full interface glow-up ("GameNow Obsidian") with the same features. The brief is summarised in DECISIONS D-44 to D-52. Stages A–F are done and committed on `ui-obsidian`.
+- **Why a separate branch:** the owner chose it so half-finished looks never install on the TV. `ui-obsidian` doesn't trigger CI or releases (the workflow builds only `ccr-116640f8-8ttxpi` and `main`).
+- **State:**
+  - all tests pass (Python and Node, including new `ccgrid` and navigation tests);
+  - checked in headless Chromium at four resolutions, three themes, high contrast and larger text, with empty, single-game and large libraries;
+  - not seen in WebView2 on the TV.
+- **Next:**
+  1. The owner reviews the before/after screenshots.
+  2. On approval, merge `ui-obsidian` into `ccr-116640f8-8ttxpi` (this publishes one release).
+  3. Watch CI.
+  4. The owner works through the "Obsidian redesign" section of `VALIDATION.md`.
+- **How screenshots were made:** a script serialises real `Api(...).state()` and `menu_state()` output with synthetic art, then a Playwright harness drives the page with `window.gn.onInput` and the menu with `window.ov.onInput`. It is described in CLAUDE.md, "Commands". The harness itself lived in the session scratchpad and is not in the repo.
+
+## Current state (release branch)
 
 - **Branch:** `ccr-116640f8-8ttxpi`, which is also the repo's HEAD branch and the release branch. Working tree clean; everything is pushed.
 - **Last application commit:** `61f6588` (milestone 39). CI build and release passed. Then `fe6f6c5` and its follow-up add the documentation set (docs only; each push still publishes a release, by design).
@@ -23,7 +38,6 @@ _Last updated: 2026-12-09, after milestone 39 and the documentation set._
 
 1. Wait for, or ask for, the owner's `VALIDATION.md` results. Treat every failure as top priority.
 2. Small known fixes, listed in `KNOWN_ISSUES.md`:
-   - quick menu hints with Swap A/B;
    - non-English Wi-Fi authentication values;
    - preview mock data.
 3. Then the `app.js` dialog-registry refactor (`ROADMAP.md`, D-29).

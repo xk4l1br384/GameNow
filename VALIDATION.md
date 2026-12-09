@@ -61,6 +61,23 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Switch back: your original games, favourites and play time are all there.
 - [ ] Remove the extra profile: its folder stays in `%APPDATA%\GameNow\profiles`.
 
+## Obsidian redesign (after the `ui-obsidian` merge)
+- [ ] After the update, GameNow opens in the Obsidian look: tabs across the top, the selected game's art or colour behind the title, and cards with artwork. If you had chosen Light before, Light is kept.
+- [ ] LB/RB switch sections. From the first row, Up reaches the tabs, and left/right there also switch. Down or A goes back into the row.
+- [ ] The focus ring is easy to see from the sofa on every screen: cards, tabs, Settings rows, dialog options, keyboard keys and Control Centre tiles.
+- [ ] Settings: grouped rows, a switch or value on each, and the description on the right. The last row (Exit GameNow) is fully visible when selected.
+- [ ] Settings → **Theme** cycles Obsidian → Classic → Light. **Dynamic background** Off gives a plain dark background.
+- [ ] **Text size** Large and Larger make the text bigger everywhere, Control Centre included. **High contrast** and **Reduce motion** still work.
+- [ ] Control Centre (View + LB + RB) in a game:
+  - the slider changes the volume;
+  - the media buttons work;
+  - Switch / Close / Force close work, and Force close asks first, in full;
+  - the tiles work: A steps refresh rate and resolution;
+  - Power opens Sleep / Restart / Shut down / Lock;
+  - B goes back, then closes.
+- [ ] Nothing is cut off at your TV's resolution and Windows scaling. Note both if something is.
+- [ ] Moving around feels instant: no lag from the background fading or cards scaling.
+
 ## Still needs a decision from you
 - **Code signing:** SmartScreen will keep warning about the exe until it is signed. That needs a certificate, and a decision on who holds the key and where CI may use it.
 - **Splitting `web/app.js` into modules:** recommended in the review. It is postponed until the features above are confirmed on the TV, so a large refactor does not mix with first-time validation.

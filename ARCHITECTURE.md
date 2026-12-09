@@ -22,7 +22,7 @@ It runs on Python 3.12 with pywebview 6 (WebView2) and is shipped as a single Py
 GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the Windows shell)
   └─ GameNow.exe        (PyInstaller one-file; Python + pywebview + psutil + bundled SDL3.dll)
        ├─ launcher window   web/index.html + app.js   js_api = PageApi
-       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (separate, always-on-top drawer)
+       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (the Control Centre: separate, always-on-top, docked right)
        └─ website windows   one per opened site, NO js_api; web/pad.js injected for controller nav
 ```
 
@@ -113,6 +113,45 @@ Plex has a generation counter (`_plex_gen`) plus `_plex_lock` and `_plex_refresh
 
 Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested in isolation.
 
+## Front end (GameNow Obsidian)
+
+- **Design tokens.** `web/style.css` starts with every colour, spacing step (8 px grid),
+  radius, type size, focus and motion value. Sizes are set against 1920×1080 and scaled by
+  `--px` (the smaller of width/1920 and height/1080), so 720p to 4K and Windows DPI scaling
+  keep one layout. Type sizes have a pixel floor and are multiplied by `--ts` (Settings → Text
+  size).
+  - The tokens are declared on `:root, body`, because `body[data-text]` changes `--ts` on body.
+  - Themes override the tokens: `body[data-theme]` is obsidian (default), dark (shown as
+    Classic) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
+  - `menu.css` repeats the token set for the Control Centre window (a 560×1000 reference).
+- **Page layout.** `index.html` is laid out as:
+  - a background (`#bg`: a colour glow plus two crossfading art layers, with
+    `body[data-bgmode]` from Dynamic background);
+  - the top bar (wordmark, `#rail` tabs, status);
+  - a stage (`#hero`, then `#rowPanel` holding `#row` for sections, `#shelves` for Home and
+    `#settingsView` for Settings);
+  - a fixed hint bar.
+- **Navigation zones** (`nav.js`). `rail` is the tab bar: left/right change section, down
+  enters. `row` is the content. Settings (`VERTICAL`) is a list: up/down move, and its rows
+  are not reorderable.
+- **Settings groups.** `app.js` orders Settings into groups (`SETTING_GROUPS`) when state
+  arrives, so the navigation index matches what is drawn.
+- **Hidden sections keep their DOM** (Home keeps its scroll positions). Code that looks for
+  "the focused element" must look inside the visible container (see `pressed()` in
+  `app.js`).
+- **Card art modes** (`artHtml` in `app.js`):
+  - wide `hero` art covers the tile;
+  - `stock/` logos sit on a dark brand-colour glow;
+  - full portrait or grid art is cropped, never stretched;
+  - small icons are centred;
+  - otherwise initials are shown.
+- **Glyphs.** `GLYPHS` in `app.js` holds Xbox and PlayStation button sets, chosen by
+  `data.padStyle`. The back end does not send `padStyle` yet, so Xbox is always used.
+- **Control Centre.** `ccgrid.js` (pure, Node-tested) turns `menu_state()` items into rows (Back
+  to GameNow / volume / media / the app in front / two-column tiles) and does the 2D
+  movement. `menu.js` draws them and carries out the actions. `menu_state()` also returns
+  `look` (theme and accessibility), so the panel matches the launcher.
+
 ## Launching and watching (`launcher.py`, `services/session.py`)
 
 `launcher.launch(tile)` returns `(is_running probe, appear_timeout)`. `RunWatch` turns True once the app has been seen and then stays gone for a grace period, or never appears. The probes are:
@@ -188,6 +227,6 @@ When supervised, the install exits with code 75.
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
-| `gamenow/web/` | `index.html`, `style.css`, `app.js` (main page, about 2,000 lines), `nav.js`, `osk.js`, `search.js`, `pick.js` (pure, Node-tested), `menu.*` (quick menu), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` (browser preview only) |
+| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |

@@ -10,7 +10,8 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Steam Big Picture tile** opens Steam's own Big Picture mode.
 - **Import Steam games**: reads your installed Steam games from every library folder. Already-added games are skipped.
 - **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
-- **Sections on the left rail**: Games (Steam games and Big Picture), Apps (programs), Utilities (import Steam games, add a game) and Settings (startup, tile size, exit). Switch with LB/RB, D-pad up/down on the rail, or Tab.
+- **Sections across the top**: Home, Games (Steam games and Big Picture), Apps (programs, websites and media apps), Utilities (import games, add a game, play time, captures, storage) and Settings. Switch with LB/RB or Tab; Up from the first row reaches the tabs, where left/right also switch.
+- **Look (GameNow Obsidian)**: a dark, cinematic design: the selected game's artwork and colour fill the background, cards show edge-to-edge art, and the bottom bar lists only the buttons that do something here. **Settings → Theme** offers Obsidian, Classic (the earlier look, with its wallpaper) and Light; **Settings → Dynamic background** turns the moving background off. Settings are grouped rows with a description of the selected one on the right.
 - **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Wi-Fi** (Settings): nearby networks with signal strength; pick one and type its password with the on-screen keyboard. GameNow adds it the way Windows' own Wi-Fi menu does (Windows stores the password encrypted), so it reconnects by itself later. Saved and open networks connect straight away. Networks with a company sign-in (Enterprise) still need Windows' settings. GameNow never writes network names or passwords to its log.
@@ -121,7 +122,10 @@ an XInput pad, so:
 **Quick menu.** Press **View + LB + RB** together at any time: in a game, an app, a website or the
 launcher. To use other buttons, choose *Settings → Quick menu buttons*, hold the combination you
 want and let go. Pick one Steam and your games don't use, such as LS + RS (Guide on
-its own works too, but Steam opens its own menu on it). A drawer slides in on the right with:
+its own works too, but Steam opens its own menu on it). The **Control Centre** slides in on the
+right: the time and status, CPU/GPU/RAM, then a volume slider, media buttons, the app in front
+(**Switch**, **Close**, **Force close**) and a grid of tiles. The D-pad moves in any direction,
+A selects, B closes (or goes back from Power, Switch to, Notifications and Wi-Fi and Bluetooth).
 
 - Back to GameNow, and Volume (left/right to change, A to mute).
 - **Controller as**: Off, Mouse or Keyboard for the app in front (remembered per app).
@@ -131,7 +135,7 @@ its own works too, but Steam opens its own menu on it). A drawer slides in on th
 - **Media**: play/pause, next and previous for whatever is playing (Spotify, a browser, Plex and other apps that use Windows media controls), even when it is not in front. GameNow does not show the track name yet (that needs Windows Runtime APIs GameNow does not use).
 - Close the app in front. It's asked to close first; if it's still running after 4 seconds, it's ended.
   GameNow never closes itself or Windows processes.
-- **Resolution** (left/right) for the screen GameNow or the app is on. A new resolution is on trial: choose **Keep this resolution** within 15 seconds or the old one comes back, so a mode the TV cannot show never leaves you with a black screen.
+- **Resolution** (A for the next one) for the screen GameNow or the app is on. Refresh rate and sound output work the same way. A new resolution is on trial: choose **Keep this resolution** within 15 seconds or the old one comes back, so a mode the TV cannot show never leaves you with a black screen.
 - **Wi-Fi and Bluetooth**: opens GameNow's Wi-Fi or Bluetooth screen (the app in front keeps running).
 - Toggle HDR (sends Windows 11's Win+Alt+B), Windows desktop, Sleep, Restart and Shut down.
   Closing an app and the power items ask for a second A press.
@@ -162,7 +166,7 @@ its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close 
 menu. **Settings → YouTube** switches between the TV interface and the regular website (inside
 GameNow, with controller navigation); GameNow also uses the website when Edge is not installed.
 
-**Home.** The first rail section is a dashboard of shelves; up/down moves between them:
+**Home.** The first section is a dashboard of shelves; up/down moves between them:
 **Jump Back In** (your five most recently played games and apps: Steam's own history plus launches
 from GameNow), **Favorites**, then **Your Games**, **Movies & TV**, **Music** and **Apps**. Within a
 shelf the most recently played come first, and the category shelves themselves follow what you

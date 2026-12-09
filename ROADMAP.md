@@ -6,6 +6,7 @@ Where GameNow is going and what is left. Completed work is recorded in `CHANGELO
 
 - Milestones 1–39 are implemented, pushed, and pass CI. Their release builds are published.
 - Milestones 18–39 are **not yet validated on the owner's Windows PC/TV**. Validation, using `VALIDATION.md`, is the next step and blocks larger refactors.
+- **Interface redesign (GameNow Obsidian):** built on branch `ui-obsidian` (stages A–F of the owner's brief). It waits for the owner's review of the screenshots. It is not merged, so it is not released.
 
 ## Completed milestones
 
@@ -21,12 +22,12 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 
 ## Next (in order)
 
-1. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
-2. **Small fixes already known** (see `KNOWN_ISSUES.md`):
-   - quick menu hints with Swap A/B;
+1. **Owner review of the Obsidian redesign**, from screenshots. On approval, merge `ui-obsidian` into the release branch, which publishes one build. Then try the "Obsidian redesign" section of `VALIDATION.md` on the TV.
+2. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
+3. **Small fixes already known** (see `KNOWN_ISSUES.md`):
    - non-English Wi-Fi authentication values;
    - bring the browser preview mock up to date.
-3. **Split `web/app.js` into a dialog registry** (D-29), after validation and with no behaviour change. The JS tests need to grow first, to cover dialog routing.
+4. **Split `web/app.js` into a dialog registry** (D-29), after validation and with no behaviour change. The JS tests need to grow first, to cover dialog routing.
 
 ## Needs an owner decision
 
@@ -34,6 +35,7 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 |---|---|---|
 | Code signing (D-43) | Buy a certificate; decide who holds the key and whether CI may use it | No SmartScreen warning |
 | WinRT dependency (D-12) | Allow a WinRT package or helper exe? | Track name and artwork in Media; Bluetooth pairing in GameNow; modern Wi-Fi API |
+| Control Centre bottom dock (D-50) | Build the horizontal dock as a separate change? It needs the quick-menu window moved and resized over games. | The dock layout from the brief |
 | Per-profile website sign-ins | Separate WebView2/Edge profiles per GameNow profile? Costs disk space and sign-ins. | Private website sessions per person |
 
 ## Ideas not scheduled
