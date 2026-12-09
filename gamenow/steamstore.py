@@ -8,14 +8,13 @@ requests (the store limits how often it may be asked), and cached in
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import log
+from . import log, safeio
 
 API = "https://store.steampowered.com/api/appdetails?appids={appid}&filters=categories"
 # Store categories: 24 Shared/Split Screen, 37 Shared/Split Screen PvP, 39 Shared/Split Screen Co-op.
@@ -83,10 +82,7 @@ class StoreCache:
         with self._lock:
             data = dict(self._data)
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data), encoding="utf-8")
-            os.replace(tmp, self.path)
+            safeio.write_json(self.path, data, indent=None)
         except OSError as exc:
             log.write(f"steam store: could not save cache: {exc}")
 

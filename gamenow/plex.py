@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 import urllib.error
@@ -20,7 +19,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import config, log
+from . import config, log, safeio
 
 PLEX_TV = "https://plex.tv"
 LINK_URL = "plex.tv/link"
@@ -45,10 +44,18 @@ def load(path: Path = STORE_PATH) -> dict:
 
 def save(data: dict, path: Path = STORE_PATH) -> None:
     with _lock:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        safeio.write_json(path, data)
+
+
+def update(change, path: Path = STORE_PATH) -> dict:
+    """Read, change and write plex.json as one step (no other update can run in between).
+    `change(data)` edits the dict in place, or returns False to write nothing."""
+    with _lock:
+        data = load(path)
+        if change(data) is False:
+            return data
+        safeio.write_json(path, data)
+        return data
 
 
 def client_id(path: Path = STORE_PATH) -> str:
@@ -270,9 +277,7 @@ def cache_image(url: str, name: str, art_dir: Path = ART_DIR, fetch=None) -> Pat
                 data = resp.read()
         else:
             data = fetch(url)
-        tmp = dest.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, dest)
+        safeio.write_bytes(dest, data)
         return dest
     except (OSError, ValueError, urllib.error.URLError) as exc:
         log.write(f"plex: could not fetch artwork: {exc}")

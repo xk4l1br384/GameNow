@@ -37,8 +37,8 @@ def read_key(path: Path = KEY_PATH) -> str:
 
 
 def save_key(key: str, path: Path = KEY_PATH) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(key.strip(), encoding="utf-8")
+    from . import safeio
+    safeio.write_text(path, key.strip())
 
 
 def _get_json(url: str, key: str, timeout: float = 15) -> object:
@@ -148,10 +148,8 @@ def _download(url: str, dest: Path, timeout: float = 30) -> None:
         raise GridDBError(f"Could not download artwork: {exc}") from exc
     if len(data) > 20 * 1024 * 1024:
         raise GridDBError("artwork file is unexpectedly large")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    tmp.write_bytes(data)
-    tmp.replace(dest)
+    from . import safeio
+    safeio.write_bytes(dest, data)
 
 
 def remove_art(tile_id: str, art_dir: Path = ART_DIR) -> None:

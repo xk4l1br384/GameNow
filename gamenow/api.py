@@ -26,11 +26,21 @@ class Api(LibraryMixin, SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin,
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True) -> None:
         self.window = None
         self.path = config_path
-        self.tiles = config.load(config_path)
-        self.settings = config.load_settings(config_path)
+        # One read and one parse; a damaged file is moved aside and the last good copy used.
+        loaded = config.open_config(config_path)
+        self.config_status, self._config_notice = loaded.status, loaded.notice
+        self.tiles = config.tiles_from(loaded.data)
+        self.settings = config.settings_from(loaded.data)
         self.tiles = stock.ensure(self.tiles, self.settings["hidden_stock"])
-        self.item_state = config.load_items(config_path)   # per-item history and choices
-        self.playlog = config.load_playlog(config_path)     # play sessions, 90 days (stats.py)
+        self.item_state = config.items_from(loaded.data)   # per-item history and choices
+        self.playlog = config.playlog_from(loaded.data)     # play sessions, 90 days (stats.py)
+        # Saving: a snapshot is taken under _state_lock and numbered; writes happen in number
+        # order under _write_lock, and a snapshot older than one already written is dropped.
+        self._state_lock = threading.RLock()
+        self._write_lock = threading.Lock()
+        self._save_seq = 0
+        self._saved_seq = 0
+        self.save_failed = False
         self._steam_minutes: dict[str, int] = {}            # Steam's own playtime per App ID
         self._web_started: tuple[str, float] | None = None  # website tile id, monotonic start
         self.store_cache = steamstore.StoreCache(config_path.parent / "steam_store.json")

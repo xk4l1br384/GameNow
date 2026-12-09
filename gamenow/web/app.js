@@ -106,6 +106,11 @@
       // Shelves come and go (a first favourite, a new category): stay on a real one.
       if (st.section === 'home') st.shelf = Math.min(st.shelf || 0, Math.max(0, (data.shelves || []).length - 1));
       render();
+      // The settings file was damaged and recovered (or reset): say so once, by controller.
+      if (data.notice && !modal) {
+        bridge().activate('action:notice-seen');
+        openConfirm({ title: 'Settings recovered', text: data.notice, yes: 'OK', no: 'Close', choice: 1 });
+      }
     } catch (err) {
       // Show the failure on screen instead of a blank shell, so it can be reported.
       bootDataReady = true;   // never hide the error behind the intro

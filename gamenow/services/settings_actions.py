@@ -68,6 +68,9 @@ class SettingsMixin:
             return self._plex_action(action)
         if action == "pick":
             return {"open": "pick", "refresh": False}
+        if action == "notice-seen":
+            self._config_notice = ""
+            return {"refresh": False}
         if action == "stats":
             return {"open": "stats", "stats": self._stats(), "refresh": False}
         if action == "mouse":

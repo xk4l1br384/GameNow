@@ -1,6 +1,7 @@
 """The library: tiles, sections, recent items, artwork and icons."""
 from __future__ import annotations
 
+import json
 import ntpath
 import threading
 import time
@@ -15,6 +16,7 @@ from .. import (
     log,
     padmodes,
     providers,
+    safeio,
     sections,
     shortcuts,
     stats,
@@ -63,6 +65,7 @@ class LibraryMixin:
             "sounds": self.settings["sounds"],
             "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
             "dimMinutes": self.settings["dim_minutes"],
+            "notice": self._config_notice,
             "idleScreen": self.settings["idle_screen"],
             "ambient": self._ambient_slides() if self.settings["idle_screen"] == "screensaver" else [],
             "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
@@ -750,14 +753,38 @@ class LibraryMixin:
         return config.PALETTE[len(self.tiles) % len(config.PALETTE)]
 
     def _save(self) -> None:
-        try:
-            # Keep the legacy mirrors current in memory too (config.save writes the same).
-            self.settings["recent"] = self.item_state.legacy_recent()
-            self.settings["pad_modes"] = self.item_state.legacy_pad_modes()
-            config.save(self.tiles, self.path, settings=self.settings, items=self.item_state,
-                        playlog=self.playlog)
-        except OSError:
-            pass  # the page keeps working; the change is not persisted
+        """Write config.json from a consistent snapshot. Safe from any thread: snapshots are
+        numbered and written in order, so an older one never overwrites a newer one."""
+        text = None
+        for _ in range(3):
+            with self._state_lock:
+                try:
+                    # Keep the legacy mirrors current in memory too.
+                    self.settings["recent"] = self.item_state.legacy_recent()
+                    self.settings["pad_modes"] = self.item_state.legacy_pad_modes()
+                    payload = config.build_payload(list(self.tiles), dict(self.settings), self.item_state,
+                                                   list(self.playlog))
+                    text = json.dumps(payload, indent=2)
+                except RuntimeError:   # something changed it mid-copy: take the snapshot again
+                    continue
+                self._save_seq += 1
+                seq = self._save_seq
+                break
+        if text is None:
+            log.write("config: could not take a consistent snapshot; not saved")
+            self.save_failed = True
+            return
+        with self._write_lock:
+            if seq <= self._saved_seq:
+                return   # a newer snapshot is already on disk
+            try:
+                config.backup_before_upgrade(self.path)
+                safeio.write_text(self.path, text)
+                self._saved_seq = seq
+                self.save_failed = False
+            except OSError as exc:
+                self.save_failed = True
+                log.write(f"config: could not save: {exc}")   # the page keeps working
 
     # --- SteamGridDB artwork ----------------------------------------------------------------
 

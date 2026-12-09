@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from . import log
+from . import log, safeio
 
 PORTS = range(47800, 47810)
 PAGE = Path(__file__).resolve().parent / "web" / "remote.html"
@@ -40,8 +40,7 @@ def load_key(path: Path) -> str:
 
 
 def save_key(path: Path, key: str) -> str:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"key": key}), encoding="utf-8")
+    safeio.write_json(path, {"key": key})
     return key
 
 

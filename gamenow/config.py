@@ -75,18 +75,71 @@ def default_tiles() -> list[Tile]:
     return [Tile(kind=BIG_PICTURE, name="Steam Big Picture", color=PALETTE[0], id=BIG_PICTURE)]
 
 
+# --- reading: one parse, with recovery ------------------------------------------------------
+
+def last_good_path(path: Path) -> Path:
+    """The last config that loaded correctly (written only from a file that parsed)."""
+    return path.with_name(f"{path.stem}.bak{path.suffix}")
+
+
+@dataclass
+class Loaded:
+    """The config as read at startup.
+
+    status: "ok", "new" (no file yet), "restored" (the file was damaged; the last good copy
+    was used) or "reset" (damaged and no good copy: defaults). `notice` explains a restore or
+    reset for the player; `quarantined` is where the damaged file was moved (never deleted).
+    """
+    data: dict | None
+    status: str
+    notice: str = ""
+    quarantined: Path | None = None
+
+
+def open_config(path: Path = CONFIG_PATH) -> Loaded:
+    from . import log, safeio
+    data, state = safeio.read_json(path)
+    if state == safeio.MISSING:
+        return Loaded(None, "new")
+    if state == safeio.OK and isinstance(data, dict):
+        _keep_last_good(path)
+        return Loaded(data, "ok")
+    # Damaged: move it aside first, so nothing we write later can destroy it.
+    moved = safeio.quarantine(path)
+    log.write(f"config: {path.name} could not be read; moved to {moved.name if moved else '(could not move)'}")
+    good, good_state = safeio.read_json(last_good_path(path))
+    if good_state == safeio.OK and isinstance(good, dict):
+        log.write("config: restored the last good copy")
+        return Loaded(good, "restored",
+                      "Your settings file was damaged, so GameNow restored the last good copy. "
+                      f"The damaged file was kept as {moved.name if moved else path.name}.", moved)
+    log.write("config: no good copy to restore; starting with defaults")
+    return Loaded(None, "reset",
+                  "Your settings file was damaged and there was no good copy, so GameNow started "
+                  f"fresh. The damaged file was kept as {moved.name if moved else path.name}.", moved)
+
+
+def _keep_last_good(path: Path) -> None:
+    """Copy a config that just loaded correctly to config.bak.json (only when it changed)."""
+    from . import safeio
+    try:
+        raw = path.read_bytes()
+        backup = last_good_path(path)
+        if not backup.exists() or backup.read_bytes() != raw:
+            safeio.write_bytes(backup, raw)
+    except OSError:
+        pass
+
+
 def load(path: Path = CONFIG_PATH) -> list[Tile]:
     """Load tiles. Missing or unreadable config gives the defaults; bad entries are skipped."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        raw = data.get("tiles", [])
-        if not isinstance(raw, list):
-            raise ValueError("tiles must be a list")
-    except FileNotFoundError:
-        return default_tiles()
-    except (OSError, ValueError, AttributeError):
-        return default_tiles()
+    return tiles_from(_read(path))
 
+
+def tiles_from(data) -> list[Tile]:
+    raw = data.get("tiles") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        return default_tiles()
     tiles: list[Tile] = []
     for entry in raw:
         try:
@@ -122,11 +175,11 @@ PAD_MODES = ("off", "mouse", "keys")
 
 
 def load_settings(path: Path = CONFIG_PATH) -> dict:
+    return settings_from(_read(path))
+
+
+def settings_from(data) -> dict:
     settings = json.loads(json.dumps(DEFAULT_SETTINGS))  # deep copy
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return settings
     stored = data.get("settings", {}) if isinstance(data, dict) else {}
     if not isinstance(stored, dict):
         return settings
@@ -165,10 +218,8 @@ def load_settings(path: Path = CONFIG_PATH) -> dict:
 
 
 def _read(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from . import safeio
+    return safeio.read_json(path)[0]
 
 
 def stored_version(data) -> int:
@@ -181,11 +232,14 @@ def stored_version(data) -> int:
 
 def load_items(path: Path = CONFIG_PATH):
     """Per-item state (items.ItemStore). Older configs are migrated from their settings."""
+    return items_from(_read(path))
+
+
+def items_from(data):
     from . import items   # items imports config
-    data = _read(path)
     if isinstance(data, dict) and isinstance(data.get("items"), dict):
         return items.ItemStore.from_json(data["items"])
-    legacy = load_settings(path)
+    legacy = settings_from(data)
     return items.ItemStore.from_legacy(legacy["recent"], legacy["pad_modes"])
 
 
@@ -204,7 +258,8 @@ def backup_before_upgrade(path: Path) -> Path | None:
     if backup.exists():
         return None
     try:
-        backup.write_bytes(path.read_bytes())
+        from . import safeio
+        safeio.write_bytes(backup, path.read_bytes())
     except OSError:
         return None
     return backup
@@ -212,41 +267,48 @@ def backup_before_upgrade(path: Path) -> Path | None:
 
 def load_playlog(path: Path = CONFIG_PATH) -> list[dict]:
     """The play session log (stats.py); empty for configs from before it existed."""
+    return playlog_from(_read(path))
+
+
+def playlog_from(data) -> list[dict]:
     from . import stats
-    data = _read(path)
     return stats.clean_log(data.get("playlog") if isinstance(data, dict) else None)
 
 
 def save(tiles: list[Tile], path: Path = CONFIG_PATH, settings: dict | None = None,
          items=None, playlog: list[dict] | None = None) -> None:
-    """Write atomically so a crash mid-save cannot corrupt the config.
+    """Write atomically and durably (safeio) so a crash mid-save cannot corrupt the config.
 
     `items` is an items.ItemStore; when given, it is stored under "items" and mirrored into
     the legacy settings keys. When omitted, existing item state in the file is kept.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     backup_before_upgrade(path)
+    from . import safeio
+    safeio.write_json(path, build_payload(tiles, settings, items, playlog, path))
+
+
+def build_payload(tiles: list[Tile], settings: dict | None, items=None, playlog: list[dict] | None = None,
+                  path: Path | None = None) -> dict:
+    """The JSON document for config.json. Parts not given are kept from the file at `path`."""
     settings = dict(settings or DEFAULT_SETTINGS)
     if items is not None:
         item_json = items.to_json()
         settings["recent"] = items.legacy_recent()
         settings["pad_modes"] = items.legacy_pad_modes()
     else:
-        existing = _read(path)
+        existing = _read(path) if path is not None else None
         item_json = existing.get("items", {}) if isinstance(existing, dict) else {}
     if playlog is None:
-        existing = _read(path)
+        existing = _read(path) if path is not None else None
         playlog = existing.get("playlog", []) if isinstance(existing, dict) else []
-    payload = {
+    return {
         "version": SCHEMA_VERSION,
         "settings": settings,
         "tiles": [t.to_dict() for t in tiles],
         "items": item_json,
-        "playlog": playlog,
+        "playlog": list(playlog),
     }
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 _APPID_RE = re.compile(r"(?:rungameid/|/app/|run/|appid=)(\d+)")

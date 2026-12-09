@@ -8,6 +8,7 @@ player did or chose, stored per item id in config.json under "items".
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import asdict, dataclass, field
 
 from . import config
@@ -91,65 +92,81 @@ class ItemStore:
 
     def __init__(self, states: dict[str, ItemState] | None = None) -> None:
         self._states: dict[str, ItemState] = dict(states or {})
+        # The page, the input loop and background workers all touch item state: every
+        # method takes this lock, so reading never meets a dict that is changing size.
+        self._lock = threading.RLock()
 
     # --- reading -------------------------------------------------------------------------
     def get(self, item_id: str) -> ItemState:
         """The item's state; a fresh default (not stored) when it has none."""
-        return self._states.get(item_id) or ItemState()
+        with self._lock:
+            return self._states.get(item_id) or ItemState()
 
     def recent(self) -> dict[str, int]:
         """item id -> last played, for items launched from GameNow."""
-        return {k: s.last_played for k, s in self._states.items() if s.last_played}
+        with self._lock:
+            return {k: s.last_played for k, s in self._states.items() if s.last_played}
 
     def pad_mode(self, item_id: str) -> str:
         return self.get(item_id).pad_mode
 
     # --- changing ------------------------------------------------------------------------
     def _edit(self, item_id: str) -> ItemState:
-        return self._states.setdefault(item_id, ItemState())
+        with self._lock:
+            return self._states.setdefault(item_id, ItemState())
 
     def mark_played(self, item_id: str, when: int) -> None:
-        state = self._edit(item_id)
-        state.last_played = int(when)
-        state.play_count += 1
-        self._prune()
+        with self._lock:
+            state = self._edit(item_id)
+            state.last_played = int(when)
+            state.play_count += 1
+            self._prune()
 
     def set_coop(self, item_id: str, choice: str) -> None:
         if choice not in COOP_CHOICES:
             raise ValueError(f"unknown co-op choice: {choice!r}")
-        self._edit(item_id).coop = choice
+        with self._lock:
+            self._edit(item_id).coop = choice
 
     def add_play_time(self, item_id: str, seconds: float) -> None:
-        self._edit(item_id).play_seconds += int(seconds)
+        with self._lock:
+            self._edit(item_id).play_seconds += int(seconds)
 
     def play_seconds(self) -> dict[str, int]:
-        return {k: s.play_seconds for k, s in self._states.items() if s.play_seconds}
+        with self._lock:
+            return {k: s.play_seconds for k, s in self._states.items() if s.play_seconds}
 
     def set_pad_mode(self, item_id: str, mode: str) -> None:
         if mode not in PAD_MODES:
             raise ValueError(f"unknown controller mode: {mode!r}")
-        self._edit(item_id).pad_mode = mode
+        with self._lock:
+            self._edit(item_id).pad_mode = mode
 
     def set_favorite(self, item_id: str, favorite: bool) -> None:
-        self._edit(item_id).favorite = bool(favorite)
+        with self._lock:
+            self._edit(item_id).favorite = bool(favorite)
 
     def set_category(self, item_id: str, category: str) -> None:
         if category and category not in CATEGORIES:
             raise ValueError(f"unknown category: {category!r}")
-        self._edit(item_id).category = category
+        with self._lock:
+            self._edit(item_id).category = category
 
     def forget(self, item_id: str) -> None:
-        self._states.pop(item_id, None)
+        with self._lock:
+            self._states.pop(item_id, None)
 
     def _prune(self) -> None:
-        history = [k for k, s in self._states.items() if not s.chosen]
-        history.sort(key=lambda k: self._states[k].last_played, reverse=True)
-        for k in history[KEEP_HISTORY:]:
-            del self._states[k]
+        with self._lock:
+            history = [k for k, s in self._states.items() if not s.chosen]
+            history.sort(key=lambda k: self._states[k].last_played, reverse=True)
+            for k in history[KEEP_HISTORY:]:
+                del self._states[k]
 
     # --- storage -------------------------------------------------------------------------
     def to_json(self) -> dict:
-        return {k: s.to_dict() for k, s in self._states.items() if s.to_dict()}
+        with self._lock:
+            return {k: s.to_dict() for k, s in self._states.items() if s.to_dict()}
 
     @staticmethod
     def from_json(raw) -> "ItemStore":
@@ -176,7 +193,8 @@ class ItemStore:
         return dict(sorted(recent.items(), key=lambda e: -e[1])[:LEGACY_RECENT])
 
     def legacy_pad_modes(self) -> dict[str, str]:
-        return {k: s.pad_mode for k, s in self._states.items() if s.pad_mode}
+        with self._lock:
+            return {k: s.pad_mode for k, s in self._states.items() if s.pad_mode}
 
 
 @dataclass(frozen=True)
