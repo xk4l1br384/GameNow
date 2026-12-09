@@ -93,3 +93,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Home: next shelf is discoverable, active card stays visible after moving between shelves, refreshing, resizing, text-size changes and returning from another section. Static/high-contrast mode does not show background art.
 - [ ] Settings: scrolling and focus remain stable while navigating and changing values.
 - [ ] Control Centre: group labels are readable, long confirmation text wraps, navigation retains focus, and a refresh or reopening requires a fresh confirmation.
+
+- [ ] Open the browser preview with 0, 150, and 1000 games; check sorting, focus, missing art, large text, high contrast and reduced motion before testing the real executable. Preview actions are simulated.

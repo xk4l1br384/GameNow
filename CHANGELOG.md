@@ -69,3 +69,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Clarified filtered empty-library state, avoided identical tab/hint HTML rewrites, and aligned preview defaults and project docs. Full preview fixtures still need updating.
 
 - Obsidian Home/Settings focus rendering, cinematic shelf proportions and Control Centre focus/confirmation refinement; added submenu identity test. No new dependencies.
+
+- Browser preview: deterministic local sample art, adjustable library size and appearance/accessibility settings. Coalesced resize rendering; Home card proportions remain 16:9.

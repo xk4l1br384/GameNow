@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require.resolve('../../gamenow/web/mock.js'), 'utf8');
+
+function preview(search, existing) {
+  const window = existing ? { pywebview: existing } : {};
+  vm.runInNewContext(source, { window, URLSearchParams, location: { search }, setTimeout() {} });
+  return window.pywebview;
+}
+
+test('preview: does not replace an existing bridge', () => {
+  const existing = { api: {} };
+  assert.equal(preview('', existing), existing);
+});
+
+test('preview: requested game counts, including empty and capped libraries', async () => {
+  for (const [count, expected] of [[0, 0], [1, 1], [150, 150], [1000, 1000], [9999, 1000]]) {
+    const state = await preview('?games=' + count).api.state();
+    assert.equal(state.items.games.length, expected);
+    assert.equal(new Set(state.items.games.map(it => it.id)).size, expected);
+    assert.ok(state.items.apps.length > 0);
+  }
+});
+
+test('preview: synthetic art and missing art cases', async () => {
+  const state = await preview('?games=1').api.state();
+  assert.ok(state.items.games[0].hero.startsWith('data:image/svg+xml,'));
+  assert.equal(state.items.games[0].fullArt, true);
+  const missing = await preview('?games=1&art=missing').api.state();
+  assert.equal(missing.items.games[0].hero, null);
+  assert.equal(missing.items.games[0].icon, null);
+});
+
+test('preview: appearance settings update simulated state', async () => {
+  const api = preview('?theme=light&text=larger&contrast=high&motion=reduce&swap=on&size=small&art=off').api;
+  let state = await api.state();
+  assert.equal(state.theme, 'light');
+  assert.equal(state.textSize, 'larger');
+  assert.equal(state.highContrast, true);
+  assert.equal(state.reduceMotion, true);
+  assert.equal(state.swapAB, true);
+  assert.equal(state.tileSize, 'small');
+  assert.equal(state.dynamicBg, false);
+  for (const id of ['theme','textsize','contrast','motion','swapab','size','dynamicbg']) await api.activate('action:' + id);
+  state = await api.state();
+  assert.equal(state.theme, 'obsidian');
+  assert.equal(state.textSize, 'normal');
+  assert.equal(state.highContrast, false);
+  assert.equal(state.reduceMotion, false);
+  assert.equal(state.swapAB, false);
+  assert.equal(state.tileSize, 'large');
+  assert.equal(state.dynamicBg, true);
+});

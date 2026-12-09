@@ -1058,12 +1058,22 @@
     st = { ...st, zone: 'tools', toolIndex: Number(button.dataset.tool), moving: false };
     handle('a');
   });
+  let resizePending = false;
   window.addEventListener('resize', () => {
-    if (!data) return;
-    focusedShelfCard = null;
-    const oldFocus = $('shelves').querySelector('.card.focus');
-    if (oldFocus) oldFocus.classList.remove('focus', 'moving');
-    render();
+    if (!data || resizePending) return;
+    resizePending = true;
+    requestAnimationFrame(() => {
+      resizePending = false;
+      if (st.section === 'home') {
+        if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
+        focusedShelfCard = null;
+      }
+      render();
+      if (st.section === 'games' || st.section === 'settings') {
+        const focused = $(st.section === 'games' ? 'row' : 'settingsView').querySelector('.focus');
+        if (focused) focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+      }
+    });
   });
 
   // --- toast ---------------------------------------------------------------------------

@@ -713,7 +713,7 @@ body[data-motion="reduce"] .card.focus, body[data-motion="reduce"] #row.library-
 
 /* Home: a cinematic hero with more room for the next content shelf. */
 .stage.home .hero { flex-basis: calc(344 * var(--px)); }
-.stage.home .shelves { --card-w: calc(284 * var(--px)); }
+.stage.home .shelves { --card-w: calc(284 * var(--px)); --card-art-h: calc(var(--card-w) * 9 / 16); }
 body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); }
 .stage.home .shelf:not(.active) { opacity: .78; }
 .stage.home .shelf.active .shelf-head h3 { color: var(--text); }

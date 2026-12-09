@@ -27,15 +27,52 @@
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
   const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic)-/.test(t.id) ? 'apps' : 'games');
+  const query = new URLSearchParams(location.search);
+  const count = query.get('games');
+  const limit = count !== null && /^\d+$/.test(count) ? Math.min(1000, Number(count)) : null;
+  if (limit !== null) {
+    let seen = 0;
+    for (let i = 0; i < tiles.length;) {
+      if (sectionOf(tiles[i]) === 'games') {
+        if (seen >= limit) { tiles.splice(i, 1); continue; }
+        seen++;
+      }
+      i++;
+    }
+    for (let i = seen; i < limit; i++) tiles.push({ id: 'sample-' + i, kind: 'steam', name: 'Sample game ' + (i + 1), target: String(5000 + i), favorite: i % 9 === 0 });
+  }
+  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: query.get('theme') === 'light' ? 'light' : 'obsidian',
+    dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
+    highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
+  const cycle = (values, current) => values[(values.indexOf(current) + 1) % values.length];
+  const onoff = (value) => value ? 'On' : 'Off';
+  const titleCase = (value) => value[0].toUpperCase() + value.slice(1);
+  // Small, local, synthetic landscapes: no external network or production data in the preview.
+  const artCache = new Map();
+  function sampleArt(id, color, portrait) {
+    const key = [id, color, portrait].join(':');
+    if (artCache.has(key)) return artCache.get(key);
+    const seed = Array.from(id).reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 0);
+    const w = portrait ? 240 : 640, h = portrait ? 360 : 360;
+    const sunX = Math.round(w * (.55 + seed % 30 / 100));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#sky)"/><circle cx="${sunX}" cy="${82 + seed % 65}" r="55" fill="${color}" opacity=".85"/><path d="M0 ${h}V${h * .65}L${w * .22} ${h * .37} ${w * .44} ${h * .7} ${w * .72} ${h * .3} ${w} ${h * .72}V${h}Z" fill="#111b2a"/><path d="M0 ${h}V${h * .84}L${w * .42} ${h * .62} ${w * .6} ${h * .81} ${w} ${h * .54}V${h}Z" fill="#080d14"/></svg>`;
+    const uri = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    artCache.set(key, uri);
+    return uri;
+  }
 
   function item(t, i) {
     const game = t.kind !== 'program';
+    const color = colors[i % colors.length];
+    const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
       id: t.id, kind: 'tile', name: t.name,
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
-      icon: null, color: colors[i % colors.length], glyph: null,
+      icon: game && !missing ? sampleArt(t.id, color, true) : null,
+      hero: !missing ? sampleArt(t.id, color, false) : null,
+      fullArt: game && !missing, color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
       category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
@@ -78,14 +115,14 @@
       return { cat, rank, entries, latest: Math.max(0, ...entries.map((e) => e[1])) };
     }).filter((c) => c.entries.length).sort((a, b) => b.latest - a.latest || a.rank - b.rank);
     cats.forEach((c) => out.push({ id: c.cat, title: titles[c.cat], items: ranked(c.entries) }));
-    if (out.length) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
+    if (out.length && items.games.length >= 2) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
     return out;
   }
 
   function state() {
     const items = { home: [], recent: [], games: [], apps: [], utilities: [], settings: [] };
     tiles.forEach((t, i) => items[sectionOf(t)].push(item(t, i)));
-    items.recent = [tiles[2], tiles[1], tiles[3]].filter(Boolean).map((t, i) => ({
+    items.recent = ['t3', 't2', 't4'].map((id) => tiles.find((t) => t.id === id)).filter(Boolean).map((t, i) => ({
       ...item(t, i + 1), id: 'recent:' + t.id, fixed: true, kicker: 'Recently played',
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
@@ -96,7 +133,7 @@
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
     items.settings = [
-      { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: 'Large', description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
+      { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: titleCase(look.tileSize), description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
@@ -109,6 +146,15 @@
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
+    const lookRows = [
+      ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
+      ['dynamicbg', 'Dynamic background', onoff(look.dynamicBg), 'Show selected artwork in the background.', look.dynamicBg],
+      ['textsize', 'Text size', titleCase(look.textSize), 'Change the size of interface text.'],
+      ['contrast', 'High contrast', onoff(look.highContrast), 'Use high contrast surfaces and focus.', look.highContrast],
+      ['motion', 'Reduce motion', onoff(look.reduceMotion), 'Disable animated transitions.', look.reduceMotion],
+      ['swapab', 'Swap A and B', onoff(look.swapAB), 'Swap the controller select and back labels.', look.swapAB],
+    ];
+    items.settings.unshift(...lookRows.map(([id, name, subtitle, description, toggle]) => ({ id: 'action:' + id, kind: 'action', name, subtitle, description, kicker: 'Setting', color: '#69aeff', ...(typeof toggle === 'boolean' ? { toggle } : {}) })));
     return {
       shelves: shelves(items),
       sections: [
@@ -116,8 +162,7 @@
         { id: 'utilities', title: 'Utilities' }, { id: 'settings', title: 'Settings' },
       ],
       items,
-      tileSize: 'large',
-      theme: 'obsidian',
+      ...look,
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,
@@ -140,6 +185,11 @@
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
+        if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
+        if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
+        const toggles = { 'action:dynamicbg': 'dynamicBg', 'action:contrast': 'highContrast', 'action:motion': 'reduceMotion', 'action:swapab': 'swapAB' };
+        if (Object.prototype.hasOwnProperty.call(toggles, id)) { const key = toggles[id]; look[key] = !look[key]; return ok({ refresh: true }); }
         if (id === 'action:menukey') {
           setTimeout(() => window.gn.captured({ live: 'View' }), 600);
           setTimeout(() => window.gn.captured({ live: 'View + Menu' }), 900);
@@ -208,6 +258,7 @@
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
         const i = tiles.findIndex((t) => t.id === id);
+        if (i < 0) return ok({ ok: false, message: 'That item no longer exists.' });
         const sec = sectionOf(tiles[i]);
         let j = i + delta;
         while (j >= 0 && j < tiles.length && sectionOf(tiles[j]) !== sec) j += delta;

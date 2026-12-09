@@ -57,3 +57,5 @@ _Last updated: 2026-12-09, during the Obsidian interface redesign._
 - Follow-up: Classic retired; Light retained. Swapped A/B confirmation text corrected; mouse selection resets arming; repeated keyboard Enter no longer confirms. Python migration tests updated but not executed here.
 
 - Second Obsidian pass: Home has more shelf space, targeted focus updates and disabled background artwork when static/high contrast; Settings keeps its rows on focus changes. Control Centre uses targeted focus updates, clear group labels, full confirmation text, and clears stale confirmations on refresh/open. No overlay geometry change. Browser, full Node/Python and Windows validation still required.
+
+- Browser preview now has configurable library sizes, synthetic artwork and working appearance toggles, independent of Windows or actual user data. This is a partial fixture update, not the entire API contract. Added Node-compatible fixture tests; still requires actual browser rendering. The preview can be used before any executable testing.
