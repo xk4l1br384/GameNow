@@ -222,6 +222,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `gamenow/services/library.py` | State for the page, Home shelves, items and their options, recent play, saving |
 | `gamenow/wifi.py`, `gamenow/services/network.py` | Wi-Fi: nearby networks, joining one (`netsh wlan`, a temporary profile file deleted at once) |
 | `gamenow/bluetooth.py` | Paired Bluetooth devices and their connection state (read-only) |
+| `VALIDATION.md` | Checklist for trying each feature on the Windows PC and TV |
 | `gamenow/profiles.py`, `gamenow/services/profilesvc.py` | Profiles: list, add, switch (restart), remove |
 | `gamenow/services/notices.py` | GameNow's notifications: history, banner, battery and download watcher |
 | `gamenow/captures.py` | Screenshot and clip folders, newest captures |
