@@ -118,3 +118,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Independent full-control build: verify all six supported Prism categories; test Wi-Fi adapter absent/present, Bluetooth pairing handoff, HDR supported/unknown, resolution timeout/Keep, audio and media, application switch and desktop return. Cancel power and close/force-close confirmations first; test real actions only when safe and work is saved. Confirm old library/settings persist, startup/shell/automatic updates stay blocked, and Quit still leaves no process.
 
 - [ ] Appearance: cycle palettes/glow, check both HUD hosts, high contrast, static background, cover fit and persistence after relaunch.
+
+- [ ] Add a Steam App ID not detected as installed after background sync; confirm it remains visible, favourite/history survive restart and refresh, Steam handoff works as expected, install/reconnect updates the label, and explicit Hide still hides it. This does not yet change offline local/Epic/GOG visibility.

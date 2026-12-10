@@ -90,3 +90,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Graduate the ChatGPT distribution from restricted system-control preview: enable Network, Power, Display, desktop and application controls, Wi-Fi connection and Bluetooth pairing. Keep existing independent storage, startup/shell/updater/supervisor/remote protections and release channel.
 
 - Add controller-friendly Prism colour palettes, glow strength, background intensity and cover artwork fit settings.
+
+- Fix saved Steam shortcuts disappearing after installed-game scans; retain saved Steam history and show an undetected-installation label while preserving Steam handoff and explicit Hide. Regression tests added; non-Steam offline states remain a follow-up.

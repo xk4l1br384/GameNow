@@ -129,6 +129,10 @@ class LibraryMixin:
             subtitle, description, kicker = "Steam", "Open Steam Big Picture mode.", "Steam"
         elif tile.kind == config.STEAM:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
+            installed = self._installed_sources.get("steam")
+            if installed is not None and tile.target not in installed:
+                subtitle = "Not detected as installed"
+                description += " — open Steam to install or locate the game."
         elif tile.kind == config.WEB:
             subtitle, description, kicker = "Website", tile.target, "Website"
         elif tile.kind == config.STORE:
@@ -234,7 +238,7 @@ class LibraryMixin:
 
     def _recent_tiles(self) -> list[tuple[int, config.Tile]]:
         """(time, tile) for the most recently played games and apps, newest first: launches
-        from GameNow plus Steam's own history (installed games only)."""
+        from GameNow plus Steam history for saved shortcuts or installed unsaved games."""
         played: dict[str, tuple[int, config.Tile]] = {}
         visible = {t.id: t for t in self._visible_tiles()}
         for tile_id, stamp in self.item_state.recent().items():
@@ -245,10 +249,10 @@ class LibraryMixin:
         for appid, stamp in self._steam_played.items():
             if "steam:" + appid in self.settings["hidden_games"]:
                 continue
-            if "steam" in self._installed_sources and appid not in self._installed_sources["steam"]:
-                continue
             tile = steam_tiles.get(appid)
             if tile is None:
+                if "steam" in self._installed_sources and appid not in self._installed_sources["steam"]:
+                    continue
                 name = self._steam_names.get(appid)
                 if not name:
                     continue   # not installed, so it cannot start straight away

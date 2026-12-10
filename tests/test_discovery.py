@@ -22,7 +22,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertTrue(all(sections.section_of(t) == sections.GAMES for t in candidates))
             self.assertTrue(discovery.scan_folder(root, max_entries=1)[1])
 
-    def test_sync_preserves_saved_metadata_and_hides_uninstalled(self):
+    def test_sync_preserves_saved_steam_shortcuts_and_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
             steam = api.registry.get("steam")
@@ -38,8 +38,9 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertIn(game.id, [t.id for t in api._visible_tiles()])
                 with patch.object(steam, "discover", return_value=[]):
                     api._sync_installed_games()
-                    self.assertNotIn(game.id, [t.id for t in api._visible_tiles()])
+                    self.assertIn(game.id, [t.id for t in api._visible_tiles()])
                     self.assertTrue(api.item_state.get(game.id).favorite)
+                    self.assertEqual(api._tile_item(game)["subtitle"], "Not detected as installed")
                 api._sync_installed_games()
                 self.assertTrue(api.remove(game.id)["ok"])
                 api._sync_installed_games()
@@ -47,6 +48,30 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertTrue(api.item_state.get(game.id).favorite)
                 api.import_games([game.id])
                 self.assertIn(game.id, [t.id for t in api._visible_tiles()])
+
+    def test_manual_steam_add_after_empty_snapshot_is_visible_and_launchable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
+            api._installed_sources = {"steam": set()}
+            self.assertTrue(api.add_tile("steam", "620", "Portal 2")["ok"])
+            game = next(t for t in api.tiles if t.kind == config.STEAM and t.target == "620")
+            self.assertIn(game.id, [t.id for t in api._visible_tiles()])
+            api.item_state.set_favorite(game.id, True)
+            api._steam_played = {"620": 123}
+            self.assertIn(game.id, [t.id for _, t in api._recent_tiles()])
+            self.assertEqual(api._tile_item(game)["subtitle"], "Not detected as installed")
+            with patch.object(api, "_switch_to_running", return_value=False), \
+                 patch("gamenow.services.session.system.allow_any_foreground"), \
+                 patch("gamenow.services.session.launcher.launch", return_value=(lambda: False, 60)) as launch:
+                result = api.activate(game.id)
+                self.assertEqual(result.get("splash"), "Portal 2")
+                launch.assert_called_once_with(game)
+            api._installed_sources = {"steam": {"620"}}
+            self.assertEqual(api._tile_item(game)["subtitle"], "Steam game")
+            self.assertTrue(api.item_state.get(game.id).favorite)
+            api._hide_library_item(game)
+            self.assertNotIn(game.id, [t.id for t in api._visible_tiles()])
+            self.assertNotIn(game.id, [t.id for _, t in api._recent_tiles()])
 
     def test_folder_import_requires_scan_and_explicit_selection(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -20,7 +20,7 @@ class ImportMixin:
     """Adding things: Import games (Steam, Epic, GOG, RetroArch), Add game, the program picker."""
 
     def _visible_tiles(self) -> list[config.Tile]:
-        """Keep stored metadata; filter unavailable store and scanned local games."""
+        """Keep saved Steam shortcuts visible; filter unavailable other discovered games."""
         hidden = set(self.settings["hidden_games"])
         snapshot = self._installed_sources
         visible = []
@@ -30,7 +30,7 @@ class ImportMixin:
             pair = discovery.identity(tile)
             if pair:
                 source, key = pair
-                if source in snapshot and key not in snapshot[source]:
+                if source != "steam" and source in snapshot and key not in snapshot[source]:
                     continue
             visible.append(tile)
         return visible
