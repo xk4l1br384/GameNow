@@ -161,6 +161,9 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             if window is not None:
                 window.destroy()
 
+        if self.window is None:
+            finish()
+            return
         timer = threading.Timer(0.05, finish)
         timer.daemon = True
         timer.start()

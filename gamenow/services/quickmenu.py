@@ -60,7 +60,14 @@ class QuickMenuMixin:
                 self._close_auxiliary_windows()
                 return
             system.set_taskbar_visible(False)   # it would pop up over a full-screen app
-            self.menu.show()
+            menu = self.menu
+            if menu is None or self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
+            menu.show()
+            if self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
             hwnd = self._hwnd(MENU_TITLE)
             system.place_bottom(hwnd, over=self._menu_target[0])
             system.force_foreground(hwnd)

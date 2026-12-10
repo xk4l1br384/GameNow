@@ -166,7 +166,8 @@ class LibraryMixin:
         """Registry fields the page can use (category shelves, favourites, controller hints)."""
         item = self.registry.item(tile, self.item_state.get(tile.id))
         pair = discovery.identity(tile)
-        can_remove = self._tile(tile.id) is not None and not (pair and pair[0] in discovery.STORE_SOURCES)
+        # Only Steam history can create an unsaved tile; all store entries use Hide.
+        can_remove = not (pair and pair[0] in discovery.STORE_SOURCES)
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
                 "canRemove": can_remove,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
