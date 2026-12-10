@@ -5,12 +5,12 @@ import json
 import threading
 import time
 
-from .. import audio, display, log, padmodes, system, telemetry
+from .. import audio, display, log, padmodes, preview_mode, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
 
-PAGE_SCREENS = ("wifi", "bluetooth")   # GameNow screens the quick menu can open
+PAGE_SCREENS = ("wifi", "bluetooth", "captures")   # GameNow screens the quick menu can open
 MEDIA_KEYS = {"playpause": "media_playpause", "next": "media_next", "prev": "media_prev"}
 
 
@@ -20,6 +20,9 @@ class QuickMenuMixin:
     # --- quick menu -------------------------------------------------------------------------
 
     def _menu_js(self, script: str) -> None:
+        if self._inline_menu:
+            self._run_js(script)
+            return
         menu = self.menu
         if menu is None:
             return
@@ -29,7 +32,7 @@ class QuickMenuMixin:
             pass
 
     def _open_menu(self) -> None:
-        if self.menu_open or self._menu_busy:
+        if self._shutdown.is_set() or self.menu_open or self._menu_busy:
             return
         self._menu_busy = True
         # Remember what was in front: that is the app "Close" refers to.
@@ -38,23 +41,49 @@ class QuickMenuMixin:
 
     def _show_menu(self) -> None:
         try:
+            if self._shutdown.is_set():
+                return
+            launcher = self._hwnd(LAUNCHER_TITLE)
+            if not self.hidden and not self.web_mode and launcher and self._menu_target[0] == launcher and self.window is not None:
+                self._inline_menu = True
+                self.menu_open = True
+                try:
+                    if self.window.evaluate_js("window.ov ? (window.ov.open(), true) : false"):
+                        return
+                except Exception as exc:
+                    log.write(f"menu: inline unavailable, using native fallback: {exc}")
+                self.menu_open = False
+            self._inline_menu = False
             if self.menu is None:
                 import webview
 
                 ready = threading.Event()
                 menu = webview.create_window(
-                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=560, height=900,
+                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=960, height=320,
                     frameless=True, on_top=True, hidden=True, background_color="#0b1018",
                 )
                 menu.events.loaded += ready.set
                 menu.events.closed += self._on_menu_closed
                 self.menu = menu
+                if self._shutdown.is_set():
+                    self._close_auxiliary_windows()
+                    return
                 if not ready.wait(10):
                     log.write("menu: page did not load within 10s")
+            if self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
             system.set_taskbar_visible(False)   # it would pop up over a full-screen app
-            self.menu.show()
+            menu = self.menu
+            if menu is None or self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
+            menu.show()
+            if self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
             hwnd = self._hwnd(MENU_TITLE)
-            system.place_right(hwnd, over=self._menu_target[0])
+            system.place_bottom(hwnd, over=self._menu_target[0])
             system.force_foreground(hwnd)
             self.menu_open = True
             self._menu_js("window.ov && window.ov.open()")
@@ -62,6 +91,7 @@ class QuickMenuMixin:
         except Exception as exc:
             log.write(f"menu: could not open: {exc}")
             self.menu_open = False
+            self._inline_menu = False
             system.set_taskbar_visible(True)
         finally:
             self._menu_busy = False
@@ -70,6 +100,11 @@ class QuickMenuMixin:
         if not self.menu_open:
             return
         self.menu_open = False
+        if self._inline_menu:
+            self._menu_js("window.ov && window.ov.close()")
+            self._inline_menu = False
+            return
+        self._menu_js("window.ov && window.ov.close()")
         try:
             self.menu.hide()
         except Exception as exc:
@@ -84,6 +119,8 @@ class QuickMenuMixin:
 
     def _on_menu_closed(self) -> None:
         self.menu = None
+        if self._inline_menu:
+            return
         self.menu_open = False
         system.set_taskbar_visible(True)
 
@@ -142,6 +179,7 @@ class QuickMenuMixin:
             items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
+        items.append({"id": "captures", "label": "Captures", "hint": "Open capture gallery"})
         items += self._hardware_items()
         items.append({"id": "connections", "label": "Wi-Fi and Bluetooth", "icon": "\U0001F4F6",
                       "hint": "Opens GameNow's Wi-Fi or Bluetooth screen",
@@ -160,13 +198,16 @@ class QuickMenuMixin:
              ]},
             {"id": "dismiss", "label": "Close menu", "icon": "\u2190"},
         ]
+        if preview_mode.ENABLED:
+            items = [it for it in items if it["id"] not in preview_mode.BLOCKED_MENU_ITEMS]
         return {"items": items, "status": self.status(), "look": self._menu_look()}
 
     def _menu_look(self) -> dict:
         """The Control Centre follows the launcher's theme and accessibility settings."""
         return {"theme": self.settings["theme"], "textSize": self.settings["text_size"],
                 "highContrast": self.settings["high_contrast"], "reduceMotion": self.settings["reduce_motion"],
-                "swapAB": self.settings["swap_ab"]}
+                "swapAB": self.settings["swap_ab"], "accent": self.settings["accent"],
+                "glow": self.settings["glow"]}
 
     # --- display and sound hardware -------------------------------------------------------
 
@@ -264,6 +305,8 @@ class QuickMenuMixin:
         return {"refresh": True}
 
     def menu_action(self, action: str, arg: str = "") -> dict:
+        if preview_mode.blocked_menu(action):
+            return {"message": "Unavailable in this independent build."}
         log.write(f"menu: {action} {arg}".rstrip())
         step = -1 if arg == "prev" else 1
         if action == "output":
@@ -303,6 +346,9 @@ class QuickMenuMixin:
             if arg not in PAGE_SCREENS:
                 return {}
             threading.Timer(0.05, self._open_page_screen, args=(arg,)).start()
+            return {}
+        if action == "captures":
+            threading.Timer(0.05, self._open_page_screen, args=("captures",)).start()
             return {}
         if action == "screenshot":
             threading.Timer(0.05, self._take_screenshot).start()

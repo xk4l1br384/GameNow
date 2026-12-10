@@ -38,7 +38,7 @@ class CardsMixin:
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
-            return [self._tile_item(t) for t in sections.tiles_in(section, self.tiles)]
+            return [self._tile_item(t) for t in sections.tiles_in(section, self._visible_tiles())]
         if section == sections.UTILITIES:
             return [
                 {"id": "action:import", "kind": "action", "name": "Import games",
@@ -46,6 +46,18 @@ class CardsMixin:
                  "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
                                 "and games in your RetroArch playlists, and lets you pick which to add.",
                  "color": "#1a9fff"},
+                {"id": "action:syncgames", "kind": "action", "name": "Refresh installed games",
+                 "subtitle": "Steam, Epic, GOG", "kicker": "Utility", "glyph": "\u21BA",
+                 "description": "Find newly installed store games and hide unavailable ones without deleting settings.",
+                 "color": "#1a9fff"},
+                {"id": "action:restorehidden", "kind": "action", "name": "Restore hidden items",
+                 "subtitle": f"{len(self.settings['hidden_games'])} hidden", "kicker": "Utility", "glyph": "↺",
+                 "description": "Show hidden games and apps again. Only available installed store games are displayed.",
+                 "color": "#69aeff"},
+                {"id": "action:scanfolder", "kind": "action", "name": "Scan game folder",
+                 "subtitle": "Local drive or folder", "kicker": "Utility", "glyph": "+",
+                 "description": "Find standalone game executables in a folder you choose. Review candidates before adding.",
+                 "color": "#2de2a6"},
                 {"id": "action:add", "kind": "action", "name": "Add game",
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
@@ -84,8 +96,19 @@ class CardsMixin:
             {"id": "action:theme", "kind": "action", "name": "Theme",
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
-             "description": "Obsidian (the standard look), Classic (the earlier look, with its "
-                            "wallpaper) or Light.", "color": "#5b6b8c"},
+             "description": "Choose the Obsidian dark palette or Light.", "color": "#5b6b8c"},
+            {"id": "action:accent", "kind": "action", "name": "Accent colour",
+             "subtitle": self.settings["accent"].title(), "kicker": "Setting", "glyph": "\u25C8",
+             "description": "Choose the Prism palette.", "color": "#818cf8"},
+            {"id": "action:glow", "kind": "action", "name": "Focus glow",
+             "subtitle": self.settings["glow"].title(), "kicker": "Setting", "glyph": "\u25C8",
+             "description": "Adjust the illuminated edge. The focus outline remains.", "color": "#818cf8"},
+            {"id": "action:bgintensity", "kind": "action", "name": "Background intensity",
+             "subtitle": self.settings["bg_intensity"].title(), "kicker": "Setting", "glyph": "\u25C8",
+             "description": "Adjust the strength of background artwork.", "color": "#818cf8"},
+            {"id": "action:artfit", "kind": "action", "name": "Artwork fit",
+             "subtitle": self.settings["art_fit"].title(), "kicker": "Setting", "glyph": "\u25C8",
+             "description": "Fill the tile or show the whole cover without stretching.", "color": "#818cf8"},
             {"id": "action:dynamicbg", "kind": "action", "name": "Dynamic background",
              "subtitle": "On" if self.settings["dynamic_bg"] else "Off", "kicker": "Setting", "glyph": "\u25D0",
              "description": "The background takes on the selected game's artwork and colour. "

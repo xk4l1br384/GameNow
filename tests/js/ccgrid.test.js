@@ -76,3 +76,52 @@ test('layout: a playing podcast gets its controls and its own volume, under Back
   assert.deepEqual(cc.move(rows, { r: 1, c: 1 }, 'down'), { r: 2, c: 0 });
   assert.deepEqual(cc.move(rows, { r: 2, c: 0 }, 'down'), { r: 3, c: 0 });
 });
+
+test('submenu refresh preserves selected identity instead of a stale index', () => {
+  const before = [{ id: 'switch', arg: '11', label: 'Spotify' }, { id: 'switch', arg: '22', label: 'Steam' }];
+  assert.equal(cc.submenuIndex(before, 1, [...before].reverse()), 0);
+  assert.equal(cc.submenuIndex(before, 1, before.slice(0, 1)), 0);
+  assert.equal(cc.submenuIndex(before, 1, []), 0);
+  assert.equal(cc.submenuIndex(before, 0, [{ id: 'switch', arg: '11', label: 'Other app' }, before[0]]), 1);
+});
+
+test('dock groups preserve every available action, including unknown future actions', () => {
+  const groups = cc.dockGroups(ITEMS);
+  assert.deepEqual(groups.map(g => g.id), ['apps','audio','media','capture','display','connections','more','power']);
+  const actual = groups.flatMap(g => g.rows.flat().map(c => c.key)).sort();
+  const old = cc.layout(ITEMS).flat().map(c => c.key).sort();
+  assert.deepEqual(actual, old);
+  assert.equal(new Set(actual).size, actual.length);
+});
+test('dock groups omit missing controls and do not fabricate blocked preview actions', () => {
+  assert.deepEqual(cc.dockGroups([]), []);
+  const groups = cc.dockGroups(ITEMS.filter(it => ['volume','media','dismiss'].includes(it.id)));
+  assert.deepEqual(groups.map(g => g.id), ['audio','media']);
+  assert.deepEqual(groups[0].rows[0].map(c => c.key), ['volume']);
+  assert.equal(cc.clamp(9, 2), 1);
+  assert.equal(cc.clamp(-1, 2), 0);
+});
+
+test('Prism prioritizes bottom-row primary controls',()=>{
+ const groups=cc.dockGroups([...ITEMS,{id:'output',cycle:true},{id:'resolution',cycle:true},{id:'hdr',value:'On'},{id:'captures'}]);
+ const get=id=>groups.find(g=>g.id===id);
+ assert.deepEqual(keys(get('audio').rows),[['output'],['volume']]);
+ assert.deepEqual(cc.primaryPosition(get('audio')),{r:1,c:0});
+ assert.deepEqual(cc.primaryPosition(get('media')),{r:0,c:1});
+ assert.deepEqual(keys(get('display').rows),[['resolution'],['refresh','hdr']]);
+ assert.deepEqual(cc.primaryPosition(get('display')),{r:1,c:0});
+ assert.deepEqual(keys(get('capture').rows),[['screenshot','captures']]);
+});
+test('Prism preserves real child actions, lock and confirmations',()=>{
+ const groups=cc.dockGroups([{id:'power',children:[{id:'sleep'},{id:'shutdown',confirm:'Are you sure?'},{id:'lock'}]},{id:'desktop'},{id:'connections',children:[{id:'open-page',arg:'wifi'}]}]);
+ assert.deepEqual(keys(groups.find(g=>g.id==='power').rows),[['sleep','shutdown','desktop']]);
+ assert.equal(groups.find(g=>g.id==='power').rows[0][1].item.confirm,'Are you sure?');
+ assert.deepEqual(keys(groups.find(g=>g.id==='more').rows),[['lock']]);
+ assert.deepEqual(keys(groups.find(g=>g.id==='connections').rows),[['open-page:wifi']]);
+ assert.deepEqual(cc.dockGroups([{id:'dismiss'}]),[]);
+});
+test('Prism caret clamps to safe margins',()=>{
+ assert.deepEqual(cc.anchor(20,400,1000,20),{left:20,caret:16});
+ assert.deepEqual(cc.anchor(980,400,1000,20),{left:580,caret:384});
+ assert.deepEqual(cc.anchor(500,400,1000,20),{left:300,caret:200});
+});

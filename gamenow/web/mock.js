@@ -17,7 +17,10 @@
     { id: 'bigpicture', kind: 'bigpicture', name: 'Steam Big Picture', target: '' },
     { id: 't2', kind: 'steam', name: 'Neon Drift', target: '1001' },
     { id: 't3', kind: 'steam', name: 'Iron Hollow', target: '1002' },
-    { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe' },
+    { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe', stockArt: 'stock-plex', color: '#e5a00d', category: 'video' },
+    { id: 'stock-youtube', kind: 'program', name: 'YouTube', target: 'https://www.youtube.com/tv', stockArt: 'stock-youtube', color: '#ff0000', category: 'video' },
+    { id: 'stock-netflix', kind: 'program', name: 'Netflix', target: 'https://www.netflix.com', stockArt: 'stock-netflix', color: '#e50914', category: 'video' },
+    { id: 'stock-ytmusic', kind: 'program', name: 'YouTube Music', target: 'https://music.youtube.com', stockArt: 'stock-ytmusic', color: '#ff0033', category: 'music' },
     { id: 't5', kind: 'steam', name: 'Sky Harbor', target: '1003' },
     { id: 't6', kind: 'steam', name: 'Pixel Quest', target: '1004' },
     { id: 't7', kind: 'program', name: 'Night Radio', target: 'C:\\Radio\\radio.exe', category: 'music' },
@@ -26,16 +29,54 @@
   // Last played (Unix seconds) per tile, for Home's ordering.
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
-  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic)-/.test(t.id) ? 'apps' : 'games');
+  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic|local)-/.test(t.id) ? 'apps' : 'games');
+  const query = new URLSearchParams(location.search);
+  const count = query.get('games');
+  const limit = count !== null && /^\d+$/.test(count) ? Math.min(1000, Number(count)) : null;
+  if (limit !== null) {
+    let seen = 0;
+    for (let i = 0; i < tiles.length;) {
+      if (sectionOf(tiles[i]) === 'games') {
+        if (seen >= limit) { tiles.splice(i, 1); continue; }
+        seen++;
+      }
+      i++;
+    }
+    for (let i = seen; i < limit; i++) tiles.push({ id: 'sample-' + i, kind: 'steam', name: 'Sample game ' + (i + 1), target: String(5000 + i), favorite: i % 9 === 0 });
+  }
+  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: query.get('theme') === 'light' ? 'light' : 'obsidian',
+    accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
+    dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
+    highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
+  const cycle = (values, current) => values[(values.indexOf(current) + 1) % values.length];
+  const onoff = (value) => value ? 'On' : 'Off';
+  const titleCase = (value) => value[0].toUpperCase() + value.slice(1);
+  // Small, local, synthetic landscapes: no external network or production data in the preview.
+  const artCache = new Map();
+  function sampleArt(id, color, portrait) {
+    const key = [id, color, portrait].join(':');
+    if (artCache.has(key)) return artCache.get(key);
+    const seed = Array.from(id).reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 0);
+    const w = portrait ? 240 : 640, h = portrait ? 360 : 360;
+    const sunX = Math.round(w * (.55 + seed % 30 / 100));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#sky)"/><circle cx="${sunX}" cy="${82 + seed % 65}" r="55" fill="${color}" opacity=".85"/><path d="M0 ${h}V${h * .65}L${w * .22} ${h * .37} ${w * .44} ${h * .7} ${w * .72} ${h * .3} ${w} ${h * .72}V${h}Z" fill="#111b2a"/><path d="M0 ${h}V${h * .84}L${w * .42} ${h * .62} ${w * .6} ${h * .81} ${w} ${h * .54}V${h}Z" fill="#080d14"/></svg>`;
+    const uri = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    artCache.set(key, uri);
+    return uri;
+  }
 
   function item(t, i) {
     const game = t.kind !== 'program';
+    const color = t.color || colors[i % colors.length];
+    const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
-      id: t.id, kind: 'tile', name: t.name,
+      id: t.id, kind: 'tile', name: t.name, canRemove: t.kind !== 'steam',
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
-      icon: null, color: colors[i % colors.length], glyph: null,
+      icon: missing ? null : t.stockArt ? 'stock/' + t.stockArt + '.png' : game ? sampleArt(t.id, color, true) : null,
+      hero: !missing && !t.stockArt ? sampleArt(t.id, color, false) : null,
+      fullArt: !missing && Boolean(t.stockArt || game), color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
       category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
@@ -78,25 +119,28 @@
       return { cat, rank, entries, latest: Math.max(0, ...entries.map((e) => e[1])) };
     }).filter((c) => c.entries.length).sort((a, b) => b.latest - a.latest || a.rank - b.rank);
     cats.forEach((c) => out.push({ id: c.cat, title: titles[c.cat], items: ranked(c.entries) }));
-    if (out.length) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
+    if (out.length && items.games.length >= 2) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
     return out;
   }
 
   function state() {
     const items = { home: [], recent: [], games: [], apps: [], utilities: [], settings: [] };
-    tiles.forEach((t, i) => items[sectionOf(t)].push(item(t, i)));
-    items.recent = [tiles[2], tiles[1], tiles[3]].filter(Boolean).map((t, i) => ({
+    tiles.forEach((t, i) => { if (!t.hidden) items[sectionOf(t)].push(item(t, i)); });
+    items.recent = ['t3', 't2', 't4'].map((id) => tiles.find((t) => t.id === id && !t.hidden)).filter(Boolean).map((t, i) => ({
       ...item(t, i + 1), id: 'recent:' + t.id, fixed: true, kicker: 'Recently played',
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
+      { id: 'action:syncgames', kind: 'action', name: 'Refresh installed games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
+      { id: 'action:restorehidden', kind: 'action', name: 'Restore hidden items', subtitle: tiles.filter(t => t.hidden).length + ' hidden', kicker: 'Utility', glyph: '↺', color: '#69aeff' },
+      { id: 'action:scanfolder', kind: 'action', name: 'Scan game folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
       { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
     ];
     items.settings = [
-      { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: 'Large', description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
+      { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: titleCase(look.tileSize), description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
@@ -109,6 +153,19 @@
       { id: 'action:startup', kind: 'action', name: 'Start with Windows', subtitle: 'On', toggle: true, description: 'Launch GameNow when you sign in.', kicker: 'Setting', glyph: 'ON', color: '#ff7a3d' },
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
+    const lookRows = [
+      ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
+      ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
+      ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
+      ['bgintensity', 'Background intensity', titleCase(look.bgIntensity), 'Adjust the strength of background artwork.'],
+      ['artfit', 'Artwork fit', titleCase(look.artFit), 'Fill the tile or show the whole cover without stretching.'],
+      ['dynamicbg', 'Dynamic background', onoff(look.dynamicBg), 'Show selected artwork in the background.', look.dynamicBg],
+      ['textsize', 'Text size', titleCase(look.textSize), 'Change the size of interface text.'],
+      ['contrast', 'High contrast', onoff(look.highContrast), 'Use high contrast surfaces and focus.', look.highContrast],
+      ['motion', 'Reduce motion', onoff(look.reduceMotion), 'Disable animated transitions.', look.reduceMotion],
+      ['swapab', 'Swap A and B', onoff(look.swapAB), 'Swap the controller select and back labels.', look.swapAB],
+    ];
+    items.settings.unshift(...lookRows.map(([id, name, subtitle, description, toggle]) => ({ id: 'action:' + id, kind: 'action', name, subtitle, description, kicker: 'Setting', color: '#69aeff', ...(typeof toggle === 'boolean' ? { toggle } : {}) })));
     return {
       shelves: shelves(items),
       sections: [
@@ -116,8 +173,8 @@
         { id: 'utilities', title: 'Utilities' }, { id: 'settings', title: 'Settings' },
       ],
       items,
-      tileSize: 'large',
-      theme: 'dark',
+      ...look,
+      preview: true,
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,
@@ -136,10 +193,20 @@
   }
 
   const ok = (v) => Promise.resolve(v);
+  let prismVolume=10, prismMuted=false;
   window.pywebview = {
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:accent') { look.accent = cycle(["prism","ocean","violet","ember","jade"], look.accent); return ok({ refresh: true }); }
+        if (id === 'action:glow') { look.glow = cycle(["balanced","soft","vivid","off"], look.glow); return ok({ refresh: true }); }
+        if (id === 'action:bgintensity') { look.bgIntensity = cycle(["normal","subtle","vivid"], look.bgIntensity); return ok({ refresh: true }); }
+        if (id === 'action:artfit') { look.artFit = cycle(["fill","fit"], look.artFit); return ok({ refresh: true }); }
+        if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
+        if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
+        if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
+        const toggles = { 'action:dynamicbg': 'dynamicBg', 'action:contrast': 'highContrast', 'action:motion': 'reduceMotion', 'action:swapab': 'swapAB' };
+        if (Object.prototype.hasOwnProperty.call(toggles, id)) { const key = toggles[id]; look[key] = !look[key]; return ok({ refresh: true }); }
         if (id === 'action:menukey') {
           setTimeout(() => window.gn.captured({ live: 'View' }), 600);
           setTimeout(() => window.gn.captured({ live: 'View + Menu' }), 900);
@@ -147,6 +214,9 @@
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id === 'action:restorehidden') return ok({ refresh: false, confirm: { title: 'Restore hidden items?', text: 'Show all hidden games and apps again.', yes: 'Restore', then: 'action:restorehidden-confirm' } });
+        if (id === 'action:restorehidden-confirm') { tiles.forEach(t => { t.hidden = false; }); return ok({ message: 'Hidden items restored.' }); }
+        if (id === 'action:scanfolder') return ok({ open: 'scanfolder', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
         if (id === 'action:pick') return ok({ open: 'pick', refresh: false });
         if (id === 'action:remote' || id === 'action:remote-on') return ok({ open: 'remote', on: true, refresh: false, address: '192.168.1.23:47800', url: 'http://192.168.1.23:47800/#k=sample', qr: REMOTE_QR });
@@ -194,20 +264,24 @@
         setTimeout(() => { window.gn.splash(null); window.gn.restored(id); }, 2500);
         return ok({ splash: t ? t.name : 'Game', refresh: false });
       },
+      menu_state: () => ok({items:[{id:'output',label:'Sound output',cycle:true,value:'Desktop Speakers (sample)'},{id:'volume',label:'Volume',slider:true,level:prismVolume,muted:prismMuted},{id:'media',label:'Media',children:['prev','playpause','next'].map(arg=>({id:'media',arg,label:arg}))},{id:'screenshot',label:'Screenshot'},{id:'captures',label:'Captures'},{id:'resolution',label:'Resolution',cycle:true,value:'1920 × 1080'},{id:'refresh',label:'Refresh rate',cycle:true,value:'60 Hz'},{id:'hdr',label:'HDR',value:'On'},{id:'connections',label:'Network',children:[{id:'open-page',arg:'wifi',label:'Wi-Fi networks'},{id:'open-page',arg:'bluetooth',label:'Bluetooth'}]},{id:'power',label:'Power',children:['sleep','restart','shutdown','lock'].map(id=>({id,label:id,confirm:'Simulate '+id+'?'}))},{id:'desktop',label:'Desktop'}],status:{network:'ethernet',perf:{cpu:2,gpu:1,ram:46}},look}),
+      menu_action: (id,arg) => { if(id==='dismiss'){window.ov.close();return ok({});} if(id==='volume'){if(arg==='mute')prismMuted=!prismMuted;else prismVolume=Math.max(0,Math.min(100,prismVolume+(arg==='up'?5:-5)));return ok({volume:{level:prismVolume,muted:prismMuted}});}return ok(id==='status'?{status:{network:'ethernet',perf:{cpu:2,gpu:1,ram:46}}}:{message:'Simulated: '+id+' '+(arg||'')});},
       status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82 }),
       item_action: (id, action) => {
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
         if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });
         const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+        if (action === 'hide') { t.hidden = true; return ok({ ok: true, message: t.name + ' hidden.', refresh: true }); }
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
         if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
         if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
       },
-      remove: (id) => { const i = tiles.findIndex((t) => t.id === id); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
+      remove: (id) => { const i = tiles.findIndex((t) => t.id === id.replace(/^recent:/, '')); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
         const i = tiles.findIndex((t) => t.id === id);
+        if (i < 0) return ok({ ok: false, message: 'That item no longer exists.' });
         const sec = sectionOf(tiles[i]);
         let j = i + delta;
         while (j >= 0 && j < tiles.length && sectionOf(tiles[j]) !== sec) j += delta;
@@ -219,6 +293,8 @@
         return ok({ ok: true, message: 'Added ' + (name || 'New game') + '.' });
       },
       pick_exe: () => ok('C:\\Games\\Example\\Example.exe'),
+      scan_folder: () => ok({ok: true, token:'sample', games: [{key:'local-example', name:'Example Game', source:'D:\\Games\\Example\\Game.exe', added: false}]}),
+      import_folder_games: keys => { if (keys.includes('local-example') && !tiles.some(t => t.id === 'local-example')) tiles.push({id:'local-example', kind:'program', name:'Example Game', target:'D:\\Games\\Example\\Game.exe', category:'game'}); return ok({ok: true, message:'Local game added.'}); },
       scan_games: () => new Promise((resolve) => setTimeout(() => resolve({ games: [
         { key: 'steam-1001', name: 'Neon Drift', source: 'Steam', added: true },
         { key: 'steam-2040', name: 'Starfall Tactics', source: 'Steam', added: false },

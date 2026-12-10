@@ -259,10 +259,15 @@ class SafeModeTests(unittest.TestCase):
         self.assertIsNone(Api(config_path=self.path, start_threads=False).state()["safeMode"])
 
     def test_chosen_exit_code(self):
+        from gamenow.web_app import Api
         self.api.activate("action:exit")
         self.assertEqual(self.api.exit_code, EXIT_OK)
+        self.assertTrue(self.api._shutdown.is_set())
         self.api.activate("action:safe-restart")
-        self.assertEqual(self.api.exit_code, EXIT_RESTART)
+        self.assertEqual(self.api.exit_code, EXIT_OK)  # a closed instance cannot restart itself
+        fresh = Api(config_path=self.path, start_threads=False, safe_mode=True)
+        fresh.activate("action:safe-restart")
+        self.assertEqual(fresh.exit_code, EXIT_RESTART)
 
 
 if __name__ == "__main__":

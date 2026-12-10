@@ -24,6 +24,8 @@ class SessionMixin:
     # --- actions the page calls ----------------------------------------------------------
 
     def activate(self, item_id: str) -> dict:
+        if self._shutdown.is_set():
+            return {"refresh": False}
         if item_id.startswith("action:"):
             return self._run_action(item_id.split(":", 1)[1])
         if item_id.startswith("pc:"):
@@ -37,7 +39,7 @@ class SessionMixin:
         if item_id.startswith("recent:"):
             tile = self._recent_tile(item_id.split(":", 1)[1])
         else:
-            tile = self._tile(item_id)
+            tile = next((t for t in self._visible_tiles() if t.id == item_id), None)
         if tile is None:
             return {"message": "That item no longer exists.", "refresh": True}
         if self.launching is not None or self.hidden:
@@ -228,6 +230,8 @@ class SessionMixin:
         return {"refresh": False}
 
     def _create_web_window(self, tile: config.Tile) -> None:
+        if self._shutdown.is_set():
+            return
         import webview
 
         jobs: queue.Queue = queue.Queue(maxsize=64)
@@ -245,6 +249,9 @@ class SessionMixin:
             self._toast(f"Could not open {tile.name}: {exc}")
             return
         self._web = web
+        if self._shutdown.is_set():
+            self._close_auxiliary_windows()
+            return
         web.events.loaded += self._on_web_loaded
         web.events.closed += self._on_web_closed
         log.write(f"opened website '{tile.name}'")
@@ -308,7 +315,7 @@ class SessionMixin:
                 jobs.put_nowait(None)
             except queue.Full:
                 pass
-        if self.window is not None:
+        if self.window is not None and not self._shutdown.is_set():
             try:
                 self.window.show()
             except Exception as exc:
@@ -328,15 +335,19 @@ class SessionMixin:
 
     def _on_web_closed(self) -> None:
         """The website window closed some other way (Alt+F4): bring the launcher back."""
-        if self.web_mode:
+        if self.web_mode and not self._shutdown.is_set():
             self._close_web()
 
     def _hide(self) -> None:
+        if self._shutdown.is_set():
+            return
         self.hidden = True
         if self.window is not None:
             self.window.hide()
 
     def _restore(self) -> None:
+        if self._shutdown.is_set():
+            return
         focus, self._focus_after = self._focus_after, None
         if self.watch is not None and self.active_tile is not None:
             self._record_play(self.active_tile.id, self.watch.played)
@@ -351,7 +362,11 @@ class SessionMixin:
             # Reload, then select the tile the app was started from.
             self._run_js("window.gn && window.gn.splash(null); "
                          f"window.gn && window.gn.restored({json.dumps(focus)})")
-        threading.Thread(target=self._load_steam_history, daemon=True).start()
+        def refresh_library():
+            self._load_steam_history()
+            if self._start_threads:
+                self._sync_installed_games()
+        threading.Thread(target=refresh_library, daemon=True).start()
 
     def _hwnd(self, title: str) -> int:
         """Native handle of one of GameNow's own windows, by title."""

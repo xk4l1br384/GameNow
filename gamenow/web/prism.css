@@ -1,0 +1,26 @@
+/* Shared Obsidian Prism tokens. Only the focused surface receives a halo. */
+:root {
+  --prism-cyan:#38bdf8; --prism-violet:#818cf8; --prism-magenta:#e879f9;
+  --prism-focus:#f2f5fa;
+  --prism-fill:linear-gradient(90deg,#22d3ee,#818cf8 65%,#e879f9);
+  --prism-rim:linear-gradient(125deg,rgba(56,189,248,.48),rgba(139,92,246,.30) 55%,rgba(232,121,249,.24) 80%,rgba(255,255,255,.06));
+  --prism-halo:0 0 0 1px rgba(129,140,248,.6),0 0 13px rgba(56,189,248,.35),0 0 21px rgba(129,140,248,.18);
+  --prism-glass:rgba(11,16,26,.88);
+}
+[data-theme="light"] { --prism-focus:#18243a; --prism-halo:0 0 0 1px rgba(10,100,184,.5),0 0 12px rgba(10,100,184,.28); --prism-glass:rgba(242,246,252,.94); }
+[data-contrast="high"] { --prism-focus:#ffd400; --prism-halo:0 0 0 1px #ffd400; --prism-rim:linear-gradient(#fff,#fff); --prism-glass:#000; }
+
+/* Presets are applied at the dashboard and HUD roots, never per tile. */
+[data-accent="ocean"]{--prism-cyan:#22d3ee;--prism-violet:#3b82f6;--prism-magenta:#a5f3fc;}
+[data-accent="violet"]{--prism-cyan:#a78bfa;--prism-violet:#8b5cf6;--prism-magenta:#f0abfc;}
+[data-accent="ember"]{--prism-cyan:#fbbf24;--prism-violet:#f97316;--prism-magenta:#fb7185;}
+[data-accent="jade"]{--prism-cyan:#34d399;--prism-violet:#14b8a6;--prism-magenta:#a3e635;}
+[data-accent]:not([data-contrast="high"]){
+ --prism-fill:linear-gradient(90deg,var(--prism-cyan),var(--prism-violet) 65%,var(--prism-magenta));
+ --prism-rim:linear-gradient(125deg,color-mix(in srgb,var(--prism-cyan) 48%,transparent),color-mix(in srgb,var(--prism-violet) 30%,transparent) 55%,color-mix(in srgb,var(--prism-magenta) 24%,transparent) 80%,rgba(255,255,255,.06));
+ --prism-halo:0 0 0 1px color-mix(in srgb,var(--prism-violet) 60%,transparent),0 0 13px color-mix(in srgb,var(--prism-cyan) 35%,transparent),0 0 21px color-mix(in srgb,var(--prism-violet) 18%,transparent);
+}
+[data-glow="soft"]:not([data-contrast="high"]){--prism-halo:0 0 0 1px color-mix(in srgb,var(--prism-violet) 45%,transparent),0 0 8px color-mix(in srgb,var(--prism-cyan) 23%,transparent);}
+[data-glow="vivid"]:not([data-contrast="high"]){--prism-halo:0 0 0 2px color-mix(in srgb,var(--prism-violet) 80%,transparent),0 0 18px color-mix(in srgb,var(--prism-cyan) 55%,transparent),0 0 28px color-mix(in srgb,var(--prism-magenta) 30%,transparent);}
+[data-glow="off"]:not([data-contrast="high"]){--prism-halo:0 0 0 0 transparent;}
+

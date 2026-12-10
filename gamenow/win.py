@@ -13,6 +13,8 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
 
+from . import preview_mode
+
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -321,6 +323,8 @@ def startup_value() -> str:
 
 
 def set_startup(enabled: bool, command: str = "") -> None:
+    if preview_mode.ENABLED:
+        raise OSError("Startup registration is disabled in the preview.")
     if not IS_WINDOWS:
         return
     import winreg

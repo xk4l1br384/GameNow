@@ -30,7 +30,6 @@
   --shadow: rgba(0, 0, 0, .55);
   --button-bg: #f2f5fa;
   --button-text: #090d14;
-  --wallpaper: none;
 
   /* Spacing: an 8px grid */
   --s-1: calc(8 * var(--px));
@@ -66,6 +65,7 @@
   --card-art-h: calc(var(--card-w) * 9 / 16);
   --card-gap: var(--s-3);
   --art-blur: calc(24 * var(--px));   /* the soft copy of square artwork behind itself */
+  --library-hero: calc(166 * var(--px));
 
   /* Focus */
   --ring: calc(3 * var(--px));
@@ -78,23 +78,6 @@
   --t-section: 220ms;
   --t-bg: 450ms;
   --ease: cubic-bezier(.2, .8, .2, 1);
-}
-
-/* Classic: the earlier look (wallpaper, cyan accent), on the new layout. */
-body[data-theme="dark"] {
-  --bg: #0c1422;
-  --bg-2: #121c2e;
-  --surface: rgba(28, 37, 54, .78);
-  --raised: rgba(52, 66, 92, .9);
-  --line: rgba(255, 255, 255, .12);
-  --accent: #5ee7ff;
-  --on-accent: #04131c;
-  --text: #f4f7fb;
-  --text-2: #c3ccda;
-  --muted: #a6b1c3;
-  --focus-glow: rgba(94, 231, 255, .45);
-  --scrim: rgba(12, 20, 34, .72);
-  --wallpaper: url("wallpaper.jpg");
 }
 
 /* Light */
@@ -177,15 +160,14 @@ svg.ico, .ico svg { fill: none; stroke: currentColor; stroke-linecap: round; str
 @property --glow { syntax: '<color>'; inherits: false; initial-value: #69aeff; }
 
 #bg { position: fixed; inset: 0; z-index: -1; overflow: hidden;
-  background: var(--wallpaper) center / cover no-repeat, radial-gradient(120% 90% at 70% 0%, var(--bg-2), var(--bg) 60%); }
-body[data-theme="dark"] #bg::before { content: ""; position: absolute; inset: 0; background: rgba(5, 7, 13, .35); }
+  background: radial-gradient(120% 90% at 70% 0%, var(--bg-2), var(--bg) 60%); }
 .bg-glow {
   --glow: #69aeff;
-  position: absolute; inset: 0; opacity: .32;
+  position: absolute; inset: 0; opacity: .19;
   background: radial-gradient(60% 70% at 72% 28%, var(--glow), transparent 70%);
   transition: opacity var(--t-bg) ease, --glow var(--t-bg) ease;
 }
-body[data-theme="light"] .bg-glow { opacity: .18; }
+body[data-theme="light"] .bg-glow { opacity: .12; }
 .bg-art {
   position: absolute; top: 0; right: 0; width: 72%; height: 78%;
   background: center / cover no-repeat;
@@ -330,9 +312,18 @@ body[data-theme="light"] .hero-alt { background: rgba(15, 23, 42, .06); }
 .card .art img.cover { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; display: block; }
 /* App logos: centred on a soft glow in the brand colour (black logo backgrounds blend in). */
 /* Always a dark tile: the logos are made for dark backgrounds, whatever the theme. */
-.card .art.logo { background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 28%, #151d2a), #151d2a 75%); }
-.card .art.logo img { height: 74%; width: auto; max-width: 74%; object-fit: contain; mix-blend-mode: lighten; }
-.card .art.icon img { height: 46%; width: auto; object-fit: contain; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .4)); }
+.card .art.logo { background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 16%, #151d2a), #151d2a 75%); }
+/* Absolute image boxes avoid intrinsic CSS grid track sizing from the 512px stock PNGs.
+   The image is centered and bounded in both axes, independently of viewport and card ratio. */
+.card .art.logo > img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 88%; height: 88%; max-width: none; object-fit: contain; object-position: center; mix-blend-mode: lighten; }
+/* These two square source images contain wide wordmarks with large blank top/bottom
+   margins. Scale by card width instead, clipping only that empty space on 16:9 shelves.
+   Visible Plex artwork occupies ~46% of source height; Music ~16%, so both fit. */
+.card .art.logo > img[src="stock/stock-plex.png"] { width: 78%; height: auto; }
+.card .art.logo > img[src="stock/stock-ytmusic.png"] { width: 84%; height: auto; }
+.card .art.icon > img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 58%; height: 58%; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .4)); }
 .card .art.icon { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 26%, var(--surface)), var(--surface)); }
 .card .art .glyph { font-size: calc(54 * var(--px)); font-weight: 700; color: var(--text); opacity: .9; }
 .card .art.glyph-art { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 34%, var(--surface)), var(--surface)); }
@@ -413,11 +404,19 @@ body[data-size="small"] { --card-w: calc(236 * var(--px)); }
 .shelf { margin-bottom: var(--s-3); opacity: .55; transition: opacity var(--t-section) ease; }
 .shelf.active { opacity: 1; }
 .shelf-head { display: flex; align-items: baseline; gap: var(--s-2); padding: 0 var(--margin-x); }
-.shelf-pos { margin-left: auto; display: none; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--fs-meta); }
-.shelf.active .shelf-pos { display: inline-flex; }
-.shelf-pos .dots { display: inline-flex; gap: calc(6 * var(--px)); }
-.shelf-pos .dots i { width: calc(7 * var(--px)); height: calc(7 * var(--px)); min-width: 5px; min-height: 5px; border-radius: 50%; background: var(--line-strong); }
-.shelf-pos .dots i.on { background: var(--text); }
+.shelves.has-rail .shelves-view { right: var(--s-8); }
+.shelves.has-rail .shelf .row { padding-right: var(--s-3); }
+/* One fixed rail outside the scrolling content and mask; follows vertical navigation. */
+.shelf-pos { position: absolute; right: var(--s-1); top: 50%; transform: translateY(-50%);
+  width: var(--s-6); max-height: 92%; display: flex; flex-direction: column; align-items: center;
+  gap: var(--s-1); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; pointer-events: none; }
+.shelf-pos .pos-text { white-space: nowrap; flex: none; font-weight: 600; }
+.shelf-pos .dots { display: flex; flex-direction: column; align-items: center; gap: calc(7 * var(--px)); min-height: 0; overflow: hidden; }
+.shelf-pos .dots i { display: block; width: max(5px, calc(7 * var(--px))); height: max(5px, calc(7 * var(--px)));
+  min-height: 2px; flex-shrink: 1; border-radius: var(--r-pill);
+  background: var(--muted); opacity: .72; transition: height var(--t-focus), opacity var(--t-focus), background-color var(--t-focus); }
+.shelf-pos .dots i.on { height: max(13px, calc(22 * var(--px))); flex-shrink: 0; background: var(--focus); opacity: 1; }
+body[data-contrast="high"] .shelf-pos .dots i { opacity: 1; }
 .shelf .row { margin: 0; padding: var(--s-2) var(--margin-x) var(--s-1); }
 .shelf-cue { display: none; }
 
@@ -726,3 +725,87 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 .amb-clock { font-size: calc(84 * var(--px)); font-weight: 300; letter-spacing: -.02em; }
 .amb-caption b { font-size: var(--fs-page); font-weight: 700; }
 .amb-caption span { font-size: var(--fs-body); color: rgba(255, 255, 255, .78); }
+
+/* Obsidian Games library: compact selection details above a scrollable portrait grid. */
+.stage.games .hero { flex-basis: var(--library-hero); }
+.stage.games .hero-body { padding-top: 0; }
+.stage.games #heroTitle { font-size: var(--fs-page); margin: var(--s-1) 0; }
+.stage.games .hero-sub { margin-bottom: var(--s-1); -webkit-line-clamp: 1; }
+.stage.games .hero-actions > * { height: calc(42 * var(--px)); }
+.stage.games .hero-actions { gap: var(--s-1); }
+.stage.games .row-head { align-items: center; flex-wrap: wrap; }
+.library-tools { display: flex; gap: var(--s-1); margin-left: auto; flex-wrap: wrap; }
+.library-tool { border: 1px solid var(--line-strong); border-radius: var(--r-2);
+  padding: var(--s-1) var(--s-2); color: var(--text-2); background: var(--surface);
+  font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+.library-tool.focus, .library-tool:focus-visible, .hero-alt:focus-visible, .play:focus-visible {
+  outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+.library-tool.focus { background: var(--raised); color: var(--text); }
+.library-tool.pressed { transform: scale(.97); }
+#row.library-grid { display: grid; grid-template-columns: repeat(var(--columns, 7), minmax(0, 1fr));
+  align-content: start; align-items: start; flex: 1; min-height: 0; overflow: auto;
+  gap: var(--s-3); margin: 0 calc(-1 * var(--s-2)); padding: var(--s-3) var(--s-2) var(--s-4);
+  scroll-padding: var(--s-3); }
+.row-panel.home > #row.library-grid, .row-panel.settings > #row.library-grid { display: none; }
+#row.library-grid .card { width: 100%; min-width: 0; }
+#row.library-grid .card .art { height: auto; aspect-ratio: 2 / 3; }
+#row.library-grid .card.focus { transform: scale(1.025); }
+#row.library-grid .empty { grid-column: 1 / -1; }
+#row.app-row .card { flex-basis: calc(200 * var(--px)); width: calc(200 * var(--px)); }
+#row.app-row .card .art { height: auto; aspect-ratio: 1 / 1; }
+body[data-size="small"] #row.app-row .card { flex-basis: calc(158 * var(--px)); width: calc(158 * var(--px)); }
+.card-favourite { position: absolute; right: var(--s-1); top: var(--s-1); border-radius: var(--r-pill);
+  background: rgba(9, 13, 20, .86); color: #fbbf24; font-size: var(--fs-body); padding: 2px var(--s-1); }
+body[data-motion="reduce"] .card.focus, body[data-motion="reduce"] #row.library-grid .card.focus { transform: none; }
+@media (prefers-reduced-motion: reduce) { .card.focus, #row.library-grid .card.focus { transform: none; } }
+
+/* Home: a cinematic hero with more room for the next content shelf. */
+.stage.home .hero { flex-basis: calc(344 * var(--px)); }
+.stage.home .shelves { --card-w: calc(284 * var(--px)); --card-art-h: calc(var(--card-w) * 9 / 16); }
+body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); }
+.stage.home .shelf:not(.active) { opacity: .78; }
+.stage.home .shelf.active .shelf-head h3 { color: var(--text); }
+.stage.home .shelf-track { padding-top: var(--s-2); }
+.stage.home .shelves-view {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 94%, transparent 100%);
+          mask-image: linear-gradient(to bottom, #000 0, #000 94%, transparent 100%);
+}
+body[data-contrast="high"] .stage.home .shelves-view { mask-image: none; -webkit-mask-image: none; }
+body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); }
+.stage.home .hero-body { padding-bottom: var(--s-2); max-width: min(calc(1000 * var(--px)), 57vw); }
+.hero-icon.stock-brand { width: min(31vw, calc(480 * var(--px))); height: 84%; top: 50%;
+  transform: translateY(-50%); background: transparent; border: none; box-shadow: none; overflow: hidden; }
+.hero-icon.stock-brand img { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; object-position: center; mix-blend-mode: lighten; }
+.hero-icon.stock-brand img[src="stock/stock-plex.png"],
+.hero-icon.stock-brand img[src="stock/stock-ytmusic.png"] { inset: auto; left: 50%; top: 50%;
+  width: 94%; height: auto; transform: translate(-50%, -50%); }
+body[data-theme="light"] .hero-icon.stock-brand { background: #151d2a; border-radius: var(--r-3); }
+body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2px solid #fff; }
+body[data-preview="yes"] .brand::after {
+  content: "CHATGPT"; font-size: var(--fs-meta); color: var(--accent);
+  font-weight: 650; letter-spacing: .04em;
+}
+
+/* Six sections still fit at television scaling. Use less tab padding, not smaller text. */
+.tabs .tab { padding-inline: var(--s-2); }
+
+/* Shared Prism rim: keep existing controller focus semantics and scaling. */
+.card.focus .art{outline-color:var(--prism-focus);box-shadow:var(--prism-halo),0 18px 44px var(--shadow);}
+.tab.focus,.set-row.focus,.options .option.focus,.modal-card .field.focus,.picker-item.focus,
+.modal-actions button.focus,.osk-key.focus,.osk-key.primary.focus,.library-tool.focus{
+ outline:var(--ring) solid var(--prism-focus);outline-offset:1px;box-shadow:var(--prism-halo);
+}
+.library-tool:focus-visible,.hero-alt:focus-visible,.play:focus-visible{outline-color:var(--prism-focus);box-shadow:var(--prism-halo);}
+body.prism-open .hintbar{opacity:0;pointer-events:none;}
+body.prism-open .topbar{z-index:2001;pointer-events:none;}
+
+body[data-accent]:not([data-accent="prism"]):not([data-contrast="high"]){--accent:var(--prism-cyan);}
+body[data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-glow{opacity:.09;}
+body[data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.35;}
+body[data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-glow{opacity:.29;}
+body[data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:1;}
+body[data-theme="light"][data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.15;}
+body[data-theme="light"][data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.45;}
+body[data-artfit="fit"] .card .art img.cover{object-fit:contain;object-position:center;}
+

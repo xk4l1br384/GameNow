@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, log, supervision, system, updater, win
+from . import config, log, preview_mode, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .api import Api, MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.common import (  # noqa: F401  (re-exported)
@@ -75,10 +75,19 @@ def self_test(report: Path) -> int:
     check("import webview", lambda: importlib.import_module("webview") and True)
     check("import psutil", lambda: importlib.import_module("psutil") and True)
     for name in ("index.html", "app.js", "nav.js", "osk.js", "search.js", "pick.js", "style.css",
-                 "menu.html", "menu.js", "menu.css", "ccgrid.js", "remote.html", "pad.js"):
+                 "menu.html", "menu.js", "menu.css", "prism.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
-        check("bundled supervisor", lambda: supervision.bundled() is not None)
+        if preview_mode.ENABLED:
+            check("independent ChatGPT directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("no bundled supervisor", lambda: supervision.bundled() is None)
+            check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
+                   ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
+            check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
+                   ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "desktop"))
+                   and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
+        else:
+            check("bundled supervisor", lambda: supervision.bundled() is not None)
         check("SDL3 controllers", _sdl_check)
     check("DPAPI round trip", lambda: secret.reveal(secret.protect("self-test")) == "self-test")
     check("config round trip", _config_round_trip)
@@ -115,8 +124,8 @@ def main() -> None:
     allow_audio_without_click()
     log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
-    safe = supervision.safe_mode()
-    if updater.is_frozen():
+    safe = not preview_mode.ENABLED and supervision.safe_mode()
+    if updater.is_frozen() and not preview_mode.ENABLED:
         updater.wait_for_previous(sys.argv)
         # The previous version is deleted only once this one has proved itself (see
         # Api._become_healthy); a new build's first run also keeps the settings from before it.
@@ -135,16 +144,20 @@ def main() -> None:
     # Plain file URL only: WebView2 on Windows reads "?..." as part of the file name.
     api.index_url = INDEX_HTML.as_uri()
     window = webview.create_window(
-        "GameNow", url=api.index_url, js_api=PageApi(api),
+        LAUNCHER_TITLE, url=api.index_url, js_api=PageApi(api),
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window
     window.events.loaded += api.on_page_loaded
+    window.events.closing += api.on_launcher_closing
+    window.events.closed += api.on_launcher_closed
     # A persistent profile lets WebView2 reuse its data between launches instead of building
     # and deleting a private profile each time. Website sign-ins persist as a result.
     storage = config.APP_DIR / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     webview.start(api.on_started, private_mode=False, storage_path=str(storage))
+    api.on_launcher_closing()
+    log.write("shutdown: webview event loop ended")
     # 0: a chosen exit; 75: restart me (the supervisor does, after an update or safe mode).
     if api.exit_code == supervision.restart_code() and not supervision.supervised():
         _restart_unsupervised()

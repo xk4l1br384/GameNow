@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sys
 
-from . import config, hotkey, launcher, log, profiles, providers, steamstore, stock, supervision, system, updater, win
+from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamstore, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -40,6 +40,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
                  safe_mode: bool = False) -> None:
         self.window = None
+        self._shutdown = threading.Event()
+        self._close_lock = threading.Lock()
         self.path = config_path
         # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
         # (no artwork, Plex, updates, phone remote or library checks) and the page offers ways out.
@@ -70,14 +72,14 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._coop_busy = threading.Lock()
         self.registry = providers.default_registry(win.steam_path)
         self._uri_cache: dict[Path, tuple[float, str | None]] = {}
-        self.startup_on = win.startup_enabled()
+        self.startup_on = not preview_mode.ENABLED and win.startup_enabled()
         self.watch: launcher.RunWatch | None = None
         self.hidden = False
         self.web_mode = False          # True while a website is shown full screen
         self._web = None               # the separate website window, while one is open
         self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
-        self.update_status = "Not checked"
+        self.update_status = "ChatGPT: manual updates" if preview_mode.ENABLED else "Not checked"
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
@@ -97,6 +99,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False
+        self._inline_menu = False
         self._menu_busy = False
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._own_pids: tuple[float, set[int]] = (0.0, set())
@@ -106,17 +109,73 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Recently played (Steam's history, read in the background)
         self._steam_played: dict[str, int] = {}
         self._steam_names: dict[str, str] = {}
+        self._installed_sources: dict[str, set[str]] = {}
+        self._discovery_lock = threading.Lock()
+        self._folder_candidates: dict[str, config.Tile] = {}
+        self._folder_token = ""
         self._plex_init()
         self._pc_init()
         self._remote_init()
         for tile in self.tiles:
             self._queue_icon(tile)
 
+    def on_launcher_closing(self) -> None:
+        """Stop input and new window creation before the main window is destroyed."""
+        self._shutdown.set()
+
+    def _close_auxiliary_windows(self) -> None:
+        # Detach before destroy: a website's closed event must not restore the launcher.
+        with self._close_lock:
+            menu, self.menu = self.menu, None
+            web, self._web = self._web, None
+            jobs, self._web_jobs = self._web_jobs, None
+            self.menu_open = self.web_mode = self._inline_menu = False
+            self.watch = None
+        if jobs is not None:
+            try:
+                jobs.put_nowait(None)
+            except queue.Full:
+                pass
+        for window in (menu, web):
+            if window is not None:
+                try:
+                    window.destroy()
+                except Exception as exc:
+                    log.write(f"shutdown: could not close auxiliary window: {exc}")
+        system.repair_taskbar()
+
+    def on_launcher_closed(self) -> None:
+        self.on_launcher_closing()
+        self.window = None
+        self._close_auxiliary_windows()
+        self._remote_stop()
+        log.write("shutdown: launcher and auxiliary windows closed")
+
+    def request_exit(self) -> None:
+        """Return the bridge response first; then close every owned window, not just Home."""
+        if self._shutdown.is_set():
+            return
+        self.on_launcher_closing()
+        self.exit_code = 0
+
+        def finish():
+            self._close_auxiliary_windows()
+            window = self.window
+            if window is not None:
+                window.destroy()
+
+        if self.window is None:
+            finish()
+            return
+        timer = threading.Timer(0.05, finish)
+        timer.daemon = True
+        timer.start()
+
     def _toast(self, message: str) -> None:
         self._run_js(f"window.gn && window.gn.toast({json.dumps(message)})")
 
     def _run_js(self, script: str) -> None:
-        if self.window is None:
+        if self._shutdown.is_set() or self.window is None:
             return
         try:
             self.window.evaluate_js(script)
@@ -135,7 +194,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         if self.safe_mode:
             log.write("startup: safe mode (only the essentials run)")
             return
-        if self._start_threads and self.settings["remote"]:
+        if self._start_threads and not preview_mode.ENABLED and self.settings["remote"]:
             self._remote_start()
         if self._start_threads:
             threading.Thread(target=self._deferred_start, daemon=True).start()
@@ -145,12 +204,14 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         if not getattr(self, "_logged_page_load", False):
             self._logged_page_load = True
             log.write(f"startup: page loaded after {self._elapsed()}")
-            if self._start_threads and not self.safe_mode and updater.is_frozen():
+            if self._start_threads and not self.safe_mode and updater.is_frozen() and not preview_mode.ENABLED:
                 threading.Thread(target=self._become_healthy, daemon=True).start()
 
     def _become_healthy(self) -> None:
         """After running for a while, this build counts as working: only then is the previous
         version deleted (until then the supervisor can roll back to it)."""
+        if preview_mode.ENABLED:
+            return
         time.sleep(supervision.HEALTHY_AFTER)
         supervision.mark_healthy(BUILD_ID)
         updater.cleanup_old(Path(sys.executable))
@@ -160,6 +221,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def _move_to_supervisor(self) -> None:
         """Sign-in and shell settings from before the supervisor existed start GameNow
         directly; point them at the supervisor so crashes are recovered."""
+        if preview_mode.ENABLED:
+            return
         try:
             if self.startup_on and supervision.SUPERVISOR_EXE.lower() not in win.startup_value().lower():
                 command = supervision.command("startup")
@@ -179,8 +242,12 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         """Icon builds (PowerShell) and the update check (network) wait until the library is
         on screen, so they do not compete with the web view while it starts."""
         self._page_ready.wait(timeout=60)
+        if self._shutdown.is_set():
+            return
         self._load_steam_history()   # fills the Recent shelf; a fraction of a second
-        time.sleep(3)
+        self._sync_installed_games()
+        if self._shutdown.wait(3):
+            return
         threading.Thread(target=self._icon_worker, daemon=True).start()
         threading.Thread(target=self._art_worker, daemon=True).start()
         self._queue_all_art(force=False)
@@ -188,4 +255,5 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         threading.Thread(target=self._pc_loop, daemon=True).start()
         threading.Thread(target=self._check_coop, daemon=True).start()
         threading.Thread(target=self._notice_watch, daemon=True).start()
-        self._check_and_update(True)
+        if not preview_mode.ENABLED:
+            self._check_and_update(True)

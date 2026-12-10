@@ -66,7 +66,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] LB/RB switch sections. From the first row, Up reaches the tabs, and left/right there also switch. Down or A goes back into the row.
 - [ ] The focus ring is easy to see from the sofa on every screen: cards, tabs, Settings rows, dialog options, keyboard keys and Control Centre tiles.
 - [ ] Settings: grouped rows, a switch or value on each, and the description on the right. The last row (Exit GameNow) is fully visible when selected.
-- [ ] Settings → **Theme** cycles Obsidian → Classic → Light. **Dynamic background** Off gives a plain dark background.
+- [ ] Settings → **Theme** cycles Obsidian → Light. **Dynamic background** Off gives a plain dark background.
 - [ ] **Text size** Large and Larger make the text bigger everywhere, Control Centre included. **High contrast** and **Reduce motion** still work.
 - [ ] Control Centre (View + LB + RB) in a game:
   - the slider changes the volume;
@@ -94,3 +94,39 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - **Code signing:** SmartScreen will keep warning about the exe until it is signed. That needs a certificate, and a decision on who holds the key and where CI may use it.
 - **Splitting `web/app.js` into modules:** recommended in the review. It is postponed until the features above are confirmed on the TV, so a large refactor does not mix with first-time validation.
 - **Track name in the quick menu and pairing inside GameNow:** both need Windows Runtime APIs (a new dependency).
+
+## Obsidian refinement checks
+- [ ] Games grid: left/right stay on a row, up/down traverse rows; first-row Up reaches toolbar, toolbar Up reaches tabs. LT/RT skip two rows. Small tile size changes density.
+- [ ] Search, sort and favourites work using only controller, including an empty filter. Sorting never changes saved order; Move only works with My order and All games.
+- [ ] Selection survives section switches and refreshes. Search can find a game hidden by favourites filter. Options works by mouse and controller.
+- [ ] Artwork, progress and favourite status update; reduced motion stops smooth scrolling. Test long libraries and larger text/high contrast at TV resolution.
+- [ ] Legacy Classic/dark preferences migrate to Obsidian and Light remains selectable. With Swap A/B, Control Centre confirmation labels match input. Repeated Enter does not confirm destructive actions.
+
+- [ ] Home: next shelf is discoverable, active card stays visible after moving between shelves, refreshing, resizing, text-size changes and returning from another section. Static/high-contrast mode does not show background art.
+- [ ] Settings: scrolling and focus remain stable while navigating and changing values.
+- [ ] Control Centre: group labels are readable, long confirmation text wraps, navigation retains focus, and a refresh or reopening requires a fresh confirmation.
+
+- [ ] Open the browser preview with 0, 150, and 1000 games; check sorting, focus, missing art, large text, high contrast and reduced motion before testing the real executable. Preview actions are simulated.
+
+## Packaged preview checks
+- [ ] Run packaged self-test and check all results pass. Close production before preview launch. Check preview badge and separate AppData directory; original config, registry entries, supervisor, updater files and taskbar marker untouched.
+- [ ] Test actual Xbox / DualSense navigation, imports, launch and return, Plex sign-in in separate WebView storage; verify disabled actions cannot modify production. Exit preview normally. Do not install it as the shell.
+
+- [ ] Check Netflix, YouTube, Plex and YouTube Music artwork is centered, fully readable and proportionate on Movies & TV / Music shelves and square Apps tiles. Check both tile sizes, 720p through 4K, Light/high contrast, and focus scaling. No changes to game cover cropping.
+
+- [ ] Home shelf position: one vertical indicator stays fixed in the right gutter while active pill moves up/down; count matches shelf selection, no clipping of last card. Test first/last shelf, one shelf, refresh, reduced motion, 720p/4K and large text. Verify streaming hero wordmarks are readable. Confirm ChatGPT executable title and retained preview data.
+
+- [ ] Media: LB/RB and mouse tabs enter the Media view, video/music/Plex shelves appear in fixed order, game/utility cards are excluded, empty shelves are omitted. Select and return from a service, switch between Media/Home/Apps, and check restored focus and vertical position. Confirm no additional login or duplicate library records; check six tabs at 720p and larger text.
+
+- [ ] Bottom Control Centre: open on launcher and while a game/app is active; check correct monitor, taskbar clearance, DPI, 720p/4K, larger text, high contrast and reduced motion. Left/Right changes category; A/Up enters panel; Down at bottom or B returns to dock; B dismisses. Confirm volume, media, submenu and confirmation controls remain correct. Test no-input/empty controls and returning focus. Exclusive fullscreen may not show the overlay; do not inject into game processes.
+- [ ] ChatGPT release assets include renamed exe, hash and packaged self-test. Verify prerelease flag, unique `chatgpt-` tag, and existing production latest release unchanged.
+
+- [ ] Start with installed Steam/Epic/GOG games; compare Games and Jump Back In, hide/restore utilities, uninstall/reinstall and refresh. Verify favourites/artwork retained. Scan local games folder/drive, select actual game EXEs, verify duplicate same-executable prevention and launch/return. Test inaccessible/partial scans and cancellation. No execution during scan.
+
+- [ ] Open/dismiss Control Centre, then quit via Settings; verify both PyInstaller processes disappear and immediate relaunch succeeds. Repeat with Alt+F4 on main window and after opening/closing website. Ensure returning from a game still works and external apps aren't killed. Check compact dock at 720p/1080p/4K and larger text, volume/output row fully reachable. Hide Framepacer from Jump Back In; ensure absent from Games/Home after refresh/restart. Restore hidden items; remove manual app shortcut without deleting app.
+
+- [ ] Prism: test 720p, 1080p, 1440p and 4K, both inline and native fallback. Check compact capsule, caret safe margins, telemetry stacking, bottom-first Audio/Media/Capture/Display/Network, scrollable overflow and remapping. Close via B/menu chord; exact dashboard focus restored and no duplicate hint bar. Verify no orphan process after opening each overlay. Check power confirmations and resolution reversion in non-preview tests only; preview blocks those actions. Browser preview uses F2 to open Prism; menu-preview.html shows full simulated capabilities.
+
+- [ ] Independent full-control build: verify all six supported Prism categories; test Wi-Fi adapter absent/present, Bluetooth pairing handoff, HDR supported/unknown, resolution timeout/Keep, audio and media, application switch and desktop return. Cancel power and close/force-close confirmations first; test real actions only when safe and work is saved. Confirm old library/settings persist, startup/shell/automatic updates stay blocked, and Quit still leaves no process.
+
+- [ ] Appearance: cycle palettes/glow, check both HUD hosts, high contrast, static background, cover fit and persistence after relaunch.

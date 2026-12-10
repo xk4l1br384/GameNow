@@ -3,17 +3,30 @@
 // movement are in ccgrid.js (tested); this file draws them and carries out the actions.
 (function () {
   const CC = window.GN_CC;
-  const $ = (id) => document.getElementById(id);
+  const host = document.getElementById('prism-hud');
+  if (!host) return;
+  const inline = host.dataset.inline === 'yes';
+  const $ = id => host.querySelector('[data-part="' + id + '"]');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const api = () => window.pywebview.api;
+  const api = () => {
+    const bridge = window.pywebview && window.pywebview.api;
+    if (!bridge) return null;
+    return inline ? {state:()=>bridge.menu_state(),action:(id,arg)=>bridge.menu_action(id,arg)} : bridge;
+  };
+  let active = false, poll = null, frame = null, status = {}, previousFocus = null;
 
   let top = [];          // the items from Python
-  let rows = [];         // the Control Centre layout (ccgrid.js)
+  let rows = [];         // the active group's layout (ccgrid.js)
+  let groups = [];
+  let groupIndex = 0;
+  let inPanel = false;
   let pos = { r: 0, c: 0 };
   let sub = null;        // an open submenu: { id, label, items, index }
   let armed = null;      // key of a control waiting for a second A (confirmation)
   let look = {};         // theme and accessibility settings from the launcher
+  let loadSequence = 0;  // ignore older asynchronous snapshots
+  let opening = false;
 
   const ICONS = {
     home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>',
@@ -44,11 +57,6 @@
     wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/>',
     bluetooth: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
     dot: '<circle cx="12" cy="12" r="3"/>',
-    back: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/><path d="M10.5 10v5M13.5 10h1.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/>',
-    fwd: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="M8.5 10h2l-1 2a1.5 1.5 0 1 1-1.4 2M13.5 10h1.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/>',
-    play: '<path d="M7 5l12 7-12 7z"/>',
-    pause: '<path d="M8 5v14M16 5v14"/>',
-    podcast: '<circle cx="12" cy="11" r="2.5"/><path d="M8.5 14.5a5 5 0 1 1 7 0M5.8 17.2a8.8 8.8 0 1 1 12.4 0"/><path d="M12 13.5V21"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.dot}</svg>`;
 
@@ -58,34 +66,47 @@
     reskeep: 'Keep resolution', hdr: 'HDR', home: 'Back to GameNow',
   };
 
-  function clock() {
-    $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  }
-
-  const BATTERY = { full: 4, medium: 3, low: 2, empty: 1 };
-  function renderStatus(status) {
-    const pads = status.pads || [];
-    const parts = pads.map((p) => {
-      const warn = p.battery === 'low' || p.battery === 'empty';
-      const level = p.battery === 'wired' ? '⚡' : BATTERY[p.battery] ? `<i class="bat b${BATTERY[p.battery]}"></i>` : '';
-      return `<span class="${warn ? 'warn' : ''}" aria-label="Controller ${p.slot}: ${esc(p.battery)}">${icon('mode')}` +
-        `${pads.length > 1 ? `<sub>${p.slot}</sub>` : ''}${level}</span>`;
-    });
-    if (status.network === 'wifi') parts.push(`<span aria-label="Wi-Fi${status.signal != null ? ` ${Number(status.signal)}%` : ''}">${icon('wifi')}</span>`);
-    else if (status.network === 'offline') parts.push('<span class="warn">Offline</span>');
-    $('status').innerHTML = parts.join('');
+  function renderStatus(next) {
+    status = next || {};
     const perf = status.perf || {};
-    $('perf').innerHTML = [['CPU', perf.cpu], ['GPU', perf.gpu], ['RAM', perf.ram]]
-      .filter(([, v]) => v != null)
-      .map(([k, v]) => `<span class="${v >= 90 ? 'hot' : ''}">${k} <b>${Number(v)}%</b></span>`).join('');
+    const html = [['CPU',perf.cpu],['GPU',perf.gpu],['RAM',perf.ram]]
+      .filter(([,v]) => v != null && Number.isFinite(Number(v)))
+      .map(([k,v]) => '<span class="' + k.toLowerCase() + '">' + k + ' <b>' + Number(v) + '%</b></span>').join('');
+    if ($('perf').innerHTML !== html) $('perf').innerHTML = html;
+    const network = host.querySelector('.network-readout');
+    if (network) network.textContent = networkText();
+    scheduleAnchor();
+  }
+  function networkText() {
+    return status.network === 'ethernet' ? 'Ethernet · Connected' : status.network === 'wifi' ? 'Wi-Fi · ' + (status.ssid || 'Connected') : status.network === 'offline' ? 'Offline' : 'Network status unavailable';
+  }
+  function scheduleAnchor() {
+    if (!active || frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      const box = host.getBoundingClientRect(), dock = $('dock'), panel = $('panel');
+      const selected = dock.children[groupIndex];
+      if (!selected || !box.width) return;
+      const d = dock.getBoundingClientRect(), b = selected.getBoundingClientRect();
+      const center = b.left+b.width/2-box.left;
+      const margin = Math.max(12,box.width*.015);
+      const a = CC.anchor(center,panel.getBoundingClientRect().width,box.width,margin);
+      panel.style.marginLeft = a.left+'px';
+      panel.style.setProperty('--caret-x',a.caret+'px');
+      const perf = $('perf');
+      $('strip').classList.toggle('stacked',perf.children.length>0 && perf.getBoundingClientRect().width+14>d.left-box.left-margin);
+    });
   }
 
   function applyLook() {
-    const b = document.body.dataset;
-    b.theme = ['obsidian', 'dark', 'light'].includes(look.theme) ? look.theme : 'obsidian';
+    const b = host.dataset;
+    b.theme = look.theme === 'light' ? 'light' : 'obsidian';
     b.text = look.textSize || 'normal';
     b.contrast = look.highContrast ? 'high' : 'normal';
     b.motion = look.reduceMotion ? 'reduce' : 'normal';
+    b.accent = look.accent || 'prism';
+    b.glow = look.glow || 'balanced';
+    scheduleAnchor();
   }
 
   // --- drawing ---------------------------------------------------------------------------
@@ -106,17 +127,6 @@
         `${icon(it.muted ? 'muted' : 'volume')}<div class="bar"><i style="width:${level}%"></i><b style="left:${level}%"></b></div>` +
         `<span class="pct">${it.muted ? 'Muted' : `${level}%`}</span></div>`;
     }
-    if (cell.kind === 'pod') {
-      const name = cell.arg === 'toggle' ? (it.playing ? 'pause' : 'play') : cell.arg;
-      const label = { back: 'Back 10 seconds', fwd: 'Forward 30 seconds', toggle: it.playing ? 'Pause' : 'Play' }[cell.arg];
-      return `<div class="${cls}" ${data} aria-label="${esc(label)}">${icon(name)}</div>`;
-    }
-    if (cell.kind === 'podslider') {
-      const level = Math.max(0, Math.min(100, Number(it.volume) || 0));
-      return `<div class="${cls.replace('podslider', 'slider podslider')}${level ? '' : ' muted'}" ${data} role="slider" aria-valuenow="${level}" aria-label="Podcast volume">` +
-        `${icon(level ? 'volume' : 'muted')}<div class="bar"><i style="width:${level}%"></i><b style="left:${level}%"></b></div>` +
-        `<span class="pct">${level ? `${level}%` : 'Muted'}</span></div>`;
-    }
     if (cell.kind === 'media') {
       return `<div class="${cls}" ${data} aria-label="${esc(it.label)}">${icon(cell.arg)}</div>`;
     }
@@ -128,62 +138,65 @@
     }
     // Tiles: the value where there is one ("60 Hz"), with what it is underneath.
     const name = TILE_TEXT[id] || it.label;
-    const main = isArmed ? 'Press A again' : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
-    const cap = isArmed ? it.confirm : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'reskeep' ? it.hint : '';
-    return `<div class="${cls}" ${data}>${icon(id)}<div class="t"><span class="main">${esc(main)}</span>` +
-      `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
+    const main = isArmed ? `Press ${physicalKey('A')} again` : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
+    const cap = isArmed ? it.confirm + ' · ' + physicalKey('A') + ' again / ' + physicalKey('B') + ' cancel' : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'screenshot' ? 'Save now' : id === 'captures' ? 'Open gallery' : id === 'open-page' ? (it.arg === 'wifi' ? 'Scan & connect' : 'Manage devices') : id === 'reskeep' ? it.hint : '';
+    const glyphName = id === 'open-page' ? it.arg : id === 'captures' ? 'screenshot' : id;
+    return `<div class="${cls}" ${data}>${icon(glyphName)}<div class="t"><span class="main">${esc(main)}</span>` +
+      `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div>${it.cycle ? '<span class="step-arrows" aria-hidden="true">‹ ›</span>' : ''}</div>`;
+  }
+
+  function renderDock() {
+    const dock = $('dock');
+    const html = groups.map((group, i) =>
+      '<button type="button" tabindex="-1" data-group="' + i + '" class="dock-item' +
+      (i === groupIndex ? ' active' : '') + (i === groupIndex && !inPanel ? ' focus' : '') + (group.id === 'power' ? ' power' : '') + '" aria-pressed="' + (i === groupIndex) + '">' +
+      icon(group.icon) + '<span>' + esc(group.label) + '</span></button>').join('');
+    if (dock.innerHTML !== html) dock.innerHTML = html;
+    const selected = dock.children[groupIndex];
+    if (selected) selected.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+    host.dataset.category = groups[groupIndex] ? groups[groupIndex].id : '';
+    scheduleAnchor();
+  }
+
+  function selectGroup(index, enter = false) {
+    groupIndex = CC.clamp(index, groups.length);
+    rows = groups[groupIndex] ? groups[groupIndex].rows : [];
+    pos = CC.primaryPosition(groups[groupIndex]);
+    sub = null;
+    armed = null;
+    inPanel = enter && rows.length > 0;
+    render();
   }
 
   function render() {
+    renderDock();
     if (sub) return renderSub();
+    if (!rows.length) {
+      $('body').textContent = 'No controls available. Press Back to close.';
+      renderHint();
+      return;
+    }
     const app = rows.find((row) => row.some((c) => ['switcher', 'close', 'kill'].includes(c.id)));
     const closeItem = top.find((it) => it.id === 'close');
     const appName = closeItem ? closeItem.label.replace(/^Close /, '') : '';
-    let firstTile = true;
-    $('body').innerHTML = rows.map((row, r) => {
-      const cells = row.map((cell, c) => cellHtml(cell, r === pos.r && c === pos.c)).join('');
+    const category = groups[groupIndex] && groups[groupIndex].id;
+    const info = category === 'media' ? '<div class="readout">' + icon('playpause') + '<div><b>Media controls</b><small>Track information not connected</small></div></div>' : category === 'connections' ? '<div class="readout">' + icon('connections') + '<b class="network-readout">' + esc(networkText()) + '</b></div>' : '';
+    $('body').innerHTML = info + rows.map((row, r) => {
+      const cells = row.map((cell, c) => cellHtml(cell, inPanel && r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
-      if (row[0].kind === 'pod') return podHead(row[0].item) + html;
-      if (row[0].kind === 'podslider') return `${html}</section>`;
-      if (row[0].kind === 'slider') return `<div class="cc-label">${top.some((it) => it.id === 'podcast') ? 'System volume' : 'Volume'}</div>${html}`;
+      if (row[0].kind === 'slider' || row[0].kind === 'media') return html;
       if (row === app) {
         const title = appName ? `Running: <b>${esc(appName)}</b>` : 'Apps';
         // The question being confirmed, in full, under the buttons.
         const waiting = row.find((c) => c.key === armed);
-        const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press A again to confirm, B to cancel.</p>` : '';
+        const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.</p>` : '';
         return `<section class="cc-app"><h4>${title}</h4>${html}${ask}</section>`;
       }
-      if (row[0].kind === 'tile' && firstTile) { firstTile = false; return `<div class="cc-tiles-start"></div>${html}`; }
       return html;
     }).join('');
     const focused = $('body').querySelector('.focus');
     if (focused) focused.scrollIntoView({ block: 'nearest' });
     renderHint();
-  }
-
-  // The podcast playing: artwork, what it is, how far along. Its controls follow.
-  function clockOf(seconds) {
-    const s = Math.max(0, Math.floor(Number(seconds) || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = String(s % 60).padStart(2, '0');
-    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-  }
-  // Podcast artwork that can't be fetched shows the podcast icon instead of a broken image.
-  document.addEventListener('error', (e) => {
-    const img = e.target;
-    if (img instanceof HTMLImageElement && img.closest('.pod-head')) {
-      img.outerHTML = `<span class="pod-art">${icon('podcast')}</span>`;
-    }
-  }, true);
-  function podHead(it) {
-    const pct = it.duration ? Math.min(100, Math.round((it.position / it.duration) * 100)) : 0;
-    return '<section class="cc-pod"><div class="pod-head">' +
-      (it.art ? `<img src="${esc(it.art)}" alt="">` : `<span class="pod-art">${icon('podcast')}</span>`) +
-      `<div class="t"><span class="cap">${it.playing ? 'Podcast playing' : 'Podcast paused'}</span>` +
-      `<span class="main">${esc(it.label)}</span><span class="cap">${esc(it.value || '')}</span>` +
-      `<div class="pod-bar"><i style="width:${pct}%"></i></div>` +
-      `<span class="cap">${clockOf(it.position)}${it.duration ? ` / ${clockOf(it.duration)}` : ''}</span></div></div>`;
   }
 
   function renderSub() {
@@ -192,7 +205,7 @@
       const key = `sub:${i}`;
       const isArmed = armed === key;
       const cls = ['cc-cell', 'sub-item', i === sub.index ? 'focus' : '', isArmed ? 'armed' : '', it.danger ? 'danger' : ''].filter(Boolean).join(' ');
-      const cap = isArmed ? `${it.confirm} Press A again to confirm.` : it.hint || '';
+      const cap = isArmed ? `${it.confirm} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.` : it.hint || '';
       const ic = ICONS[it.id] ? it.id : ICONS[it.arg] ? it.arg : 'dot';
       return `<div class="${cls}" data-sub="${i}">${icon(ic)}<div class="t"><span class="main">${esc(it.label)}</span>` +
         `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
@@ -202,31 +215,62 @@
     renderHint();
   }
 
-  function glyph(key) {
-    const swap = look.swapAB && (key === 'A' || key === 'B') ? (key === 'A' ? 'B' : 'A') : key;
-    return `<span class="pad">${esc(swap)}</span>`;
+  // Pure focus movement does not rebuild the controls or reset their scroll positions.
+  function updateFocus() {
+    const body = $('body');
+    const old = body.querySelector('.focus');
+    const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
+    const next = Array.from(body.querySelectorAll(sub ? '[data-sub]' : '[data-key]')).find((el) =>
+      sub ? Number(el.dataset.sub) === sub.index : cell && el.dataset.key === cell.key);
+    if (old && old !== next) old.classList.remove('focus');
+    if (next) { next.classList.add('focus'); next.scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
+    renderHint();
   }
+
+  function physicalKey(key) {
+    return look.swapAB && (key === 'A' || key === 'B') ? (key === 'A' ? 'B' : 'A') : key;
+  }
+  function glyph(key) { return `<span class="pad">${esc(physicalKey(key))}</span>`; }
   function renderHint() {
     const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
-    const parts = [[glyph('A'), 'Select']];
-    if (cell && (cell.kind === 'slider' || cell.kind === 'podslider')) parts.push([glyph('◀▶'), 'Adjust']);
-    parts.push([glyph('B'), sub ? 'Back' : 'Close']);
-    $('hint').innerHTML = parts.map(([g, label]) => `<span class="h">${g}${esc(label)}</span>`).join('');
+    const parts = [[glyph('A'), armed ? 'Confirm' : 'Select']];
+    if (inPanel && cell && (cell.kind === 'slider' || cell.item.cycle)) parts.push([glyph('◀▶'), 'Adjust']);
+    parts.push([glyph('B'), armed ? 'Cancel' : inPanel ? 'Back' : 'Close']);
+    if (inPanel && cell && cell.kind === 'slider') parts.push([glyph('Y'), 'Mute']);
+    if (!inPanel) {
+      parts.length = 0;
+      parts.push([glyph('◀▶'), 'Choose category'], [glyph('A'), 'Open'], [glyph('B'), 'Close']);
+    }
+    const html = parts.map(([g, label]) => `<span class="h">${g}${esc(label)}</span>`).join('');
+    if ($('hint').innerHTML !== html) $('hint').innerHTML = html;
   }
 
   // --- data and actions -------------------------------------------------------------------
 
   async function load(keep) {
-    const state = await api().state();
+    const sequence = ++loadSequence;
+    let state;
+    try { state = await api().state(); } catch (err) {
+      if (active && sequence === loadSequence) { opening = false; flash('Could not load controls. Close and reopen the menu.'); }
+      return;
+    }
+    if (!active || sequence !== loadSequence) return;
+    opening = false;
+    armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
+    const groupId = keep && groups[groupIndex] ? groups[groupIndex].id : 'audio';
     top = state.items || [];
     look = state.look || look;
     applyLook();
-    rows = CC.layout(top);
-    pos = (key && CC.find(rows, key)) || { r: 0, c: 0 };
+    groups = CC.dockGroups(top);
+    const nextGroup = groups.findIndex(g => g.id === groupId);
+    groupIndex = nextGroup >= 0 ? nextGroup : 0;
+    rows = groups[groupIndex] ? groups[groupIndex].rows : [];
+    if (!keep || nextGroup < 0 || !rows.length) inPanel = false;
+    pos = (key && CC.find(rows, key)) || CC.primaryPosition(groups[groupIndex]);
     if (sub) {
       const fresh = top.find((it) => it.id === sub.id);
-      if (keep && fresh && fresh.children && fresh.children.length) sub = { ...sub, items: fresh.children, index: Math.min(sub.index, fresh.children.length - 1) };
+      if (keep && fresh && fresh.children && fresh.children.length) sub = { ...sub, items: fresh.children, index: CC.submenuIndex(sub.items, sub.index, fresh.children) };
       else sub = null;
     }
     renderStatus(state.status || {});
@@ -234,19 +278,18 @@
   }
 
   function act(id, arg) {
+    if (!active || !api()) return Promise.resolve();
+    const generation = loadSequence;
     return api().action(id, arg || '').then((r) => {
+      if (!active || generation !== loadSequence) return;
       if (r && r.volume) {   // update the bar in place, no reload
         const it = top.find((x) => x.id === 'volume');
         if (it) { Object.assign(it, r.volume); render(); }
       }
-      if (r && r.podcast) {   // the podcast's new state, drawn in place
-        const it = top.find((x) => x.id === 'podcast');
-        if (it) { Object.assign(it, r.podcast); render(); }
-      }
       if (r && r.status) renderStatus(r.status);
       if (r && r.message) flash(r.message);
       if (r && r.refresh) return load(true);
-    });
+    }).catch(() => { if (active && generation === loadSequence) flash('Control unavailable. Please try again.'); });
   }
 
   function pressed() {
@@ -260,8 +303,6 @@
     const it = cell.item;
     pressed();
     if (cell.kind === 'slider') return act('volume', 'mute');
-    if (cell.kind === 'pod') return act('podcast', cell.arg);
-    if (cell.kind === 'podslider') return act('podcast', 'mute');
     if (cell.kind === 'media') return act(cell.id, cell.arg);
     if (it.children) {
       sub = { id: it.id, label: it.label, items: it.children, index: 0 };
@@ -285,29 +326,50 @@
   }
 
   function onInput(name) {
+    if (!active) return;
+    if (inline && window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    if (name === 'menu') return act('dismiss');
+    if (opening) { if (name === 'b') act('dismiss'); return; }
+    if (!inPanel) {
+      if (name === 'left' || name === 'right') {
+        const next = groups.length ? (groupIndex + (name === 'left' ? -1 : 1) + groups.length) % groups.length : 0;
+        if (next !== groupIndex) selectGroup(next);
+      } else if ((name === 'up' || name === 'a') && rows.length) {
+        inPanel = true; pos = CC.primaryPosition(groups[groupIndex]); render();
+      } else if (name === 'b') act('dismiss');
+      return;
+    }
     if (sub) {
       if (name === 'up' || name === 'down') {
         sub.index = Math.min(Math.max(sub.index + (name === 'up' ? -1 : 1), 0), sub.items.length - 1);
+        const wasArmed = armed !== null;
         armed = null;
-        render();
+        if (wasArmed) render(); else updateFocus();
       } else if (name === 'a') activateSub();
       else if (name === 'b') { if (armed) { armed = null; render(); } else closeSub(); }
       return;
     }
     const cell = rows[pos.r] && rows[pos.r][pos.c];
+    if (cell && cell.kind === 'slider' && name === 'y') return act('volume', 'mute');
+    if (cell && cell.item.cycle && (name === 'left' || name === 'right')) return act(cell.id, name === 'left' ? 'prev' : 'next');
     if (cell && cell.kind === 'slider' && (name === 'left' || name === 'right')) {
       return act('volume', name === 'left' ? 'down' : 'up');
     }
-    if (cell && cell.kind === 'podslider' && (name === 'left' || name === 'right')) {
-      return act('podcast', name === 'left' ? 'vol-down' : 'vol-up');
-    }
     if (['up', 'down', 'left', 'right'].includes(name)) {
+      if (name === 'down' && pos.r === rows.length - 1) {
+        inPanel = false; armed = null; render(); return;
+      }
       const next = CC.move(rows, pos, name);
-      if (next.r !== pos.r || next.c !== pos.c) { pos = next; armed = null; render(); }
+      if (next.r !== pos.r || next.c !== pos.c) {
+        pos = next;
+        const wasArmed = armed !== null;
+        armed = null;
+        if (wasArmed) render(); else updateFocus();
+      }
     } else if (name === 'a') {
       if (cell) activateCell(cell);
     } else if (name === 'b') {
-      if (armed) { armed = null; render(); } else act('dismiss');
+      if (armed) { armed = null; render(); } else { inPanel = false; render(); }
     }
   }
 
@@ -322,21 +384,45 @@
   // --- mouse and keyboard -------------------------------------------------------------------
 
   $('body').addEventListener('click', (ev) => {
+    if (opening) return;
+    if (!inPanel) { const el = ev.target.closest('[data-key]'); if (!el) return; const found = CC.find(rows, el.dataset.key); if (!found) return; inPanel = true; pos = found; render(); return; }
     if (ev.target.closest('.sub-head')) return closeSub();
     const subEl = ev.target.closest('[data-sub]');
-    if (subEl && sub) { sub.index = Number(subEl.dataset.sub); return activateSub(); }
+    if (subEl && sub) {
+      const index = Number(subEl.dataset.sub);
+      if (index !== sub.index) {
+        const wasArmed = armed !== null;
+        armed = null;
+        sub.index = index;
+        if (wasArmed) render(); else updateFocus();
+      }
+      return activateSub();
+    }
     const el = ev.target.closest('[data-key]');
     if (!el) return;
     const found = CC.find(rows, el.dataset.key);
     if (!found) return;
-    pos = found;
+    if (found.r !== pos.r || found.c !== pos.c) {
+      const wasArmed = armed !== null;
+      armed = null;
+      pos = found;
+      if (wasArmed) render(); else updateFocus();
+    }
     activateCell(rows[pos.r][pos.c]);
   });
-  document.addEventListener('keydown', (ev) => {
-    const name = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-      Enter: 'a', Escape: 'b', Backspace: 'b' }[ev.key];
-    if (name) { ev.preventDefault(); onInput(name); }
+  $('dock').addEventListener('click', (ev) => {
+    if (opening) return;
+    const el = ev.target.closest('[data-group]');
+    if (el) selectGroup(Number(el.dataset.group), true);
   });
+  document.addEventListener('keydown', (ev) => {
+    if (!active) return;
+    const name = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+      Enter: 'a', Escape: 'b', Backspace: 'b', y: 'y', Y: 'y' }[ev.key];
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (name && !(ev.repeat && ['a','b','y'].includes(name))) onInput(name);
+  }, true);
+  window.addEventListener('resize', scheduleAnchor);
 
   // A short note under the header, e.g. when Windows refused a change.
   let flashTimer = null;
@@ -345,22 +431,43 @@
     $('note').classList.add('show');
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => $('note').classList.remove('show'), 4000);
+    scheduleAnchor();
   }
 
-  // CPU / GPU / RAM refresh while the menu is open.
-  setInterval(() => {
-    if (document.hidden || !window.pywebview || !api()) return;
-    api().action('status', '').then((r) => { if (r && r.status) renderStatus(r.status); }).catch(() => {});
-  }, 3000);
-
-  window.ov = {
-    onInput,
-    open: () => { armed = null; sub = null; pos = { r: 0, c: 0 }; clock(); load(false); },
-    reload: () => load(true),
-  };
-  clock();
-  setInterval(clock, 10000);
-  const start = () => load(false);
-  if (window.pywebview && window.pywebview.api) start();
-  else window.addEventListener('pywebviewready', start);
+  function close() {
+    const wasActive = active;
+    active=false; opening=false; loadSequence++;
+    clearInterval(poll); poll=null; clearTimeout(flashTimer);
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame=null; host.hidden=true; host.dataset.category='';
+    if (inline) {
+      document.body.classList.remove('prism-open');
+      if (wasActive && previousFocus && previousFocus.isConnected) previousFocus.focus({preventScroll:true});
+      previousFocus=null;
+      if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    }
+  }
+  function open() {
+    if (active) return;
+    previousFocus=inline ? document.activeElement : null;
+    active=true; host.hidden=false;
+    host.tabIndex=-1; host.focus({preventScroll:true});
+    if (inline) {
+      document.body.classList.add('prism-open');
+      if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    }
+    armed=null; sub=null; top=[]; rows=[]; groups=[]; groupIndex=0;
+    pos={r:0,c:0}; inPanel=false; opening=true;
+    $('dock').innerHTML=''; $('perf').innerHTML=''; $('note').classList.remove('show');
+    $('body').textContent='Loading controls…'; renderHint();
+    clearInterval(poll);
+    poll=setInterval(()=>{
+      if (!active || !api()) return;
+      const generation=loadSequence;
+      api().action('status','').then(r=>{if(active && generation===loadSequence && r && r.status)renderStatus(r.status);}).catch(()=>{});
+    },3000);
+    load(false);
+  }
+  window.ov={onInput,open,close,isOpen:()=>active,reload:()=>{if(active)load(true);}};
+  if (!inline && host.dataset.demo==='yes') open();
 })();

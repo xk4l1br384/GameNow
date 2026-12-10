@@ -127,8 +127,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   keep one layout. Type sizes have a pixel floor and are multiplied by `--ts` (Settings → Text
   size).
   - The tokens are declared on `:root, body`, because `body[data-text]` changes `--ts` on body.
-  - Themes override the tokens: `body[data-theme]` is obsidian (default), dark (shown as
-    Classic) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
+  - Themes override the tokens: `body[data-theme]` is obsidian (default) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
   - `menu.css` repeats the token set for the Control Centre window (a 560×1000 reference).
 - **Page layout.** `index.html` is laid out as:
   - a background (`#bg`: a colour glow plus two crossfading art layers, with
@@ -245,3 +244,11 @@ When supervised, the install exits with code 75.
 | `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,370 lines, including the podcast player), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
+
+**Obsidian refinement:** `nav.js` owns the Games library projection, grid/toolbar navigation and card signatures. `app.js` recomputes the projection on data/filter changes, remembers selected IDs on section changes and refreshes, and retains section-card DOM when its rendering signature is unchanged. `zone: 'tools'` identifies the toolbar; saved game ordering remains backend-owned. No new bridge methods or dependencies.
+
+Home and Settings retain DOM references to the focused item; Home updates only old/new focused cards and active shelf markers. Control Centre uses targeted focus updates on normal movement and rebuilds when data or confirmation state changes. Its load sequence rejects superseded snapshots and refreshes clear pending confirmations.
+
+Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
+
+Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no new overlay process, injection, or backend action. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.

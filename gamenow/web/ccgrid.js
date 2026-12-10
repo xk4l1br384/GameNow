@@ -43,6 +43,58 @@
     return rows;
   }
 
+  // Project actual backend controls into the six Prism categories. Secondary controls
+  // stay reachable via Running app or More, with no fabricated actions.
+  function dockGroups(items) {
+    const map = new Map((items || []).map(it => [it.id, it]));
+    const used = new Set(['dismiss']);
+    const groups = [];
+    const cell = (item, kind = 'tile', key = item.id) =>
+      ({ key, id: item.id, arg: item.arg || '', kind, item });
+    const take = id => {
+      const item = map.get(id);
+      if (item) used.add(id);
+      return item;
+    };
+    const row = (...ids) => ids.map(take).filter(Boolean).map(it => cell(it));
+    const children = id => {
+      const item = take(id);
+      if (!item) return [];
+      if (!Array.isArray(item.children) || !item.children.length) return [cell(item)];
+      return item.children.map(ch => cell(ch, 'tile', ch.arg ? ch.id + ':' + ch.arg : ch.id));
+    };
+    const add = (id, label, icon, rows, primary) => {
+      rows = rows.filter(r => r.length);
+      if (rows.length) groups.push({ id, label, icon, rows, primary });
+    };
+    const running = ['home','switcher','close','kill'].map(take).filter(Boolean);
+    add('apps','Running app','switcher',layout(running),'home');
+    const output = row('output');
+    const vol = take('volume');
+    add('audio','Audio','volume',[output,vol ? [cell(vol,'slider')] : []],'volume');
+    const media = take('media');
+    add('media','Media','playpause',media ? layout([media]) : [],'media:playpause');
+    add('capture','Capture','screenshot',[row('screenshot','captures')],'screenshot');
+    const keep = row('reskeep'), res = row('resolution'), display = row('refresh','hdr');
+    add('display','Display','resolution',[keep,res,display],keep.length ? 'reskeep' : 'refresh');
+    add('connections','Network','connections',[children('connections')],'open-page:wifi');
+    const power = children('power'), lock = power.filter(c => c.id === 'lock');
+    const desktop = row('desktop');
+    const rest = (items || []).filter(it => !used.has(it.id));
+    // Lock and other existing secondary controls live in More, keeping Power a one-row ribbon.
+    add('more','More','dot',layout(rest).concat(lock.length ? [lock] : []),null);
+    add('power','Power','power',[power.filter(c => c.id !== 'lock').concat(desktop)],'sleep');
+    return groups;
+  }
+  function primaryPosition(group) {
+    if (!group || !group.rows.length) return {r:0,c:0};
+    return find(group.rows,group.primary) || {r:group.rows.length-1,c:0};
+  }
+  function anchor(center,width,viewport,margin) {
+    const left = Math.max(margin,Math.min(center-width/2,viewport-width-margin));
+    return {left,caret:Math.max(16,Math.min(width-16,center-left))};
+  }
+
   function clamp(i, n) { return Math.min(Math.max(i, 0), Math.max(0, n - 1)); }
 
   function move(rows, pos, dir) {
@@ -70,7 +122,16 @@
     return null;
   }
 
-  const api = { layout, move, find, TILE_ORDER };
+  // Index is not identity: app switcher and notification children can be reordered on refresh.
+  function submenuIndex(previous, index, next) {
+    const old = (previous || [])[index];
+    const list = next || [];
+    if (!old) return clamp(index, list.length);
+    const match = list.findIndex((it) => it.id === old.id && String(it.arg || '') === String(old.arg || '') && it.label === old.label);
+    return match >= 0 ? match : clamp(index, list.length);
+  }
+
+  const api = { layout, move, find, submenuIndex, TILE_ORDER, dockGroups, clamp, primaryPosition, anchor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_CC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -34,9 +34,10 @@ class ApiTests(unittest.TestCase):
         # pywebview exposes every public attribute of the js_api object to the page, recursively.
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
-        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "import_games", "remove", "move", "item_action",
+        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games",
+                                  "scan_folder", "import_folder_games", "import_games", "remove", "move", "item_action",
                                   "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add",
-                                  "pocketcasts_login", "podcast_status"})
+                                  "menu_state", "menu_action", "pocketcasts_login", "podcast_status"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)
         self.assertEqual({n for n in dir(menu) if not n.startswith("_")}, {"state", "action"})
@@ -54,7 +55,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(games[0]["name"], "Steam Big Picture")
         self.assertEqual(games[0]["kind"], "tile")
         self.assertEqual({a["id"] for a in state["items"]["utilities"]},
-                         {"action:import", "action:add", "action:pick", "action:stats", "action:captures", "action:storage", "action:art"})
+                         {"action:import", "action:syncgames", "action:restorehidden", "action:scanfolder", "action:add", "action:pick", "action:stats", "action:captures", "action:storage", "action:art"})
         self.assertEqual(state["tileSize"], "large")
 
     def test_add_steam_and_program_go_to_right_sections(self):
@@ -104,13 +105,12 @@ class ApiTests(unittest.TestCase):
     def test_theme_toggle_persists_and_is_in_state(self):
         self.assertEqual(self.api.state()["theme"], "obsidian")
         self.api.activate("action:theme")
-        self.assertEqual(self.api.state()["theme"], "dark")
-        self.assertIn("Classic", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
-        self.assertEqual(config.load_settings(self.path)["theme"], "dark")   # kept after a reload
-        self.api.activate("action:theme")
+        self.assertEqual(self.api.state()["theme"], "light")
+        self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
         self.api.activate("action:theme")
         self.assertEqual(self.api.state()["theme"], "obsidian")
+
 
     def test_dynamic_background_setting(self):
         self.assertTrue(self.api.state()["dynamicBg"])
@@ -154,3 +154,21 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Inline controls share the trusted launcher facade and are unavailable when it is closed.
+class PrismBridgeTests(unittest.TestCase):
+    def test_inline_bridge_rejects_closed_or_native_menu(self):
+        from unittest.mock import Mock
+        api = Mock()
+        api.menu_open = False
+        api._inline_menu = True
+        bridge = PageApi(api)
+        self.assertEqual(bridge.menu_state(), {})
+        self.assertEqual(bridge.menu_action("volume","up"), {})
+        api.menu_open = True
+        api._inline_menu = False
+        self.assertEqual(bridge.menu_action("volume","up"), {})
+        api._inline_menu = True
+        bridge.menu_action("volume","up")
+        api.menu_action.assert_called_once_with("volume","up")
+

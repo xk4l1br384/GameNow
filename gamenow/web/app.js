@@ -92,9 +92,47 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bridge = () => window.pywebview.api;
   const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
-  const navCtx = () => ({ items: data.items, shelves: data.shelves || [],
-    podShelves: (data.podcasts && data.podcasts.shelves) || [] });
+  const LIBRARY_SORTS = [['manual', 'My order'], ['name', 'A–Z'], ['recent', 'Recently played'], ['played', 'Most played']];
+  let librarySort = 0;
+  let libraryFavourites = false;
+  let libraryGames = [];
+  const sectionFocus = new Map();
+  const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
+    ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
+  const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
+  const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [], mediaShelves: data.mediaShelves || [],
+    podShelves: (data.podcasts && data.podcasts.shelves) || [],
+    gridCols: gameColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
+  const currentShelves = () => data ? NAV.shelvesFor(st, navCtx()) : [];
+  const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scrollBehavior = () => reducedMotion() ? 'auto' : 'smooth';
+  function rememberSection() {
+    if (st.moving) return;
+    const it = currentItems()[st.index];
+    const shelf = NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
+    sectionFocus.set(st.section, { id: it && it.id, shelfId: shelf && shelf.id, index: st.index });
+  }
+  function restoreSection() {
+    const saved = sectionFocus.get(st.section);
+    if (!saved) return;
+    if (NAV.isShelfSection(st.section)) {
+      const shelves = currentShelves();
+      const i = shelves.findIndex(sh => sh.id === saved.shelfId);
+      st.shelf = i >= 0 ? i : 0;
+    }
+    const list = currentItems();
+    const i = list.findIndex((it) => it.id === saved.id);
+    st.index = i >= 0 ? i : NAV.clamp(saved.index, list.length);
+  }
+  function focusItem(id) {
+    const bare = String(id).replace(/^recent:/, '');
+    if (libraryFavourites && data.items.games.some((it) => it.id === bare) && !libraryGames.some((it) => it.id === bare)) {
+      libraryFavourites = false;
+      syncLibrary();
+    }
+    return NAV.focusOn(st, navCtx().items, id, currentShelves());
+  }
 
   // --- data ----------------------------------------------------------------------------
 
@@ -128,7 +166,7 @@
   // Settings are shown as grouped rows. The list is put in group order here, so the
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
-    ['Appearance', ['theme', 'dynamicbg', 'size', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -161,8 +199,16 @@
       const fresh = await bridge().state();
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
+      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves);
+      // A presentation-only section: keep the Python library contract and search unchanged.
+      fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media' : id });
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
+      const selected = !st.moving && data ? currentItems()[st.index] : null;
+      const selectedShelf = data && NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
+      const shelfId = selectedShelf && selectedShelf.id;
       data = fresh;
+      document.body.dataset.preview = data.preview ? 'yes' : 'no';
+      syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
@@ -171,15 +217,24 @@
         refreshStatus();
       }
       document.body.dataset.size = data.tileSize || 'large';
-      document.body.dataset.theme = ['obsidian', 'dark', 'light'].includes(data.theme) ? data.theme : 'obsidian';
+      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
+      document.body.dataset.accent = data.accent || 'prism';
+      document.body.dataset.glow = data.glow || 'balanced';
+      document.body.dataset.bgintensity = data.bgIntensity || 'normal';
+      document.body.dataset.artfit = data.artFit || 'fill';
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
-      const n = currentItems().length;
-      st.index = Math.min(st.index, Math.max(0, n - 1));
-      // Shelves come and go (a first favourite, a new category): stay on a real one.
-      if (st.section === 'home') st.shelf = Math.min(st.shelf || 0, Math.max(0, (data.shelves || []).length - 1));
+      if (NAV.isShelfSection(st.section)) {
+        const shelves = currentShelves();
+        const nextShelf = shelfId ? shelves.findIndex(sh => sh.id === shelfId) : -1;
+        st.shelf = nextShelf >= 0 ? nextShelf : NAV.clamp(st.shelf || 0, shelves.length);
+      }
+      const list = currentItems();
+      const selectedIndex = selected ? list.findIndex((it) => it.id === selected.id) : -1;
+      st.index = selectedIndex >= 0 ? selectedIndex : NAV.clamp(st.index, list.length);
+      if (st.section === 'games' && !list.length && st.zone === 'row') st.zone = 'tools';
       render();
       // Safe mode (the supervisor saw GameNow crash repeatedly): offer ways out, once.
       if (data.safeMode && !safeShown && !modal) {
@@ -204,6 +259,7 @@
 
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
+    if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     handle(name);
   }
 
@@ -227,12 +283,17 @@
       return handleModal(name);
     }
     const before = JSON.stringify(st);
+    const oldSection = st.section;
+    const switching = name === 'lb' || name === 'rb' || (st.zone === 'rail' && (name === 'left' || name === 'right'));
+    if (switching) rememberSection();
     const result = NAV.reduce(st, name, navCtx());
     st = result.state;
+    if (switching && st.section !== oldSection) restoreSection();
+    if (st.section === 'games' && !libraryGames.length && st.zone === 'row') st.zone = 'tools';
     if (name === 'a' && result.effects.length) sound('select');
     else if (name === 'b') sound('back');
     else if (JSON.stringify(st) !== before) sound('move');
-    render();
+    if (JSON.stringify(st) !== before || result.effects.length) render();
     if (name === 'a') pressed();
     result.effects.forEach(runEffect);
   }
@@ -241,8 +302,9 @@
   function pressed() {
     // Only what is on screen: hidden sections keep their DOM (Home keeps its scroll positions).
     const where = st.zone === 'rail' ? '#rail .tab.focus'
+      : st.zone === 'tools' ? '#libraryTools .focus'
       : st.section === 'settings' ? '#settingsView .set-row.focus'
-        : NAV.SHELVED.has(st.section) ? '#shelves .card.focus' : '#row .card.focus';
+        : NAV.isShelfSection(st.section) ? '#shelves .card.focus' : '#row .card.focus';
     const el = document.querySelector(where);
     if (!el) return;
     el.classList.add('pressed');
@@ -324,6 +386,7 @@
     $('hudClock').textContent = clockText();
     $('dimClock').textContent = clockText();
     const minutes = data && data.dimMinutes;
+    if (window.ov && window.ov.isOpen()) return;
     const idle = Date.now() - lastInput;
     if (minutes && !splashName && !modal && idle > minutes * 60000 && $('dim').classList.contains('hidden')) {
       // An hour of screensaver, then the plain dark screen (less power, nothing to burn in).
@@ -456,6 +519,7 @@
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'import') return openImport();
+        if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'storage') return openStorage(r.storage);
@@ -475,15 +539,17 @@
         if (r.refresh !== false) return load();
       });
     } else if (e.type === 'remove') {
-      openConfirm({ title: 'Remove game', yes: 'Remove',
+      openConfirm({ title: 'Remove shortcut', yes: 'Remove',
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
-      () => bridge().remove(e.id).then(load));
+      () => bridge().remove(e.id).then(r => { if (r && r.message) toast(r.message); return load(); }));
     } else if (e.type === 'move') {
       bridge().move(e.id, e.delta).then(load);
     } else if (e.type === 'options') {
       openOptions(e);
     } else if (e.type === 'search') {
       openSearch();
+    } else if (e.type === 'library-tool') {
+      activateLibraryTool(e.index);
     }
   }
 
@@ -539,8 +605,12 @@
       return `<button type="button" class="tab${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}"` +
         `${active ? ' aria-current="page"' : ''}>${esc(sec.title)}</button>`;
     };
-    $('rail').innerHTML = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
+    const railHtml = `${glyph('lb')}${data.sections.map(tab).join('')}${glyph('rb')}`;
+    if ($('rail').innerHTML !== railHtml) $('rail').innerHTML = railHtml;
     $('stage').classList.toggle('settings', st.section === 'settings');
+    $('stage').classList.toggle('games', st.section === 'games');
+    $('stage').classList.toggle('home', NAV.isShelfSection(st.section));
+    $('stage').classList.toggle('media', st.section === 'media');
   }
 
 
@@ -555,15 +625,18 @@
       heroKey = key;
       const hero = $('hero');
       hero.classList.remove('enter');
-      void hero.offsetWidth;   // restart the CSS animation
-      hero.classList.add('enter');
+      if (st.section !== 'games' && !reducedMotion()) {
+        void hero.offsetWidth;
+        hero.classList.add('enter');
+      }
     }
     renderHeroIcon(cur);
-    setBackdrop(cur);
+    setBackdrop(st.section === 'games' ? null : cur);
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
-      $('heroTitle').textContent = emptyTitle(st.section);
-      $('heroSub').textContent = emptySub(st.section);
+      const filtered = st.section === 'games' && libraryFavourites;
+      $('heroTitle').textContent = filtered ? 'No favourites yet' : emptyTitle(st.section);
+      $('heroSub').textContent = filtered ? 'Choose All games to return to your library.' : emptySub(st.section);
       play.hidden = true;
       $('heroAlt').innerHTML = '';
       return;
@@ -628,14 +701,20 @@
   let bgKey = null;
   let bgLayer = 0;
   function setBackdrop(cur) {
-    $('bgGlow').style.setProperty('--glow', (cur && cur.color) || '#69aeff');
-    const art = cur && cur.kind !== 'action' && cur.hero ? cur.hero : '';
+    const dynamic = data && data.dynamicBg !== false && !data.highContrast;
+    const glow = dynamic && cur && cur.color ? cur.color : '#69aeff';
+    const glowStyle = $('bgGlow').style;
+    if (glowStyle.getPropertyValue('--glow') !== glow) glowStyle.setProperty('--glow', glow);
+    const art = dynamic && cur && cur.kind !== 'action' && cur.hero ? cur.hero : '';
     if (art === bgKey) return;
     bgKey = art;
     const layers = [$('bgArtA'), $('bgArtB')];
     const next = layers[bgLayer];
     layers[1 - bgLayer].classList.remove('on');
-    if (!art) { next.classList.remove('on'); return; }
+    if (!art) {
+      layers.forEach((layer) => { layer.classList.remove('on'); layer.style.backgroundImage = ''; });
+      return;
+    }
     next.style.backgroundImage = `url("${String(art).replace(/"/g, '%22')}")`;
     next.classList.add('on');
     bgLayer = 1 - bgLayer;
@@ -646,21 +725,27 @@
     const box = $('heroIcon');
     if (cur && (cur.kind === 'podcast' || cur.kind === 'pcshow') && cur.icon) {
       box.hidden = false;   // podcast artwork, large, as on a TV podcast app
+      box.classList.remove('stock-brand');
       box.innerHTML = `<img src="${esc(cur.icon)}" alt="">`;
       box.classList.add('art-box');
       return;
     }
     box.classList.remove('art-box');
-    if (!cur || cur.kind !== 'action') { box.hidden = true; return; }
+    const stockLogo = cur && (NAV.isShelfSection(st.section) || st.section === 'apps') &&
+      ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
+    box.classList.toggle('stock-brand', Boolean(stockLogo));
+    if (!cur || (!stockLogo && cur.kind !== 'action')) { box.hidden = true; return; }
     box.hidden = false;
     const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
-    box.innerHTML = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
+    const html = stockLogo ? `<img src="${esc(cur.icon)}" alt="" decoding="async">`
+      : svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
       : `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
 
   // Card artwork: wide art fills the tile; app logos sit on a glow in the brand colour;
   // program icons are centred; anything without art shows its initials. Nothing is stretched.
-  function artHtml(it) {
+  function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
     if (it.kind === 'podcast' || it.kind === 'pcshow') {
       const playing = pod && pod.id === it.id
@@ -671,57 +756,104 @@
           + `<img src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
         : `<span class="glyph">${esc(initials(it.name))}</span>`}${playing}${bar}</div>`;
     }
-    const progress = it.progress > 0
-      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
+    const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
+      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
     const img = (src, cls) => `<img${cls ? ` class="${cls}"` : ''} src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
     if (logo) return `<div class="art logo">${img(it.icon)}${progress}</div>`;
+    if (portrait && it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
     if (it.hero) return `<div class="art">${img(it.hero, 'cover')}${progress}</div>`;
     if (it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
     if (it.icon) return `<div class="art icon">${img(it.icon)}${progress}</div>`;
     return `<div class="art glyph-art"><span class="glyph">${esc(it.glyph || initials(it.name))}</span>${progress}</div>`;
   }
 
-  function cardHtml(it, i, focus) {
+  function cardHtml(it, i, focus, portrait = false) {
     const cls = ['card', focus ? 'focus' : '', focus && st.moving ? 'moving' : ''].filter(Boolean).join(' ');
-    const art = artHtml(it);
+    const art = artHtml(it, portrait);
     return `<div class="${cls}" data-i="${i}" style="--c:${esc(it.color || '#69aeff')}">` +
       `${art}<div class="label">${esc(it.name)}</div>` +
       `<div class="sub">${esc(it.subtitle || '')}</div></div>`;
   }
 
+  let rowItems = null, rowKey = null;
+  function renderLibraryTools() {
+    const box = $('libraryTools');
+    box.hidden = st.section !== 'games';
+    if (box.hidden) return;
+    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryFavourites ? 'Favourites only' : 'All games'];
+    const html = labels.map((label, i) => `<button type="button" data-tool="${i}" class="library-tool${st.zone === 'tools' && (st.toolIndex || 0) === i ? ' focus' : ''}">${esc(label)}</button>`).join('');
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+  function activateLibraryTool(i) {
+    if (i === 0) return openSearch();
+    const id = currentItems()[st.index] && currentItems()[st.index].id;
+    if (i === 1) librarySort = (librarySort + 1) % LIBRARY_SORTS.length;
+    else if (i === 2) libraryFavourites = !libraryFavourites;
+    else return;
+    syncLibrary();
+    const index = libraryGames.findIndex((it) => it.id === id);
+    st.index = index >= 0 ? index : 0;
+    st.moving = false;
+    render();
+  }
   function renderRow() {
-    const home = NAV.SHELVED.has(st.section);   // Home, or the Pocket Casts screen
+    const home = NAV.isShelfSection(st.section);
     const settings = st.section === 'settings';
     const panel = document.querySelector('.row-panel');
+    renderLibraryTools();
     panel.classList.toggle('home', home);
     panel.classList.toggle('settings', settings);
     $('shelves').classList.toggle('hidden', !home);
     $('settingsView').classList.toggle('hidden', !settings);
     if (home || settings) {
       // The section row is hidden here: empty it, so no stale focused card is left behind.
-      $('row').innerHTML = '';
+      if ($('row').dataset.shelf || $('row').childElementCount) $('row').innerHTML = '';
       $('row').dataset.shelf = '';
+      rowItems = null;
+      rowKey = null;
     }
-    if (home) return renderShelves(st.section === 'podcasts' ? navCtx().podShelves : (data.shelves || []));
+    if (home) return renderShelves();
     if (settings) return renderSettings();
     const items = currentItems();
     const row = $('row');
-    $('sectionTitle').textContent = sectionInfo(st.section).title;
-    $('sectionCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    const games = st.section === 'games';
+    row.classList.toggle('library-grid', games);
+    row.classList.toggle('app-row', st.section === 'apps');
+    if (games) row.style.setProperty('--columns', String(gameColumns()));
+    $('sectionTitle').textContent = games ? 'Games library' : sectionInfo(st.section).title;
+    $('sectionCount').textContent = `${items.length} ${games ? (items.length === 1 ? 'game' : 'games') : (items.length === 1 ? 'item' : 'items')}`;
     if (row.dataset.shelf !== st.section) {
       row.dataset.shelf = st.section;
+      rowItems = null;
+      rowKey = null;
       row.classList.remove('shelf-in');
-      void row.offsetWidth;   // restart the animation
-      row.classList.add('shelf-in');
+      if (!reducedMotion() && !games) {
+        void row.offsetWidth;
+        row.classList.add('shelf-in');
+      }
     }
-    if (!items.length) {
-      row.innerHTML = `<div class="empty">${esc(emptySub(st.section))}</div>`;
-      return;
+    let rebuilt = false;
+    if (rowItems !== items) {
+      rowItems = items;
+      const key = JSON.stringify([st.section, items.map(NAV.cardKey)]);
+      if (key !== rowKey) {
+        rowKey = key;
+        const scroll = games ? row.scrollTop : row.scrollLeft;
+        row.innerHTML = items.length ? items.map((it, i) => cardHtml(it, i, false, games)).join('')
+          : `<div class="empty">${esc(games && libraryFavourites ? 'No favourites yet. Choose All games or mark a game as a favourite in Options.' : emptySub(st.section))}</div>`;
+        if (games) row.scrollTop = scroll; else row.scrollLeft = scroll;
+        rebuilt = true;
+      }
     }
-    row.innerHTML = items.map((it, i) => cardHtml(it, i, st.zone === 'row' && i === st.index)).join('');
-    const focused = row.querySelector('.card.focus');
-    if (focused) focused.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    const previous = row.querySelector('.card.focus');
+    const focused = st.zone === 'row' && items.length ? row.children[st.index] : null;
+    if (previous && previous !== focused) previous.classList.remove('focus', 'moving');
+    if (focused) {
+      focused.classList.add('focus');
+      focused.classList.toggle('moving', st.moving);
+      if (rebuilt || previous !== focused) focused.scrollIntoView({ inline: games ? 'nearest' : 'center', block: 'nearest', behavior: games ? 'auto' : scrollBehavior() });
+    }
   }
 
   // Settings: rows under group headings, and the focused row explained beside them.
@@ -732,50 +864,76 @@
     return { html: `<span class="value">${onoff ? 'On' : 'Off'}</span><span class="switch${onoff ? ' on' : ''}"><i></i></span>`,
       text: onoff ? 'On' : 'Off' };
   }
+  let settingsItems = null, settingsRows = [], settingsFocused = null, settingsDetailKey = null;
   function renderSettings() {
     const items = currentItems();
     const view = $('settingsView');
     const oldList = view.querySelector('.settings-list');
-    const scroll = oldList ? oldList.scrollTop : 0;
-    let group = null;
-    const rows = items.map((it, i) => {
+    if (settingsItems !== items || !oldList) {
+      const scroll = oldList ? oldList.scrollTop : 0;
+      let group = null;
+      const rows = items.map((it, i) => {
       const head = it.group !== group ? `<div class="set-group">${esc(it.group)}</div>` : '';
       group = it.group;
       const key = String(it.id).replace(/^action:/, '');
       const svg = ACTION_ICONS[key];
       const icon = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : '<span class="ico"></span>';
-      const focus = st.zone === 'row' && i === st.index;
       const badge = it.badge ? `<span class="badge">${esc(it.badge)}</span>` : '';
-      return `${head}<div class="set-row${focus ? ' focus' : ''}${key === 'exit' ? ' danger' : ''}" data-i="${i}">` +
+      return `${head}<div class="set-row${key === 'exit' ? ' danger' : ''}" data-i="${i}">` +
         `${icon}<span class="name">${esc(it.name)}</span>${badge}${settingValue(it).html}</div>`;
-    }).join('');
+      }).join('');
+      view.innerHTML = `<div class="settings-col"><h2 class="settings-title">Settings</h2><div class="settings-list">${rows}</div></div><aside class="set-detail" hidden></aside>`;
+      view.querySelector('.settings-list').scrollTop = scroll;
+      settingsRows = Array.from(view.querySelectorAll('.set-row'));
+      settingsItems = items;
+      settingsFocused = settingsDetailKey = null;
+    }
     const cur = items[Math.min(st.index, items.length - 1)];
-    const detail = cur ? (() => {
+    const detailKey = cur ? JSON.stringify([cur.id, cur.name, settingValue(cur).text, cur.description]) : '';
+    if (detailKey !== settingsDetailKey) {
+      const detail = view.querySelector('.set-detail');
+      detail.hidden = !cur;
+      detail.innerHTML = cur ? (() => {
       const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
-      return `<aside class="set-detail">${svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : ''}` +
-        `<h3>${esc(cur.name)}</h3><div class="now">${esc(settingValue(cur).text)}</div><p>${esc(cur.description || '')}</p></aside>`;
-    })() : '';
-    view.innerHTML = `<div class="settings-col"><h2 class="settings-title">Settings</h2><div class="settings-list">${rows}</div></div>${detail}`;
-    const list = view.querySelector('.settings-list');
-    list.scrollTop = scroll;
-    const focused = list.querySelector('.set-row.focus');
-    if (focused) focused.scrollIntoView({ block: 'nearest' });
+        return `${svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>` : ''}` +
+          `<h3>${esc(cur.name)}</h3><div class="now">${esc(settingValue(cur).text)}</div><p>${esc(cur.description || '')}</p>`;
+      })() : '';
+      settingsDetailKey = detailKey;
+    }
+    const focused = st.zone === 'row' ? settingsRows[st.index] || null : null;
+    if (focused !== settingsFocused) {
+      if (settingsFocused) settingsFocused.classList.remove('focus');
+      if (focused) { focused.classList.add('focus'); focused.scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
+      settingsFocused = focused;
+    }
   }
 
   // Home: every shelf stacked vertically. The current shelf is scrolled to the top of the
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
-  let shelvesKey = null;
-  function renderShelves(shelves) {
+  let shelvesKey = null, shelfData = null, shelfPod = '';
+  let shelfElements = [], activeShelf = null, focusedShelfCard = null;
+  let shelfRail = null, shelfNodes = [], activeShelfNode = null;
+  function renderShelves() {
+    const shelves = currentShelves();
     const box = $('shelves');
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
       shelvesKey = null;
+      shelfData = null;
+      shelfElements = [];
+      activeShelf = focusedShelfCard = null;
+      shelfRail = activeShelfNode = null;
+      shelfNodes = [];
+      box.classList.remove('has-rail');
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
-    const key = JSON.stringify([st.section, document.body.dataset.size, pod && pod.id, pod && player.paused, shelves.map((sh) =>
-      [sh.id, sh.items.map((it) => [it.id, it.name, it.icon, it.subtitle, it.favorite, it.progress])])]);
+    const podState = pod ? `${pod.id}:${player.paused}` : '';
+    const key = shelfData === shelves && shelfPod === podState ? shelvesKey
+      : JSON.stringify([st.section, podState, shelves.map((sh) => [sh.id, sh.title, sh.items.map(NAV.cardKey)])]);
+    shelfData = shelves;
+    shelfPod = podState;
     let fresh = false;
     if (key !== shelvesKey) {
       const scrolls = {};
@@ -787,44 +945,61 @@
         shelves.map((sh, k) => `<section class="shelf" data-id="${esc(sh.id)}" data-k="${k}">` +
           `<div class="shelf-head"><h3>${esc(sh.title)}</h3>` +
           `<span class="count">${sh.items.length} item${sh.items.length === 1 ? '' : 's'}</span>` +
-          `<span class="shelf-pos"><span class="pos-text"></span><span class="dots">${dots}</span>` +
-          '</span></div>' +
+          '</div>' +
           `<div class="row">${sh.items.map((it, i) => cardHtml(it, i, false)).join('')}</div></section>`).join('') +
-        '</div></div><div class="shelf-cue down"></div>';
-      box.querySelectorAll('.shelf').forEach((el) => {
+        '</div></div><div class="shelf-cue down"></div>' +
+        (shelves.length > 1 ? '<div class="shelf-pos" role="group"><span class="pos-text"></span><span class="dots" aria-hidden="true">' + dots + '</span></div>' : '');
+      shelfRail = box.querySelector('.shelf-pos');
+      shelfNodes = shelfRail ? Array.from(shelfRail.querySelectorAll('.dots i')) : [];
+      activeShelfNode = null;
+      box.classList.toggle('has-rail', Boolean(shelfRail));
+      shelfElements = Array.from(box.querySelectorAll('.shelf'));
+      activeShelf = focusedShelfCard = null;
+      shelfElements.forEach((el) => {
         if (scrolls[el.dataset.id] != null) el.querySelector('.row').scrollLeft = scrolls[el.dataset.id];
       });
     }
-    // Focus, active shelf, position and cues: updated in place.
-    box.querySelectorAll('.shelf').forEach((el) => {
-      const k = Number(el.dataset.k);
-      el.classList.toggle('active', k === cur);
-      el.querySelector('.pos-text').textContent = `${cur + 1} / ${shelves.length}`;
-      el.querySelectorAll('.dots i').forEach((d) => d.classList.toggle('on', Number(d.dataset.k) === cur));
-      el.querySelectorAll('.card').forEach((c) => {
-        const focus = k === cur && st.zone === 'row' && Number(c.dataset.i) === st.index;
-        c.classList.toggle('focus', focus);
-        c.classList.toggle('moving', focus && st.moving);
-      });
-    });
-    const up = box.querySelector('.shelf-cue.up');
-    const down = box.querySelector('.shelf-cue.down');
-    up.classList.toggle('off', cur === 0);
-    if (cur > 0) up.innerHTML = `<span class="pad wide">▲</span> ${esc(shelves[cur - 1].title)}`;
-    down.classList.toggle('off', cur >= shelves.length - 1);
-    if (cur < shelves.length - 1) down.innerHTML = `<span class="pad wide">▼</span> Next: ${esc(shelves[cur + 1].title)}`;
-    // Scroll the stack so the current shelf sits at the top.
-    const track = box.querySelector('.shelf-track');
-    const active = box.querySelector('.shelf.active');
-    track.classList.toggle('instant', fresh && box.dataset.shown !== '1');
-    track.style.transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
-    box.dataset.shown = '1';
-    const focused = active && active.querySelector('.card.focus');
-    if (focused) {
-      const row = active.querySelector('.row');
-      const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
-      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : 'smooth' });
+    // Only touch the old and new focused elements, even in very large libraries.
+    const active = shelfElements[cur];
+    const row = active && active.querySelector('.row');
+    const focused = st.zone === 'row' && row ? row.children[st.index] || null : null;
+    const changedShelf = active !== activeShelf;
+    const changedFocus = focused !== focusedShelfCard;
+    if (changedFocus && focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
+    if (changedShelf) {
+      if (activeShelf) activeShelf.classList.remove('active');
+      if (active) {
+        active.classList.add('active');
+        if (shelfRail) {
+          shelfRail.querySelector('.pos-text').textContent = (cur + 1) + '/' + shelves.length;
+          shelfRail.setAttribute('aria-label', 'Shelf ' + (cur + 1) + ' of ' + shelves.length + ': ' + shelves[cur].title);
+          if (activeShelfNode) activeShelfNode.classList.remove('on');
+          activeShelfNode = shelfNodes[cur];
+          if (activeShelfNode) activeShelfNode.classList.add('on');
+        }
+      }
+      const up = box.querySelector('.shelf-cue.up');
+      const down = box.querySelector('.shelf-cue.down');
+      up.classList.toggle('off', cur === 0);
+      up.textContent = cur > 0 ? `▲ ${shelves[cur - 1].title}` : '';
+      down.classList.toggle('off', cur >= shelves.length - 1);
+      down.textContent = cur < shelves.length - 1 ? `▼ Next: ${shelves[cur + 1].title}` : '';
     }
+    if (focused) {
+      focused.classList.add('focus');
+      focused.classList.toggle('moving', st.moving);
+    }
+    const track = box.querySelector('.shelf-track');
+    track.classList.toggle('instant', reducedMotion() || (fresh && box.dataset.shown !== '1'));
+    const transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
+    if (track.style.transform !== transform) track.style.transform = transform;
+    box.dataset.shown = '1';
+    if (focused && (changedFocus || changedShelf || fresh)) {
+      const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
+      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : scrollBehavior() });
+    }
+    activeShelf = active;
+    focusedShelfCard = focused;
   }
 
   // Controller button glyphs. One set per controller family, so PlayStation labels can be
@@ -856,6 +1031,7 @@
   function hintParts() {
     if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
     if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
+    if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
     const cur = currentItems()[st.index];
     const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
     if (st.section === 'settings') {
@@ -865,8 +1041,9 @@
       return parts;
     }
     parts.push(['y', 'Search']);
-    if (NAV.SHELVED.has(st.section)) { if (navCtx()[st.section === 'podcasts' ? 'podShelves' : 'shelves'].length > 1) parts.push(['updown', 'Shelves']); }
+    if (NAV.isShelfSection(st.section)) { if (currentShelves().length > 1) parts.push(['updown', 'Shelves']); }
     else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
+    if (st.section === 'games') parts.push(['updown', 'Browse']);
     parts.push(['lbrb', 'Sections']);
     if ((st.stack || []).length) parts.push(['b', 'Back']);
     parts.push(['menu', 'Control Centre']);
@@ -874,8 +1051,8 @@
   }
 
   function renderHint() {
-    $('hint').innerHTML = hintParts().map(([key, label]) =>
-      `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('');
+    const html = hintParts().map(([key, label]) => `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('');
+    if ($('hint').innerHTML !== html) $('hint').innerHTML = html;
   }
 
 
@@ -892,7 +1069,7 @@
   }
 
   function emptyTitle(section) {
-    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet', podcasts: 'Pocket Casts' }[section] || sectionInfo(section).title;
+    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', media: 'Your entertainment starts here', apps: 'No apps yet', podcasts: 'Pocket Casts' }[section] || sectionInfo(section).title;
   }
 
   function emptySub(section) {
@@ -900,6 +1077,7 @@
       home: 'Import your games or add one from Utilities.',
       recent: 'Games and apps you play show up here.',
       games: 'Import your games or add one from Utilities.',
+      media: 'Restore streaming apps in Settings or add a video or music app to your library.',
       apps: 'Add a program (.exe) from Utilities.',
       podcasts: 'Loading your podcasts…',
     }[section] || '';
@@ -910,7 +1088,9 @@
   $('rail').addEventListener('click', (ev) => {
     const btn = ev.target.closest('.tab');
     if (!btn) return;
-    st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, moving: false };
+    rememberSection();
+    st = { ...st, section: btn.dataset.section, zone: 'rail', index: 0, shelf: 0, stack: [], moving: false };
+    restoreSection();
     render();
   });
 
@@ -931,14 +1111,42 @@
   $('shelves').addEventListener('click', (ev) => {
     const card = ev.target.closest('.card');
     const shelf = ev.target.closest('.shelf');
-    if (!card || !shelf) return;
-    st = { ...st, section: 'home', zone: 'row', shelf: Number(shelf.dataset.k), index: Number(card.dataset.i), moving: false };
+    if (!card || !shelf || !NAV.isShelfSection(st.section)) return;
+    st = { ...st, zone: 'row', shelf: Number(shelf.dataset.k), index: Number(card.dataset.i), moving: false };
     handle('a');
   });
 
   $('heroPlay').addEventListener('click', () => {
     st = { ...st, zone: 'row' };
     handle('a');
+  });
+  $('heroAlt').addEventListener('click', () => {
+    if (!currentItems()[st.index]) return;
+    st = { ...st, zone: 'row' };
+    handle('x');
+  });
+  $('libraryTools').addEventListener('click', (ev) => {
+    const button = ev.target.closest('[data-tool]');
+    if (!button || st.section !== 'games') return;
+    st = { ...st, zone: 'tools', toolIndex: Number(button.dataset.tool), moving: false };
+    handle('a');
+  });
+  let resizePending = false;
+  window.addEventListener('resize', () => {
+    if (!data || resizePending) return;
+    resizePending = true;
+    requestAnimationFrame(() => {
+      resizePending = false;
+      if (NAV.isShelfSection(st.section)) {
+        if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
+        focusedShelfCard = null;
+      }
+      render();
+      if (st.section === 'games' || st.section === 'settings') {
+        const focused = $(st.section === 'games' ? 'row' : 'settingsView').querySelector('.focus');
+        if (focused) focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+      }
+    });
   });
 
   // --- toast ---------------------------------------------------------------------------
@@ -970,7 +1178,7 @@
   function restored(id) {
     return load().then(() => {
       if (!data || modal) return;
-      st = NAV.focusOn(st, data.items, id, data.shelves || []);
+      st = focusItem(id);
       render();
     });
   }
@@ -1006,7 +1214,12 @@
       }
     }
     if (modal.movable) entries.push({ act: 'move', label: 'Move' });
-    if (modal.removable) entries.push({ act: 'remove', label: 'Remove', danger: true });
+    if (it && it.kind === 'tile') {
+      entries.push({ act: 'hide', label: 'Hide from library' });
+      if (it.canRemove === true || (it.canRemove == null && modal.removable)) {
+        entries.push({ act: 'remove', label: 'Remove shortcut', danger: true });
+      }
+    }
     entries.push({ act: 'close', label: 'Close' });
     return entries;
   }
@@ -1030,6 +1243,13 @@
       closeModal();
       st = NAV.reduce(st, 'startmove', navCtx()).state;
       return render();
+    }
+    if (entry.act === 'hide') {
+      const id = modal.id;
+      const name = modal.name;
+      return openConfirm({ title: 'Hide from library?', yes: 'Hide',
+        text: `Hide "${name}" from GameNow? It stays installed and you can restore it from Utilities.` },
+      () => bridge().item_action(id, 'hide').then(r => { if (r && r.message) toast(r.message); return load(); }));
     }
     if (entry.act === 'remove') {
       const name = modal.name;
@@ -1109,6 +1329,11 @@
   // --- forms: text boxes filled with the on-screen keyboard ----------------------------
   // Up/down moves between the boxes and the button row; A on a box opens the keyboard.
   const FORMS = {
+    scanfolder: {
+      title: 'Scan game folder', submit: 'Scan',
+      text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
+      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+    },
     web: {
       title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
       fields: [{ id: 'url', label: 'Web address', placeholder: 'https://example.com', prefill: 'https://' },
@@ -1224,6 +1449,7 @@
 
   function submitForm() {
     const f = modal.fields;
+    if (modal.step === 'scanfolder') return scanLocalFolder(f.path || '');
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
     if (modal.step === 'pcemail') {
       return bridge().pocketcasts_login(f.email || '', f.password || '').then((r) => {
@@ -1525,7 +1751,7 @@
 
   // A game chosen in the phone's library: exactly like choosing its tile here.
   function remoteLaunch(id) {
-    if (!data || splashName) return;
+    if (!data || splashName || (window.ov && window.ov.isOpen())) return;
     wake();
     const it = SEARCH.collect(data.items).find((x) => x.id === id);
     if (!it) return;
@@ -1973,6 +2199,31 @@
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
 
+  function openFolderScan(path = data.gameScanFolder || '') {
+    modal = { kind: 'add', fields: { path } };
+    startForm('scanfolder');
+  }
+
+  function scanLocalFolder(path) {
+    const pending = { kind: 'import', local: true, games: null, picked: new Set(), index: 0, onButtons: false, choice: 1 };
+    modal = pending;
+    renderModal();
+    bridge().scan_folder(path).then(r => {
+      if (modal !== pending) return;
+      if (!r || !r.ok) {
+        toast(r && r.message || 'Could not scan this folder.');
+        openFolderScan(path);
+        return;
+      }
+      data.gameScanFolder = path;
+      pending.token = r.token;
+      pending.partial = r.partial;
+      pending.games = (r.games || []).filter(g => !g.added).concat((r.games || []).filter(g => g.added));
+      pending.onButtons = !pending.games.some(g => !g.added);
+      renderModal();
+    }).catch(() => { if (modal === pending) { toast('Folder scan failed.'); openFolderScan(path); } });
+  }
+
   function openImport() {
     modal = { kind: 'import', games: null, picked: new Set(), index: 0, onButtons: false, choice: 1 };
     renderModal();
@@ -2024,7 +2275,10 @@
     const keys = Array.from(modal.picked);
     modal.busy = true;
     renderModal();
-    bridge().import_games(keys).then((r) => {
+    const pending = modal;
+    const result = modal.local ? bridge().import_folder_games(keys, modal.token) : bridge().import_games(keys);
+    result.then((r) => {
+      if (modal !== pending) return;
       closeModal();
       if (r && r.message) toast(r.message);
       load();
@@ -2032,12 +2286,15 @@
   }
 
   function renderImport() {
+    const title = modal.local ? 'Select local games' : 'Import games';
     if (modal.games === null) {
-      return `<h3>Import games</h3><p class="picker-empty">Looking for games from Steam, Epic Games and GOG…</p>`;
+      return `<h3>${title}</h3><p class="picker-empty">${modal.local ? 'Scanning the selected folder…' : 'Looking for installed games…'}</p>`;
     }
     const games = modal.games;
     const fresh = games.filter((g) => !g.added).length;
-    const text = !games.length ? 'No games from Steam, Epic Games or GOG were found on this PC.'
+    const text = modal.local ? (modal.partial ? 'Scan reached a limit or inaccessible folder. Try a smaller folder if a game is missing. ' : '') +
+      (games.length ? 'Select the game executables to add. Nothing is selected automatically.' : 'No suitable executables were found.')
+      : !games.length ? 'No games from Steam, Epic Games or GOG were found on this PC.'
       : !fresh ? 'Every game installed on this PC is already in GameNow.'
         : `Found ${fresh} new game${fresh === 1 ? '' : 's'}. Untick any you don't want, then add them.`;
     const rows = games.map((g, i) => {
@@ -2053,7 +2310,7 @@
     const buttons = `<div class="modal-actions${modal.onButtons ? ' active' : ''}">${button(fresh ? 'Cancel' : 'Close', 0)}` +
       (fresh ? button(modal.busy ? 'Adding…' : `Add ${count} game${count === 1 ? '' : 's'}`, 1, true) : '') + `</div>`;
     modal.choice = saved;
-    return `<h3>Import games</h3><p>${esc(text)}</p>` +
+    return `<h3>${title}</h3><p>${esc(text)}</p>` +
       (games.length ? `<div class="picker-list">${rows}</div>` : '') + buttons;
   }
 
@@ -2091,9 +2348,9 @@
   function openResult(it) {
     if (!it) return;
     closeModal();
-    let next = NAV.focusOn(st, data.items, it.id, data.shelves || []);
+    let next = focusItem(it.id);
     // Not on a Home shelf (a setting, say): go to its own section.
-    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, data.items, it.id, []);
+    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, navCtx().items, it.id, []);
     st = next;
     render();
     sound('select');
@@ -2367,9 +2624,10 @@
     podcast: (cmd, arg) => podCommand(cmd, arg),
     pcCode,
     pcLinked,
+    menuActivity: () => { wake(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
-      if (name !== 'wifi' && name !== 'bluetooth') return;
+      if (!['wifi','bluetooth','captures'].includes(name)) return;
       if (modal) closeModal();
       runEffect({ type: 'activate', id: `action:${name}` });
     },

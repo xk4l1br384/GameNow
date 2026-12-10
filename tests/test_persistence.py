@@ -219,13 +219,13 @@ class ConcurrencyTests(unittest.TestCase):
             t = threading.Thread(target=self.api._save)
             t.start()
             first_writing.wait(5)          # the first save holds the writer...
-            self.api.settings["theme"] = "dark"
+            self.api.settings["theme"] = "obsidian"
             t2 = threading.Thread(target=self.api._save)
-            t2.start()                     # ...the second waits for it, then writes "dark"
+            t2.start()                     # ...the second waits for it, then writes "obsidian"
             release_first.set()
             t.join(5)
             t2.join(5)
-        self.assertEqual(json.loads(self.path.read_text())["settings"]["theme"], "dark")
+        self.assertEqual(json.loads(self.path.read_text())["settings"]["theme"], "obsidian")
 
     def test_item_state_can_be_read_while_it_changes(self):
         store = items.ItemStore()

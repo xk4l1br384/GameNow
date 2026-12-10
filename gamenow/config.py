@@ -8,7 +8,9 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GameNow"
+from . import preview_mode
+
+APP_DIR = preview_mode.app_dir()
 CONFIG_PATH = APP_DIR / "config.json"
 SCHEMA_VERSION = 4  # 3: per-item state under "items"; 4: "uri" tiles (Epic) with an install folder
 ICON_DIR = APP_DIR / "icons512"  # 512 px; the old 128 px "icons" folder is no longer used
@@ -151,7 +153,9 @@ def tiles_from(data) -> list[Tile]:
 
 DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
+    "hidden_games": [], "game_scan_folder": "",
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
+    "accent": "prism", "glow": "balanced", "bg_intensity": "normal", "art_fit": "fill",
     "dynamic_bg": True,        # the background follows the selected item's art and colour
     "podcast_volume": 80,      # Pocket Casts playback volume (0-100), separate from Windows' volume
     "sounds": True,            # navigation sounds
@@ -176,10 +180,11 @@ DEFAULT_SETTINGS = {
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
+APPEARANCE_CHOICES = {"accent":["prism","ocean","violet","ember","jade"],"glow":["balanced","soft","vivid","off"],"bg_intensity":["normal","subtle","vivid"],"art_fit":["fill","fit"]}
 TILE_SIZES = ("small", "large")
-# Obsidian is the default look. "dark" is the earlier look (shown as Classic), kept as a variant.
-THEMES = ("obsidian", "dark", "light")
-THEME_LABELS = {"obsidian": "Obsidian", "dark": "Classic", "light": "Light"}
+# Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
+THEMES = ("obsidian", "light")
+THEME_LABELS = {"obsidian": "Obsidian", "light": "Light"}
 TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
@@ -199,13 +204,17 @@ def settings_from(data) -> dict:
         settings["tile_size"] = stored["tile_size"]
     if stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
-        # Before the redesign "dark" was simply the default: move it to Obsidian once. Anyone
-        # who picks Classic afterwards keeps it (theme_v2 is saved from then on).
-        if stored["theme"] == "dark" and stored.get("theme_v2") is not True:
-            settings["theme"] = "obsidian"
+    for key, choices in APPEARANCE_CHOICES.items():
+        if stored.get(key) in choices:
+            settings[key] = stored[key]
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]
+    hidden_games = stored.get("hidden_games")
+    if isinstance(hidden_games, list):
+        settings["hidden_games"] = [h for h in hidden_games if isinstance(h, str)]
+    if isinstance(stored.get("game_scan_folder"), str):
+        settings["game_scan_folder"] = stored["game_scan_folder"]
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons

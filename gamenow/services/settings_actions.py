@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from .. import config, griddb, log, padmodes, stock, system, updater, win
-from .. import supervision
+from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
 
@@ -16,6 +16,26 @@ class SettingsMixin:
     """Utilities and Settings cards, startup entry and in-app updates."""
 
     def _run_action(self, action: str) -> dict:
+        if preview_mode.blocked_setting(action):
+            return {"message": "Unavailable in this independent build.", "refresh": False}
+        if action == "restorehidden":
+            if not self.settings["hidden_games"]:
+                return {"message": "No hidden items."}
+            return {"refresh": False, "confirm": {"title": "Restore hidden items?",
+                    "text": "All hidden games and apps will be shown again when available.",
+                    "yes": "Restore", "then": "action:restorehidden-confirm"}}
+        if action == "restorehidden-confirm":
+            with self._state_lock:
+                self.settings["hidden_games"] = []
+            self._save()
+            if self._start_threads:
+                threading.Thread(target=self._sync_installed_games, daemon=True).start()
+            return {"message": "Hidden items restored.", "refresh": True}
+        if action == "syncgames":
+            threading.Thread(target=self._sync_installed_games, daemon=True).start()
+            return {"message": "Refreshing installed games in the background.", "refresh": False}
+        if action == "scanfolder":
+            return {"open": "scanfolder", "refresh": False}
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
@@ -28,6 +48,14 @@ class SettingsMixin:
             self._art_enabled = True
             count = self._queue_all_art(force=True)
             return {"message": f"Fetching artwork for {count} tile(s) from SteamGridDB..."}
+        appearance = {"accent": "accent", "glow": "glow", "bgintensity": "bg_intensity", "artfit": "art_fit"}
+        if action in appearance:
+            key = appearance[action]
+            choices = config.APPEARANCE_CHOICES[key]
+            with self._state_lock:
+                self.settings[key] = choices[(choices.index(self.settings[key]) + 1) % len(choices)]
+            self._save()
+            return {}
         if action == "size":
             self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
             self._save()
@@ -166,9 +194,7 @@ class SettingsMixin:
         if action == "exit":
             if self._shell_on() and not system.explorer_running():
                 system.start_explorer()   # never leave a black screen behind
-            self.exit_code = 0            # a chosen exit: the supervisor does not restart it
-            if self.window is not None:
-                self.window.destroy()
+            self.request_exit()
             return {"refresh": False}
         if action.startswith("safe-"):
             return self._safe_action(action)
@@ -206,9 +232,11 @@ class SettingsMixin:
         return {"message": "Unknown action."}
 
     def _shell_on(self) -> bool:
-        return "gamenow" in system.shell_value().lower()
+        return not preview_mode.ENABLED and "gamenow" in system.shell_value().lower()
 
     def _toggle_startup(self) -> str:
+        if preview_mode.ENABLED:
+            return "Startup registration is disabled in the independent ChatGPT build."
         new_state = not self.startup_on
         try:
             win.set_startup(new_state, (supervision.command("startup") or startup_command()) if new_state else "")
@@ -223,6 +251,8 @@ class SettingsMixin:
 
     def _check_and_update(self, auto: bool) -> None:
         """auto=True: startup check, only reports. auto=False: from Settings, installs when found."""
+        if preview_mode.ENABLED:
+            return
         token = updater.read_token()
         self._set_update_status("Checking...")
         try:

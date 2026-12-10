@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .. import audio, log, qr, remote, sections, system
+from .. import audio, log, preview_mode, qr, remote, sections, system
 
 BUTTONS = {"up", "down", "left", "right", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu"}
 # While an app is in front, the remote's buttons become keys for it.
@@ -23,6 +23,8 @@ class RemoteMixin:
         self._remote: remote.RemoteServer | None = None
 
     def _remote_start(self) -> bool:
+        if preview_mode.ENABLED:
+            return False
         if self._remote is None:
             self._remote = remote.RemoteServer(remote.load_key(self._remote_key_path), {
                 "GET /api/state": lambda body: self.remote_state(),
@@ -87,7 +89,7 @@ class RemoteMixin:
     def remote_library(self) -> dict:
         out = []
         for section in (sections.GAMES, sections.APPS):
-            for tile in sections.tiles_in(section, self.tiles):
+            for tile in sections.tiles_in(section, self._visible_tiles()):
                 item = self._item_fields(tile)
                 out.append({"id": tile.id, "name": tile.name, "section": section,
                             "category": item["category"], "lastPlayed": item["lastPlayed"]})
@@ -128,7 +130,7 @@ class RemoteMixin:
         return {"ok": True}
 
     def remote_launch(self, item_id: str) -> dict:
-        if self._tile(item_id) is None:
+        if not any(t.id == item_id for t in self._visible_tiles()):
             return {"ok": False, "message": "That game is not in GameNow any more."}
         if self.hidden or self.web_mode or self.launching is not None:
             return {"ok": False, "message": "Something is already running. Close it first (Menu, then Close)."}

@@ -26,7 +26,7 @@ SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("
 
 
 # Programs added by a game store's import (GOG, RetroArch) are games, not apps.
-GAME_ID_PREFIXES = ("gog-", "epic-", "ra-")
+GAME_ID_PREFIXES = ("gog-", "epic-", "ra-", "local-")
 
 
 def section_of(tile: config.Tile) -> str:

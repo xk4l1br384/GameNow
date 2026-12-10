@@ -44,13 +44,13 @@ class ConfigTests(unittest.TestCase):
         self.path.write_text(json.dumps({"settings": {"theme": "neon"}}), encoding="utf-8")
         self.assertEqual(config.load_settings(self.path)["theme"], "obsidian")
 
-    def test_old_default_dark_moves_to_obsidian_once(self):
+    def test_legacy_dark_always_moves_to_obsidian(self):
         # Saved before the redesign: "dark" was just the default, so it becomes Obsidian.
         self.path.write_text(json.dumps({"settings": {"theme": "dark"}}), encoding="utf-8")
         self.assertEqual(config.load_settings(self.path)["theme"], "obsidian")
-        # Chosen as Classic after the redesign (theme_v2 saved): it stays.
+        # Even explicitly selected Classic palettes migrate now.
         self.path.write_text(json.dumps({"settings": {"theme": "dark", "theme_v2": True}}), encoding="utf-8")
-        self.assertEqual(config.load_settings(self.path)["theme"], "dark")
+        self.assertEqual(config.load_settings(self.path)["theme"], "obsidian")
         # Light was always a choice: kept.
         self.path.write_text(json.dumps({"settings": {"theme": "light"}}), encoding="utf-8")
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
