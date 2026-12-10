@@ -2,7 +2,7 @@
    launcher (style.css), scaled to this window (a 560x1000 reference). */
 /* Declared on body too: the type tokens use --ts, which the Text size setting changes on body. */
 :root, body {
-  --px: min(calc(100vw / 1500), calc(100vh / 450));
+  --px: min(calc(100vw / 1100), calc(100vh / 360));
   --ts: 1;
   --bg: #0d121b;
   --surface: #151d2a;
@@ -178,4 +178,25 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 body[data-contrast="high"] .dock-item { border-color: var(--line); }
 body[data-motion="reduce"] .cc { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .cc { animation: none !important; } }
+
+/* Compact Control Centre: share header space and keep the body available for controls. */
+.cc { padding: max(9px, var(--s-2)) max(12px, var(--s-2)); gap: max(4px, calc(5 * var(--px))); }
+.cc-head { gap: var(--s-1); min-width: 0; }
+.clock { white-space: nowrap; font-size: max(18px, calc(25 * var(--px) * var(--ts))); }
+.perf { display: flex; gap: max(4px, calc(5 * var(--px))); max-width: none; margin-left: auto; }
+.perf span { padding: max(2px, calc(3 * var(--px))) max(5px, calc(8 * var(--px))); white-space: nowrap; }
+.status { gap: max(5px, var(--s-1)); }
+.cc-body { gap: max(4px, calc(5 * var(--px))); }
+.cc-label { margin: 0; }
+.cc-dock { justify-content: safe center; gap: max(4px, calc(5 * var(--px))); }
+.dock-item { flex: 0 0 auto; min-width: max(76px, calc(102 * var(--px))); padding: max(4px, calc(5 * var(--px))); gap: 3px; }
+.dock-item svg { width: max(22px, calc(25 * var(--px))); height: max(22px, calc(25 * var(--px))); }
+.cc-hint { padding-top: max(3px, calc(4 * var(--px))); }
+.cc-cell { min-height: max(36px, calc(43 * var(--px))); }
+.cc-cell.slider { min-height: max(40px, calc(48 * var(--px))); }
+.cc-cell.armed { min-height: max(55px, calc(70 * var(--px))); }
+.cc-body { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.cc-body::-webkit-scrollbar { display: block; width: 5px; }
+.cc-body::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 5px; }
+@media (max-width: 700px) { .perf { gap: 3px; } .perf span { padding-inline: 4px; } .status { gap: 4px; } }
 

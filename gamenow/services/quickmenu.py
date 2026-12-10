@@ -29,7 +29,7 @@ class QuickMenuMixin:
             pass
 
     def _open_menu(self) -> None:
-        if self.menu_open or self._menu_busy:
+        if self._shutdown.is_set() or self.menu_open or self._menu_busy:
             return
         self._menu_busy = True
         # Remember what was in front: that is the app "Close" refers to.
@@ -38,19 +38,27 @@ class QuickMenuMixin:
 
     def _show_menu(self) -> None:
         try:
+            if self._shutdown.is_set():
+                return
             if self.menu is None:
                 import webview
 
                 ready = threading.Event()
                 menu = webview.create_window(
-                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=1200, height=440,
+                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=960, height=320,
                     frameless=True, on_top=True, hidden=True, background_color="#0b1018",
                 )
                 menu.events.loaded += ready.set
                 menu.events.closed += self._on_menu_closed
                 self.menu = menu
+                if self._shutdown.is_set():
+                    self._close_auxiliary_windows()
+                    return
                 if not ready.wait(10):
                     log.write("menu: page did not load within 10s")
+            if self._shutdown.is_set():
+                self._close_auxiliary_windows()
+                return
             system.set_taskbar_visible(False)   # it would pop up over a full-screen app
             self.menu.show()
             hwnd = self._hwnd(MENU_TITLE)

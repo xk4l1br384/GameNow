@@ -155,12 +155,10 @@
     const app = rows.find((row) => row.some((c) => ['switcher', 'close', 'kill'].includes(c.id)));
     const closeItem = top.find((it) => it.id === 'close');
     const appName = closeItem ? closeItem.label.replace(/^Close /, '') : '';
-    let firstTile = true;
     $('body').innerHTML = rows.map((row, r) => {
       const cells = row.map((cell, c) => cellHtml(cell, inPanel && r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
-      if (row[0].kind === 'slider') return `<div class="cc-label">Audio</div>${html}`;
-      if (row[0].kind === 'media') return `<div class="cc-label">Media controls</div>${html}`;
+      if (row[0].kind === 'slider' || row[0].kind === 'media') return html;
       if (row === app) {
         const title = appName ? `Running: <b>${esc(appName)}</b>` : 'Apps';
         // The question being confirmed, in full, under the buttons.
@@ -168,7 +166,6 @@
         const ask = waiting ? `<p class="cc-confirm" role="alert">${esc(waiting.item.confirm)} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.</p>` : '';
         return `<section class="cc-app"><h4>${title}</h4>${html}${ask}</section>`;
       }
-      if (row[0].kind === 'tile' && firstTile) { firstTile = false; return `<div class="cc-label cc-tiles-start">Quick settings</div>${html}`; }
       return html;
     }).join('');
     const focused = $('body').querySelector('.focus');

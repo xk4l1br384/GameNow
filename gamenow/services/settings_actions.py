@@ -171,9 +171,7 @@ class SettingsMixin:
         if action == "exit":
             if self._shell_on() and not system.explorer_running():
                 system.start_explorer()   # never leave a black screen behind
-            self.exit_code = 0            # a chosen exit: the supervisor does not restart it
-            if self.window is not None:
-                self.window.destroy()
+            self.request_exit()
             return {"refresh": False}
         if action.startswith("safe-"):
             return self._safe_action(action)

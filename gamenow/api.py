@@ -39,6 +39,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
                  safe_mode: bool = False) -> None:
         self.window = None
+        self._shutdown = threading.Event()
+        self._close_lock = threading.Lock()
         self.path = config_path
         # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
         # (no artwork, Plex, updates, phone remote or library checks) and the page offers ways out.
@@ -114,11 +116,60 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         for tile in self.tiles:
             self._queue_icon(tile)
 
+    def on_launcher_closing(self) -> None:
+        """Stop input and new window creation before the main window is destroyed."""
+        self._shutdown.set()
+
+    def _close_auxiliary_windows(self) -> None:
+        # Detach before destroy: a website's closed event must not restore the launcher.
+        with self._close_lock:
+            menu, self.menu = self.menu, None
+            web, self._web = self._web, None
+            jobs, self._web_jobs = self._web_jobs, None
+            self.menu_open = self.web_mode = False
+            self.watch = None
+        if jobs is not None:
+            try:
+                jobs.put_nowait(None)
+            except queue.Full:
+                pass
+        for window in (menu, web):
+            if window is not None:
+                try:
+                    window.destroy()
+                except Exception as exc:
+                    log.write(f"shutdown: could not close auxiliary window: {exc}")
+        system.repair_taskbar()
+
+    def on_launcher_closed(self) -> None:
+        self.on_launcher_closing()
+        self.window = None
+        self._close_auxiliary_windows()
+        self._remote_stop()
+        log.write("shutdown: launcher and auxiliary windows closed")
+
+    def request_exit(self) -> None:
+        """Return the bridge response first; then close every owned window, not just Home."""
+        if self._shutdown.is_set():
+            return
+        self.on_launcher_closing()
+        self.exit_code = 0
+
+        def finish():
+            self._close_auxiliary_windows()
+            window = self.window
+            if window is not None:
+                window.destroy()
+
+        timer = threading.Timer(0.05, finish)
+        timer.daemon = True
+        timer.start()
+
     def _toast(self, message: str) -> None:
         self._run_js(f"window.gn && window.gn.toast({json.dumps(message)})")
 
     def _run_js(self, script: str) -> None:
-        if self.window is None:
+        if self._shutdown.is_set() or self.window is None:
             return
         try:
             self.window.evaluate_js(script)
@@ -185,9 +236,12 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         """Icon builds (PowerShell) and the update check (network) wait until the library is
         on screen, so they do not compete with the web view while it starts."""
         self._page_ready.wait(timeout=60)
+        if self._shutdown.is_set():
+            return
         self._load_steam_history()   # fills the Recent shelf; a fraction of a second
         self._sync_installed_games()
-        time.sleep(3)
+        if self._shutdown.wait(3):
+            return
         threading.Thread(target=self._icon_worker, daemon=True).start()
         threading.Thread(target=self._art_worker, daemon=True).start()
         self._queue_all_art(force=False)

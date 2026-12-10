@@ -7,15 +7,15 @@
   <link rel="stylesheet" href="menu.css">
   <!-- Browser preview only: the Control Centre with sample data, as if a game were in front.
        The real window is menu.html, opened by GameNow. Add ?theme=light to the address. -->
-  <style>html { background: #202c3b; } body { width: 92vw; height: min(50vh, 620px); margin: 46vh auto 0; } </style>
+  <style>html { background: #202c3b; } body { width: min(100vw, max(640px, 66vw)); height: min(93vh, max(250px, 34vh)); margin: 0 auto; position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); } </style>
 </head>
 <body data-theme="obsidian">
   <aside class="cc" aria-label="Control Centre">
     <header class="cc-head">
       <div class="clock" id="clock"></div>
+      <div class="perf" id="perf"></div>
       <div class="status" id="status"></div>
     </header>
-    <div class="perf" id="perf"></div>
     <div class="note" id="note" role="status"></div>
     <div class="cc-body" id="body"></div>
     <nav class="cc-dock" id="dock" aria-label="Control Centre categories"></nav>

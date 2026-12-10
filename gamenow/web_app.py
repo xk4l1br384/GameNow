@@ -143,11 +143,15 @@ def main() -> None:
     )
     api.window = window
     window.events.loaded += api.on_page_loaded
+    window.events.closing += api.on_launcher_closing
+    window.events.closed += api.on_launcher_closed
     # A persistent profile lets WebView2 reuse its data between launches instead of building
     # and deleting a private profile each time. Website sign-ins persist as a result.
     storage = config.APP_DIR / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     webview.start(api.on_started, private_mode=False, storage_path=str(storage))
+    api.on_launcher_closing()
+    log.write("shutdown: webview event loop ended")
     # 0: a chosen exit; 75: restart me (the supervisor does, after an update or safe mode).
     if api.exit_code == supervision.restart_code() and not supervision.supervised():
         _restart_unsupervised()

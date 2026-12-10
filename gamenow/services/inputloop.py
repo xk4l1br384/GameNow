@@ -41,7 +41,7 @@ class InputMixin:
         presence = navinput.PadPresence()
         next_watch = 0.0
         last = time.monotonic()
-        while True:
+        while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
             pad = controller.read()
@@ -150,6 +150,8 @@ class InputMixin:
             elif nav_input:
                 self._emit(nav_input)
             time.sleep(INPUT_LOOP_FAST)
+        if mapper is not None:
+            self._apply_pad_actions(mapper.release())
 
     def _capture_step(self, buttons: int, now: float) -> None:
         """Recording new quick menu buttons: wait for every button to be let go (the A press
