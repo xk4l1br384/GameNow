@@ -12,7 +12,7 @@
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
 //   | { type: 'options', id, name } | { type: 'search' }
 (function (root) {
-  const SECTIONS = ['home', 'games', 'apps', 'utilities', 'settings'];
+  const SECTIONS = ['home', 'games', 'media', 'apps', 'utilities', 'settings'];
 
   function initial() {
     return { section: 'games', zone: 'row', index: 0, moving: false, stack: [], shelf: 0 };
@@ -76,7 +76,7 @@
     };
     const find = (section) => findIn(itemsBySection[section]);
     // On Home: the same shelf first (lists reorder after playing), then the others.
-    if (state.section === 'home') {
+    if (isShelfSection(state.section)) {
       const all = shelves || [];
       const current = state.shelf || 0;
       const order = [current, ...all.map((_, i) => i).filter((i) => i !== current)];
@@ -84,7 +84,7 @@
         const i = all[k] ? findIn(all[k].items) : -1;
         if (i >= 0) return { ...state, zone: 'row', shelf: k, index: i, moving: false };
       }
-      return state;   // stay on Home rather than jumping elsewhere
+      if (state.section === 'home') return state;   // keep the existing Home behavior
     }
     const here = find(state.section);
     if (here >= 0) return { ...state, zone: 'row', index: here, moving: false };
@@ -95,10 +95,27 @@
     return state;
   }
 
-  // The items the row shows: Home's current shelf, or the section's items.
+  // Media is a view of existing shelves, never another library or API request.
+  function mediaShelves(shelves) {
+    const byId = new Map((shelves || []).map(sh => [sh.id, sh]));
+    return ['video', 'music', 'plex', 'plexnew', 'watchlist'].flatMap(id => {
+      const shelf = byId.get(id);
+      if (!shelf) return [];
+      const items = shelf.items.filter(it => id === 'video' || id === 'music'
+        ? it.kind === 'tile' && it.category === id
+        : it.kind === 'plex');
+      return items.length ? [{ ...shelf, items }] : [];
+    });
+  }
+  const isShelfSection = section => section === 'home' || section === 'media';
+  function shelvesFor(state, ctx) {
+    return (ctx && (state.section === 'media' ? ctx.mediaShelves : ctx.shelves)) || [];
+  }
+
+  // The items the row shows: the current shelf, or the section's items.
   function itemsFor(state, ctx) {
-    if (state.section === 'home') {
-      const shelf = ((ctx && ctx.shelves) || [])[state.shelf || 0];
+    if (isShelfSection(state.section)) {
+      const shelf = shelvesFor(state, ctx)[state.shelf || 0];
       return shelf ? shelf.items : [];
     }
     return (ctx && ctx.items && ctx.items[state.section]) || [];
@@ -106,7 +123,7 @@
 
   // Home: up/down step between shelves, keeping the column where the new shelf allows.
   function changeShelf(state, ctx, delta) {
-    const shelves = (ctx && ctx.shelves) || [];
+    const shelves = shelvesFor(state, ctx);
     const next = (state.shelf || 0) + delta;
     if (next < 0 || next >= shelves.length) return null;
     return { ...state, shelf: next, index: clamp(state.index, shelves[next].items.length), moving: false };
@@ -232,7 +249,7 @@
           if (s.index >= cols) return { state: { ...s, index: s.index - cols }, effects };
           if (tools) return { state: { ...s, zone: 'tools', toolIndex: 0 }, effects };
         }
-        if (s.section === 'home' && !s.moving) {
+        if (isShelfSection(s.section) && !s.moving) {
           const prev = changeShelf(s, ctx, -1);
           if (prev) return { state: prev, effects };
         }
@@ -244,7 +261,7 @@
           if (nextRow * cols < n) s.index = Math.min(s.index + cols, n - 1);
           return { state: s, effects };
         }
-        if (s.section === 'home') {
+        if (isShelfSection(s.section)) {
           const next = changeShelf(s, ctx, 1);
           if (next) return { state: next, effects };
         }
@@ -273,7 +290,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, cardKey };
+  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, cardKey, mediaShelves, isShelfSection, shelvesFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -97,23 +97,25 @@
   const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
     ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
   const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
-  const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [],
+  const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [], mediaShelves: data.mediaShelves || [],
     gridCols: gameColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
+  const currentShelves = () => data ? NAV.shelvesFor(st, navCtx()) : [];
   const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollBehavior = () => reducedMotion() ? 'auto' : 'smooth';
   function rememberSection() {
     if (st.moving) return;
     const it = currentItems()[st.index];
-    const shelf = st.section === 'home' && data.shelves[st.shelf || 0];
+    const shelf = NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
     sectionFocus.set(st.section, { id: it && it.id, shelfId: shelf && shelf.id, index: st.index });
   }
   function restoreSection() {
     const saved = sectionFocus.get(st.section);
     if (!saved) return;
-    if (st.section === 'home' && saved.shelfId) {
-      const i = data.shelves.findIndex((sh) => sh.id === saved.shelfId);
-      if (i >= 0) st.shelf = i;
+    if (NAV.isShelfSection(st.section)) {
+      const shelves = currentShelves();
+      const i = shelves.findIndex(sh => sh.id === saved.shelfId);
+      st.shelf = i >= 0 ? i : 0;
     }
     const list = currentItems();
     const i = list.findIndex((it) => it.id === saved.id);
@@ -125,7 +127,7 @@
       libraryFavourites = false;
       syncLibrary();
     }
-    return NAV.focusOn(st, navCtx().items, id, data.shelves || []);
+    return NAV.focusOn(st, navCtx().items, id, currentShelves());
   }
 
   // --- data ----------------------------------------------------------------------------
@@ -193,9 +195,13 @@
       const fresh = await bridge().state();
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
+      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves);
+      // A presentation-only section: keep the Python library contract and search unchanged.
+      fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media' : id });
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
       const selected = !st.moving && data ? currentItems()[st.index] : null;
-      const shelfId = data && st.section === 'home' && data.shelves[st.shelf || 0] && data.shelves[st.shelf || 0].id;
+      const selectedShelf = data && NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
+      const shelfId = selectedShelf && selectedShelf.id;
       data = fresh;
       document.body.dataset.preview = data.preview ? 'yes' : 'no';
       syncLibrary();
@@ -212,9 +218,10 @@
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
-      if (st.section === 'home') {
-        const nextShelf = shelfId ? data.shelves.findIndex((sh) => sh.id === shelfId) : -1;
-        st.shelf = nextShelf >= 0 ? nextShelf : NAV.clamp(st.shelf || 0, data.shelves.length);
+      if (NAV.isShelfSection(st.section)) {
+        const shelves = currentShelves();
+        const nextShelf = shelfId ? shelves.findIndex(sh => sh.id === shelfId) : -1;
+        st.shelf = nextShelf >= 0 ? nextShelf : NAV.clamp(st.shelf || 0, shelves.length);
       }
       const list = currentItems();
       const selectedIndex = selected ? list.findIndex((it) => it.id === selected.id) : -1;
@@ -288,7 +295,7 @@
     const where = st.zone === 'rail' ? '#rail .tab.focus'
       : st.zone === 'tools' ? '#libraryTools .focus'
       : st.section === 'settings' ? '#settingsView .set-row.focus'
-        : st.section === 'home' ? '#shelves .card.focus' : '#row .card.focus';
+        : NAV.isShelfSection(st.section) ? '#shelves .card.focus' : '#row .card.focus';
     const el = document.querySelector(where);
     if (!el) return;
     el.classList.add('pressed');
@@ -585,7 +592,8 @@
     if ($('rail').innerHTML !== railHtml) $('rail').innerHTML = railHtml;
     $('stage').classList.toggle('settings', st.section === 'settings');
     $('stage').classList.toggle('games', st.section === 'games');
-    $('stage').classList.toggle('home', st.section === 'home');
+    $('stage').classList.toggle('home', NAV.isShelfSection(st.section));
+    $('stage').classList.toggle('media', st.section === 'media');
   }
 
 
@@ -693,7 +701,7 @@
   // Utilities show their icon large in the hero; games and apps have their artwork behind.
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
-    const stockLogo = cur && (st.section === 'home' || st.section === 'apps') &&
+    const stockLogo = cur && (NAV.isShelfSection(st.section) || st.section === 'apps') &&
       ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
     box.classList.toggle('stock-brand', Boolean(stockLogo));
     if (!cur || (!stockLogo && cur.kind !== 'action')) { box.hidden = true; return; }
@@ -751,7 +759,7 @@
     render();
   }
   function renderRow() {
-    const home = st.section === 'home';
+    const home = NAV.isShelfSection(st.section);
     const settings = st.section === 'settings';
     const panel = document.querySelector('.row-panel');
     renderLibraryTools();
@@ -868,7 +876,7 @@
   let shelfElements = [], activeShelf = null, focusedShelfCard = null;
   let shelfRail = null, shelfNodes = [], activeShelfNode = null;
   function renderShelves() {
-    const shelves = data.shelves || [];
+    const shelves = currentShelves();
     const box = $('shelves');
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
@@ -882,7 +890,7 @@
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
-    const key = shelfData === shelves ? shelvesKey : JSON.stringify(shelves.map((sh) => [sh.id, sh.title, sh.items.map(NAV.cardKey)]));
+    const key = shelfData === shelves ? shelvesKey : JSON.stringify([st.section, shelves.map((sh) => [sh.id, sh.title, sh.items.map(NAV.cardKey)])]);
     shelfData = shelves;
     let fresh = false;
     if (key !== shelvesKey) {
@@ -991,7 +999,7 @@
       return parts;
     }
     parts.push(['y', 'Search']);
-    if (st.section === 'home') { if ((data.shelves || []).length > 1) parts.push(['updown', 'Shelves']); }
+    if (NAV.isShelfSection(st.section)) { if (currentShelves().length > 1) parts.push(['updown', 'Shelves']); }
     else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
     if (st.section === 'games') parts.push(['updown', 'Browse']);
     parts.push(['lbrb', 'Sections']);
@@ -1017,7 +1025,7 @@
   }
 
   function emptyTitle(section) {
-    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
+    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', media: 'Your entertainment starts here', apps: 'No apps yet' }[section] || sectionInfo(section).title;
   }
 
   function emptySub(section) {
@@ -1025,6 +1033,7 @@
       home: 'Import your games or add one from Utilities.',
       recent: 'Games and apps you play show up here.',
       games: 'Import your games or add one from Utilities.',
+      media: 'Restore streaming apps in Settings or add a video or music app to your library.',
       apps: 'Add a program (.exe) from Utilities.',
     }[section] || '';
   }
@@ -1057,8 +1066,8 @@
   $('shelves').addEventListener('click', (ev) => {
     const card = ev.target.closest('.card');
     const shelf = ev.target.closest('.shelf');
-    if (!card || !shelf) return;
-    st = { ...st, section: 'home', zone: 'row', shelf: Number(shelf.dataset.k), index: Number(card.dataset.i), moving: false };
+    if (!card || !shelf || !NAV.isShelfSection(st.section)) return;
+    st = { ...st, zone: 'row', shelf: Number(shelf.dataset.k), index: Number(card.dataset.i), moving: false };
     handle('a');
   });
 
@@ -1083,7 +1092,7 @@
     resizePending = true;
     requestAnimationFrame(() => {
       resizePending = false;
-      if (st.section === 'home') {
+      if (NAV.isShelfSection(st.section)) {
         if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
         focusedShelfCard = null;
       }

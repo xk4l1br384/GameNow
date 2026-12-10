@@ -103,3 +103,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Check Netflix, YouTube, Plex and YouTube Music artwork is centered, fully readable and proportionate on Movies & TV / Music shelves and square Apps tiles. Check both tile sizes, 720p through 4K, Light/high contrast, and focus scaling. No changes to game cover cropping.
 
 - [ ] Home shelf position: one vertical indicator stays fixed in the right gutter while active pill moves up/down; count matches shelf selection, no clipping of last card. Test first/last shelf, one shelf, refresh, reduced motion, 720p/4K and large text. Verify streaming hero wordmarks are readable. Confirm ChatGPT executable title and retained preview data.
+
+- [ ] Media: LB/RB and mouse tabs enter the Media view, video/music/Plex shelves appear in fixed order, game/utility cards are excluded, empty shelves are omitted. Select and return from a service, switch between Media/Home/Apps, and check restored focus and vertical position. Confirm no additional login or duplicate library records; check six tabs at 720p and larger text.

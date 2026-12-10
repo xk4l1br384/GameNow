@@ -755,3 +755,7 @@ body[data-preview="yes"] .brand::after {
   content: "CHATGPT"; font-size: var(--fs-meta); color: var(--accent);
   font-weight: 650; letter-spacing: .04em;
 }
+
+/* Six sections still fit at television scaling. Use less tab padding, not smaller text. */
+.tabs .tab { padding-inline: var(--s-2); }
+

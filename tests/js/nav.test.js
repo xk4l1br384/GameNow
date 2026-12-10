@@ -16,14 +16,15 @@ const ctx = {
 test('section tabs: left/right change section and stay on the tabs', () => {
   let s = { ...initial(), zone: 'rail', index: 1 };
   s = reduce(s, 'right', ctx).state;
-  assert.deepEqual([s.section, s.zone, s.index], ['apps', 'rail', 0]);
+  assert.deepEqual([s.section, s.zone, s.index], ['media', 'rail', 0]);
   s = reduce(s, 'left', ctx).state;
   assert.deepEqual([s.section, s.zone], ['games', 'rail']);
   assert.equal(reduce(s, 'up', ctx).state.zone, 'rail');   // nothing above the tabs
 });
 
 test('lb/rb switch sections from either zone and clamp at the ends', () => {
-  assert.equal(reduce(initial(), 'rb', ctx).state.section, 'apps');
+  assert.equal(reduce(initial(), 'rb', ctx).state.section, 'media');
+  assert.equal(reduce({ ...initial(), section: 'media' }, 'rb', ctx).state.section, 'apps');
   assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'home');
   assert.equal(reduce({ ...initial(), section: 'home' }, 'lb', ctx).state.section, 'home');
   assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
@@ -296,3 +297,31 @@ test('card key invalidates independently changed artwork, progress and favourite
   }
 });
 
+test('media view is a fixed-order, non-mutating projection of existing shelves', () => {
+  const tile = (id, category) => ({ id, kind: 'tile', category, fixed: true, name: id });
+  const video = tile('netflix', 'video');
+  const music = tile('music', 'music');
+  const movie = { id: 'plex:5', kind: 'plex', name: 'Movie' };
+  const all = [{ id: 'music', items: [music] }, { id: 'game', items: [tile('g', 'game')] },
+    { id: 'plex', items: [movie] }, { id: 'video', items: [video, { id: 'action:pick', kind: 'action' }] },
+    { id: 'watchlist', items: [] }];
+  const media = nav.mediaShelves(all);
+  assert.deepEqual(media.map(s => s.id), ['video', 'music', 'plex']);
+  assert.deepEqual(media[0].items, [video]);
+  assert.equal(all[3].items.length, 2);
+  assert.deepEqual(nav.mediaShelves([]), []);
+  const c = { ...ctx, shelves: all, mediaShelves: media };
+  let s = { ...initial(), section: 'media' };
+  assert.equal(nav.itemsFor(s, c)[0].id, 'netflix');
+  assert.deepEqual(reduce(s, 'a', c).effects, [{ type: 'activate', id: 'netflix', name: 'netflix' }]);
+  assert.equal(reduce(s, 'x', c).effects[0].movable, false);
+  s = reduce(s, 'down', c).state;
+  assert.equal(nav.itemsFor(s, c)[0].id, 'music');
+  s = reduce(s, 'down', c).state;
+  assert.equal(nav.itemsFor(s, c)[0].id, 'plex:5');
+  assert.equal(reduce(s, 'down', c).state.shelf, 2);
+  assert.equal(reduce(s, 'up', c).state.shelf, 1);
+  assert.equal(nav.focusOn(s, ctx.items, 'netflix', media).shelf, 0);
+  assert.equal(nav.focusOn(s, ctx.items, 'g1', media).section, 'games');
+  assert.equal(reduce({ ...s, zone: 'rail' }, 'a', { ...c, mediaShelves: [] }).state.zone, 'rail');
+});
