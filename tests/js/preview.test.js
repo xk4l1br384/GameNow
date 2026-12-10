@@ -53,3 +53,16 @@ test('preview: appearance settings update simulated state', async () => {
   assert.equal(state.tileSize, 'large');
   assert.equal(state.dynamicBg, true);
 });
+
+test('preview: stock streaming logos match packaged artwork on Home and Apps', async () => {
+  const state = await preview('?games=0').api.state();
+  for (const [name, file] of [['Plex','stock-plex'], ['YouTube','stock-youtube'], ['Netflix','stock-netflix'], ['YouTube Music','stock-ytmusic']]) {
+    const app = state.items.apps.find(it => it.name === name);
+    assert.ok(app);
+    assert.equal(app.icon, 'stock/' + file + '.png');
+    assert.equal(app.hero, null);
+    assert.equal(app.fullArt, true);
+    const shelf = state.shelves.find(sh => sh.id === (name === 'YouTube Music' ? 'music' : 'video'));
+    assert.ok(shelf.items.some(it => it.name === name && it.icon === app.icon));
+  }
+});

@@ -62,3 +62,5 @@ _Last updated: 2026-12-09, during the Obsidian interface redesign._
 
 ## Isolated executable preview
 `GameNowObsidianPreview.pyw` enables process-local preview mode before imports. `GameNow-Obsidian-Preview.exe` uses `%APPDATA%\\GameNow-Preview` for configs, profiles, credentials, logs, artwork and WebView storage. No supervisor is bundled, no production updater, startup or shell changes, remote server, taskbar manipulation, power/display/network changes or closing/switching unrelated apps. Real game and media launching is enabled. Exit installed GameNow and its supervisor before testing; the process-name preflight is not a security sandbox or a guarantee that another launcher cannot start later. Never use this preview as the Windows shell. Build-only Actions uploads a ZIP artifact; no release publication. Windows runtime validation pending.
+
+- TV feedback: streaming logos were misaligned/clipped. Fixed CSS sizing without replacing assets or launch behavior; added representative stock-logo fixtures and regression test. Confirm actual TV rendering before accepting.

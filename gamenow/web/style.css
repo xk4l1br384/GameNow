@@ -309,9 +309,18 @@ body[data-theme="light"] .hero-alt { background: rgba(15, 23, 42, .06); }
 .card .art img.cover { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; display: block; }
 /* App logos: centred on a soft glow in the brand colour (black logo backgrounds blend in). */
 /* Always a dark tile: the logos are made for dark backgrounds, whatever the theme. */
-.card .art.logo { background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 28%, #151d2a), #151d2a 75%); }
-.card .art.logo img { height: 74%; width: auto; max-width: 74%; object-fit: contain; mix-blend-mode: lighten; }
-.card .art.icon img { height: 46%; width: auto; object-fit: contain; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .4)); }
+.card .art.logo { background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 16%, #151d2a), #151d2a 75%); }
+/* Absolute image boxes avoid intrinsic CSS grid track sizing from the 512px stock PNGs.
+   The image is centered and bounded in both axes, independently of viewport and card ratio. */
+.card .art.logo > img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 88%; height: 88%; max-width: none; object-fit: contain; object-position: center; mix-blend-mode: lighten; }
+/* These two square source images contain wide wordmarks with large blank top/bottom
+   margins. Scale by card width instead, clipping only that empty space on 16:9 shelves.
+   Visible Plex artwork occupies ~46% of source height; Music ~16%, so both fit. */
+.card .art.logo > img[src="stock/stock-plex.png"] { width: 78%; height: auto; }
+.card .art.logo > img[src="stock/stock-ytmusic.png"] { width: 84%; height: auto; }
+.card .art.icon > img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 58%; height: 58%; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .4)); }
 .card .art.icon { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 26%, var(--surface)), var(--surface)); }
 .card .art .glyph { font-size: calc(54 * var(--px)); font-weight: 700; color: var(--text); opacity: .9; }
 .card .art.glyph-art { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 34%, var(--surface)), var(--surface)); }

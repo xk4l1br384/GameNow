@@ -17,7 +17,10 @@
     { id: 'bigpicture', kind: 'bigpicture', name: 'Steam Big Picture', target: '' },
     { id: 't2', kind: 'steam', name: 'Neon Drift', target: '1001' },
     { id: 't3', kind: 'steam', name: 'Iron Hollow', target: '1002' },
-    { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe' },
+    { id: 't4', kind: 'program', name: 'Plex', target: 'C:\\Plex\\Plex.exe', stockArt: 'stock-plex', color: '#e5a00d', category: 'video' },
+    { id: 'stock-youtube', kind: 'program', name: 'YouTube', target: 'https://www.youtube.com/tv', stockArt: 'stock-youtube', color: '#ff0000', category: 'video' },
+    { id: 'stock-netflix', kind: 'program', name: 'Netflix', target: 'https://www.netflix.com', stockArt: 'stock-netflix', color: '#e50914', category: 'video' },
+    { id: 'stock-ytmusic', kind: 'program', name: 'YouTube Music', target: 'https://music.youtube.com', stockArt: 'stock-ytmusic', color: '#ff0033', category: 'music' },
     { id: 't5', kind: 'steam', name: 'Sky Harbor', target: '1003' },
     { id: 't6', kind: 'steam', name: 'Pixel Quest', target: '1004' },
     { id: 't7', kind: 'program', name: 'Night Radio', target: 'C:\\Radio\\radio.exe', category: 'music' },
@@ -63,16 +66,16 @@
 
   function item(t, i) {
     const game = t.kind !== 'program';
-    const color = colors[i % colors.length];
+    const color = t.color || colors[i % colors.length];
     const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
       id: t.id, kind: 'tile', name: t.name,
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
-      icon: game && !missing ? sampleArt(t.id, color, true) : null,
-      hero: !missing ? sampleArt(t.id, color, false) : null,
-      fullArt: game && !missing, color, glyph: null,
+      icon: missing ? null : t.stockArt ? 'stock/' + t.stockArt + '.png' : game ? sampleArt(t.id, color, true) : null,
+      hero: !missing && !t.stockArt ? sampleArt(t.id, color, false) : null,
+      fullArt: !missing && Boolean(t.stockArt || game), color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
       category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
