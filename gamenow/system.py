@@ -580,7 +580,7 @@ def dock_bottom(width: int, height: int) -> tuple[int, int, int, int]:
     width, height = max(1, width), max(1, height)
     margin = min(int(height * 0.07), 100)
     w = min(width, max(600, int(width * 0.48)))
-    h = min(height - margin, max(300, int(height * 0.40)))   # room for TV-sized text
+    h = min(height - margin, max(320, int(height * 0.45)))   # room for TV-sized text
     return (width - w) // 2, height - margin - h, w, h
 
 

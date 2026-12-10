@@ -67,6 +67,9 @@
       rows = rows.filter(r => r.length);
       if (rows.length) groups.push({ id, label, icon, rows, primary });
     };
+    // A podcast loaded: its own group first (back 10 s, play/pause, forward 30 s, its volume).
+    const podcast = take('podcast');
+    if (podcast) add('podcast', 'Podcast', 'podcast', layout([podcast]), 'podcast:toggle');
     const running = ['home','switcher','close','kill'].map(take).filter(Boolean);
     add('apps','Running app','switcher',layout(running),'home');
     const output = row('output');

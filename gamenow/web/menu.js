@@ -57,6 +57,11 @@
     wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/>',
     bluetooth: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
     dot: '<circle cx="12" cy="12" r="3"/>',
+    back: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/><path d="M10.5 10v5M13.5 10h1.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/>',
+    fwd: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="M8.5 10h2l-1 2a1.5 1.5 0 1 1-1.4 2M13.5 10h1.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/>',
+    play: '<path d="M7 5l12 7-12 7z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    podcast: '<circle cx="12" cy="11" r="2.5"/><path d="M8.5 14.5a5 5 0 1 1 7 0M5.8 17.2a8.8 8.8 0 1 1 12.4 0"/><path d="M12 13.5V21"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.dot}</svg>`;
 
@@ -130,6 +135,17 @@
     if (cell.kind === 'media') {
       return `<div class="${cls}" ${data} aria-label="${esc(it.label)}">${icon(cell.arg)}</div>`;
     }
+    if (cell.kind === 'pod') {   // the podcast's own buttons
+      const name = cell.arg === 'toggle' ? (it.playing ? 'pause' : 'play') : cell.arg;
+      const label = { back: 'Back 10 seconds', fwd: 'Forward 30 seconds', toggle: it.playing ? 'Pause' : 'Play' }[cell.arg];
+      return `<div class="${cls} media" ${data} aria-label="${esc(label)}">${icon(name)}</div>`;
+    }
+    if (cell.kind === 'podslider') {   // the podcast's volume: only the podcast, not Windows'
+      const level = Math.max(0, Math.min(100, Number(it.volume) || 0));
+      return `<div class="${cls} slider${level ? '' : ' muted'}" ${data} role="slider" aria-valuenow="${level}" aria-label="Podcast volume">` +
+        `${icon(level ? 'volume' : 'muted')}<div class="bar"><i style="width:${level}%"></i><b style="left:${level}%"></b></div>` +
+        `<span class="pct">${level ? `${level}%` : 'Muted'}</span></div>`;
+    }
     const id = it.id;
     if (cell.kind === 'button') {
       const word = { home: 'Back to GameNow', switcher: 'Switch', close: 'Close', kill: 'Force close' }[id] || it.label;
@@ -180,11 +196,11 @@
     const closeItem = top.find((it) => it.id === 'close');
     const appName = closeItem ? closeItem.label.replace(/^Close /, '') : '';
     const category = groups[groupIndex] && groups[groupIndex].id;
-    const info = category === 'media' ? '<div class="readout">' + icon('playpause') + '<div><b>Media controls</b><small>Track information not connected</small></div></div>' : category === 'connections' ? '<div class="readout">' + icon('connections') + '<b class="network-readout">' + esc(networkText()) + '</b></div>' : '';
+    const info = category === 'podcast' ? podHead(top.find((it) => it.id === 'podcast') || {}) : category === 'media' ? '<div class="readout">' + icon('playpause') + '<div><b>Media controls</b><small>For Spotify, browsers and other apps</small></div></div>' : category === 'connections' ? '<div class="readout">' + icon('connections') + '<b class="network-readout">' + esc(networkText()) + '</b></div>' : '';
     $('body').innerHTML = info + rows.map((row, r) => {
       const cells = row.map((cell, c) => cellHtml(cell, inPanel && r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
-      if (row[0].kind === 'slider' || row[0].kind === 'media') return html;
+      if (['slider', 'media', 'pod', 'podslider'].includes(row[0].kind)) return html;
       if (row === app) {
         const title = appName ? `Running: <b>${esc(appName)}</b>` : 'Apps';
         // The question being confirmed, in full, under the buttons.
@@ -198,6 +214,28 @@
     if (focused) focused.scrollIntoView({ block: 'nearest' });
     renderHint();
   }
+
+  // The podcast loaded: its artwork, title, show and how far along.
+  function clockOf(seconds) {
+    const s = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  }
+  function podHead(it) {
+    const pct = it.duration ? Math.min(100, Math.round((it.position / it.duration) * 100)) : 0;
+    const art = it.art ? `<img src="${esc(it.art)}" alt="">` : `<span class="pod-art">${icon('podcast')}</span>`;
+    return `<div class="readout pod-head">${art}<div class="t">` +
+      `<small>${it.playing ? 'Podcast playing' : 'Podcast paused'}</small><b class="main">${esc(it.label || '')}</b>` +
+      `<small>${esc(it.value || '')}</small><span class="pod-bar"><i style="width:${pct}%"></i></span>` +
+      `<small>${clockOf(it.position)}${it.duration ? ` / ${clockOf(it.duration)}` : ''}</small></div></div>`;
+  }
+  // Podcast artwork that can't be fetched shows the podcast icon instead of a broken image.
+  host.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.closest('.pod-head')) img.outerHTML = `<span class="pod-art">${icon('podcast')}</span>`;
+  }, true);
 
   function renderSub() {
     const head = `<div class="sub-head">◀ ${esc(sub.label)}</div>`;
@@ -234,9 +272,9 @@
   function renderHint() {
     const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
     const parts = [[glyph('A'), armed ? 'Confirm' : 'Select']];
-    if (inPanel && cell && (cell.kind === 'slider' || cell.item.cycle)) parts.push([glyph('◀▶'), 'Adjust']);
+    if (inPanel && cell && (cell.kind === 'slider' || cell.kind === 'podslider' || cell.item.cycle)) parts.push([glyph('◀▶'), 'Adjust']);
     parts.push([glyph('B'), armed ? 'Cancel' : inPanel ? 'Back' : 'Close']);
-    if (inPanel && cell && cell.kind === 'slider') parts.push([glyph('Y'), 'Mute']);
+    if (inPanel && cell && (cell.kind === 'slider' || cell.kind === 'podslider')) parts.push([glyph('Y'), 'Mute']);
     if (!inPanel) {
       parts.length = 0;
       parts.push([glyph('◀▶'), 'Choose category'], [glyph('A'), 'Open'], [glyph('B'), 'Close']);
@@ -258,7 +296,9 @@
     opening = false;
     armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
-    const groupId = keep && groups[groupIndex] ? groups[groupIndex].id : 'audio';
+    // Opens on the podcast when one is loaded (that's what it's usually opened for), else on Audio.
+    const groupId = keep && groups[groupIndex] ? groups[groupIndex].id
+      : (state.items || []).some((it) => it.id === 'podcast') ? 'podcast' : 'audio';
     top = state.items || [];
     look = state.look || look;
     applyLook();
@@ -286,6 +326,10 @@
         const it = top.find((x) => x.id === 'volume');
         if (it) { Object.assign(it, r.volume); render(); }
       }
+      if (r && r.podcast) {   // the podcast's new state, drawn in place
+        const it = top.find((x) => x.id === 'podcast');
+        if (it) { Object.assign(it, r.podcast); render(); }
+      }
       if (r && r.status) renderStatus(r.status);
       if (r && r.message) flash(r.message);
       if (r && r.refresh) return load(true);
@@ -303,6 +347,8 @@
     const it = cell.item;
     pressed();
     if (cell.kind === 'slider') return act('volume', 'mute');
+    if (cell.kind === 'pod') return act('podcast', cell.arg);
+    if (cell.kind === 'podslider') return act('podcast', 'mute');
     if (cell.kind === 'media') return act(cell.id, cell.arg);
     if (it.children) {
       sub = { id: it.id, label: it.label, items: it.children, index: 0 };
@@ -351,6 +397,10 @@
     }
     const cell = rows[pos.r] && rows[pos.r][pos.c];
     if (cell && cell.kind === 'slider' && name === 'y') return act('volume', 'mute');
+    if (cell && cell.kind === 'podslider' && name === 'y') return act('podcast', 'mute');
+    if (cell && cell.kind === 'podslider' && (name === 'left' || name === 'right')) {
+      return act('podcast', name === 'left' ? 'vol-down' : 'vol-up');
+    }
     if (cell && cell.item.cycle && (name === 'left' || name === 'right')) return act(cell.id, name === 'left' ? 'prev' : 'next');
     if (cell && cell.kind === 'slider' && (name === 'left' || name === 'right')) {
       return act('volume', name === 'left' ? 'down' : 'up');

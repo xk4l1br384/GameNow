@@ -25,7 +25,7 @@ body.prism-native {
   display: none!important;
 }
 #prism-hud[data-inline="no"] {
-  --u: clamp(.84px,min(calc(100vw / 720),calc(100vh / 240)),2.5px);
+  --u: clamp(.84px,min(calc(100vw / 720),calc(100vh / 465)),2.5px);   /* fits the tallest group (Podcast) */
   background: #0b1018;
 }
 #prism-hud[data-demo="yes"] {
@@ -463,3 +463,42 @@ body.prism-native {
   bottom: max(12px,3.7vh);
 }
 
+
+/* The podcast loaded (Podcast group): artwork, title and show, progress and time. */
+#prism-hud .pod-head {
+  gap: calc(14 * var(--u));
+}
+#prism-hud .pod-head img,
+#prism-hud .pod-art {
+  width: calc(76 * var(--u));
+  height: calc(76 * var(--u));
+  min-width: 52px;
+  min-height: 52px;
+  flex: none;
+  border-radius: calc(12 * var(--u));
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--hud-tile);
+}
+#prism-hud .pod-head .t {
+  flex: 1;
+  gap: calc(3 * var(--u));
+}
+#prism-hud .pod-head small {
+  color: var(--hud-muted);
+  font-size: max(13px, .8em);
+}
+#prism-hud .pod-bar {
+  display: block;
+  height: max(3px, calc(4 * var(--u)));
+  margin-top: calc(4 * var(--u));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--prism-violet) 18%, transparent);
+  overflow: hidden;
+}
+#prism-hud .pod-bar i {
+  display: block;
+  height: 100%;
+  background: var(--prism-fill);
+}

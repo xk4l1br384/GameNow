@@ -77,6 +77,16 @@ test('layout: a playing podcast gets its controls and its own volume, under Back
   assert.deepEqual(cc.move(rows, { r: 2, c: 0 }, 'down'), { r: 3, c: 0 });
 });
 
+test('dock: a loaded podcast gets the first group, opening on play/pause', () => {
+  const podcast = { id: 'podcast', label: 'Episode One', value: 'The Show', playing: true, volume: 80 };
+  const groups = cc.dockGroups([podcast, ...ITEMS]);
+  assert.equal(groups[0].id, 'podcast');
+  assert.deepEqual(keys(groups[0].rows), [['podcast:back', 'podcast:toggle', 'podcast:fwd'], ['podcast:volume']]);
+  assert.deepEqual(cc.primaryPosition(groups[0]), { r: 0, c: 1 });
+  // Nothing else moves: the rest of the dock is as without a podcast.
+  assert.deepEqual(groups.slice(1).map((g) => g.id), cc.dockGroups(ITEMS).map((g) => g.id));
+});
+
 test('submenu refresh preserves selected identity instead of a stale index', () => {
   const before = [{ id: 'switch', arg: '11', label: 'Spotify' }, { id: 'switch', arg: '22', label: 'Steam' }];
   assert.equal(cc.submenuIndex(before, 1, [...before].reverse()), 0);
