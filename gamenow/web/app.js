@@ -693,11 +693,16 @@
   // Utilities show their icon large in the hero; games and apps have their artwork behind.
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
-    if (!cur || cur.kind !== 'action') { box.hidden = true; return; }
+    const stockLogo = cur && (st.section === 'home' || st.section === 'apps') &&
+      ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
+    box.classList.toggle('stock-brand', Boolean(stockLogo));
+    if (!cur || (!stockLogo && cur.kind !== 'action')) { box.hidden = true; return; }
     box.hidden = false;
     const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
-    box.innerHTML = svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
+    const html = stockLogo ? `<img src="${esc(cur.icon)}" alt="" decoding="async">`
+      : svg ? `<svg class="ico" viewBox="0 0 24 24">${svg}</svg>`
       : `<span class="glyph">${esc(cur.glyph || initials(cur.name))}</span>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
 
   // Card artwork: wide art fills the tile; app logos sit on a glow in the brand colour;
@@ -861,6 +866,7 @@
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
   let shelvesKey = null, shelfData = null;
   let shelfElements = [], activeShelf = null, focusedShelfCard = null;
+  let shelfRail = null, shelfNodes = [], activeShelfNode = null;
   function renderShelves() {
     const shelves = data.shelves || [];
     const box = $('shelves');
@@ -870,6 +876,9 @@
       shelfData = null;
       shelfElements = [];
       activeShelf = focusedShelfCard = null;
+      shelfRail = activeShelfNode = null;
+      shelfNodes = [];
+      box.classList.remove('has-rail');
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
@@ -886,10 +895,14 @@
         shelves.map((sh, k) => `<section class="shelf" data-id="${esc(sh.id)}" data-k="${k}">` +
           `<div class="shelf-head"><h3>${esc(sh.title)}</h3>` +
           `<span class="count">${sh.items.length} item${sh.items.length === 1 ? '' : 's'}</span>` +
-          `<span class="shelf-pos"><span class="pos-text"></span><span class="dots">${dots}</span>` +
-          '</span></div>' +
+          '</div>' +
           `<div class="row">${sh.items.map((it, i) => cardHtml(it, i, false)).join('')}</div></section>`).join('') +
-        '</div></div><div class="shelf-cue down"></div>';
+        '</div></div><div class="shelf-cue down"></div>' +
+        (shelves.length > 1 ? '<div class="shelf-pos" role="group"><span class="pos-text"></span><span class="dots" aria-hidden="true">' + dots + '</span></div>' : '');
+      shelfRail = box.querySelector('.shelf-pos');
+      shelfNodes = shelfRail ? Array.from(shelfRail.querySelectorAll('.dots i')) : [];
+      activeShelfNode = null;
+      box.classList.toggle('has-rail', Boolean(shelfRail));
       shelfElements = Array.from(box.querySelectorAll('.shelf'));
       activeShelf = focusedShelfCard = null;
       shelfElements.forEach((el) => {
@@ -907,8 +920,13 @@
       if (activeShelf) activeShelf.classList.remove('active');
       if (active) {
         active.classList.add('active');
-        active.querySelector('.pos-text').textContent = `${cur + 1} / ${shelves.length}`;
-        active.querySelectorAll('.dots i').forEach((d) => d.classList.toggle('on', Number(d.dataset.k) === cur));
+        if (shelfRail) {
+          shelfRail.querySelector('.pos-text').textContent = (cur + 1) + '/' + shelves.length;
+          shelfRail.setAttribute('aria-label', 'Shelf ' + (cur + 1) + ' of ' + shelves.length + ': ' + shelves[cur].title);
+          if (activeShelfNode) activeShelfNode.classList.remove('on');
+          activeShelfNode = shelfNodes[cur];
+          if (activeShelfNode) activeShelfNode.classList.add('on');
+        }
       }
       const up = box.querySelector('.shelf-cue.up');
       const down = box.querySelector('.shelf-cue.down');

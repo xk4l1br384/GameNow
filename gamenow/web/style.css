@@ -162,11 +162,11 @@ svg.ico, .ico svg { fill: none; stroke: currentColor; stroke-linecap: round; str
   background: radial-gradient(120% 90% at 70% 0%, var(--bg-2), var(--bg) 60%); }
 .bg-glow {
   --glow: #69aeff;
-  position: absolute; inset: 0; opacity: .32;
+  position: absolute; inset: 0; opacity: .19;
   background: radial-gradient(60% 70% at 72% 28%, var(--glow), transparent 70%);
   transition: opacity var(--t-bg) ease, --glow var(--t-bg) ease;
 }
-body[data-theme="light"] .bg-glow { opacity: .18; }
+body[data-theme="light"] .bg-glow { opacity: .12; }
 .bg-art {
   position: absolute; top: 0; right: 0; width: 72%; height: 78%;
   background: center / cover no-repeat;
@@ -373,11 +373,19 @@ body[data-size="small"] { --card-w: calc(236 * var(--px)); }
 .shelf { margin-bottom: var(--s-3); opacity: .55; transition: opacity var(--t-section) ease; }
 .shelf.active { opacity: 1; }
 .shelf-head { display: flex; align-items: baseline; gap: var(--s-2); padding: 0 var(--margin-x); }
-.shelf-pos { margin-left: auto; display: none; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--fs-meta); }
-.shelf.active .shelf-pos { display: inline-flex; }
-.shelf-pos .dots { display: inline-flex; gap: calc(6 * var(--px)); }
-.shelf-pos .dots i { width: calc(7 * var(--px)); height: calc(7 * var(--px)); min-width: 5px; min-height: 5px; border-radius: 50%; background: var(--line-strong); }
-.shelf-pos .dots i.on { background: var(--text); }
+.shelves.has-rail .shelves-view { right: var(--s-8); }
+.shelves.has-rail .shelf .row { padding-right: var(--s-3); }
+/* One fixed rail outside the scrolling content and mask; follows vertical navigation. */
+.shelf-pos { position: absolute; right: var(--s-1); top: 50%; transform: translateY(-50%);
+  width: var(--s-6); max-height: 92%; display: flex; flex-direction: column; align-items: center;
+  gap: var(--s-1); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; pointer-events: none; }
+.shelf-pos .pos-text { white-space: nowrap; flex: none; font-weight: 600; }
+.shelf-pos .dots { display: flex; flex-direction: column; align-items: center; gap: calc(7 * var(--px)); min-height: 0; overflow: hidden; }
+.shelf-pos .dots i { display: block; width: max(5px, calc(7 * var(--px))); height: max(5px, calc(7 * var(--px)));
+  min-height: 2px; flex-shrink: 1; border-radius: var(--r-pill);
+  background: var(--muted); opacity: .72; transition: height var(--t-focus), opacity var(--t-focus), background-color var(--t-focus); }
+.shelf-pos .dots i.on { height: max(13px, calc(22 * var(--px))); flex-shrink: 0; background: var(--focus); opacity: 1; }
+body[data-contrast="high"] .shelf-pos .dots i { opacity: 1; }
 .shelf .row { margin: 0; padding: var(--s-2) var(--margin-x) var(--s-1); }
 .shelf-cue { display: none; }
 
@@ -733,8 +741,17 @@ body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); 
 }
 body[data-contrast="high"] .stage.home .shelves-view { mask-image: none; -webkit-mask-image: none; }
 body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); }
-.stage.home .hero-body { padding-bottom: var(--s-2); }
+.stage.home .hero-body { padding-bottom: var(--s-2); max-width: min(calc(1000 * var(--px)), 57vw); }
+.hero-icon.stock-brand { width: min(31vw, calc(480 * var(--px))); height: 84%; top: 50%;
+  transform: translateY(-50%); background: transparent; border: none; box-shadow: none; overflow: hidden; }
+.hero-icon.stock-brand img { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; object-position: center; mix-blend-mode: lighten; }
+.hero-icon.stock-brand img[src="stock/stock-plex.png"],
+.hero-icon.stock-brand img[src="stock/stock-ytmusic.png"] { inset: auto; left: 50%; top: 50%;
+  width: 94%; height: auto; transform: translate(-50%, -50%); }
+body[data-theme="light"] .hero-icon.stock-brand { background: #151d2a; border-radius: var(--r-3); }
+body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2px solid #fff; }
 body[data-preview="yes"] .brand::after {
-  content: "PREVIEW"; font-size: var(--fs-meta); color: var(--warning);
+  content: "CHATGPT"; font-size: var(--fs-meta); color: var(--accent);
   font-weight: 650; letter-spacing: .04em;
 }

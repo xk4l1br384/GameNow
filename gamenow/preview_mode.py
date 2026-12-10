@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 ENABLED = False
-TITLE = "GameNow Obsidian Preview"
+TITLE = "GameNow Obsidian - ChatGPT"
 BLOCKED_SETTINGS = frozenset({"startup", "update", "shell", "shell-confirm", "bt-pair", "wifi"})
 BLOCKED_MENU = frozenset({"desktop", "close", "kill", "sleep", "restart", "shutdown",
                           "lock", "hdr", "refresh", "resolution", "reskeep", "switch", "open-page"})
@@ -32,7 +32,8 @@ def check_running() -> str | None:
     """Conservative preflight: don't compete with the installed launcher or supervisor."""
     import psutil
     own = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
-    names = {"gamenow.exe", "gamenowsupervisor.exe", "gamenow-obsidian-preview.exe"}
+    names = {"gamenow.exe", "gamenowsupervisor.exe", "gamenow-obsidian-preview.exe",
+             "gamenow-obsidian-chatgpt.exe", "gamenow-obsidian-claude.exe"}
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             if proc.info["pid"] not in own and (proc.info["name"] or "").casefold() in names:

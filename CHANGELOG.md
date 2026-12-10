@@ -73,3 +73,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Browser preview: deterministic local sample art, adjustable library size and appearance/accessibility settings. Coalesced resize rendering; Home card proportions remain 16:9.
 
 - Fix stock streaming-logo clipping reported during TV testing. Use explicitly centered image boxes and width-based sizing for wide wordmarks; soften tile brand glow. Browser preview now includes the actual bundled streaming logos.
+
+- Independent ChatGPT build identity; fixed vertical shelf rail with one set of nodes, restrained ambient glow and featured streaming logos. Existing preview data retained; no changes to Claude or production branches.

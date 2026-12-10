@@ -1,4 +1,4 @@
-name: Build Obsidian Preview
+name: Build Obsidian - ChatGPT
 
 on:
   workflow_dispatch:
@@ -40,7 +40,7 @@ jobs:
       - name: Package preview only (no supervisor)
         run: >
           python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
-          --name GameNow-Obsidian-Preview
+          --name GameNow-Obsidian-ChatGPT
           --exclude-module tkinter
           --add-data "gamenow\make_icon.ps1;gamenow"
           --add-data "gamenow\web;gamenow\web"
@@ -50,17 +50,17 @@ jobs:
       - name: Self-test packaged executable
         shell: pwsh
         run: |
-          $app = Start-Process dist\GameNow-Obsidian-Preview.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
+          $app = Start-Process dist\GameNow-Obsidian-ChatGPT.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
           Get-Content dist\self-test.json
           if ($app.ExitCode -ne 0) { throw "Preview self-test failed ($($app.ExitCode))" }
-          $hash = (Get-FileHash dist\GameNow-Obsidian-Preview.exe -Algorithm SHA256).Hash.ToLower()
-          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-Preview.exe"
+          $hash = (Get-FileHash dist\GameNow-Obsidian-ChatGPT.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-ChatGPT.exe"
       - name: Upload preview artifact (no release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: GameNow-Obsidian-Preview
+          name: GameNow Obsidian - ChatGPT
           path: |
-            dist/GameNow-Obsidian-Preview.exe
+            dist/GameNow-Obsidian-ChatGPT.exe
             dist/self-test.json
             dist/SHA256.txt
           if-no-files-found: error

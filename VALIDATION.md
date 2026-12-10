@@ -101,3 +101,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Test actual Xbox / DualSense navigation, imports, launch and return, Plex sign-in in separate WebView storage; verify disabled actions cannot modify production. Exit preview normally. Do not install it as the shell.
 
 - [ ] Check Netflix, YouTube, Plex and YouTube Music artwork is centered, fully readable and proportionate on Movies & TV / Music shelves and square Apps tiles. Check both tile sizes, 720p through 4K, Light/high contrast, and focus scaling. No changes to game cover cropping.
+
+- [ ] Home shelf position: one vertical indicator stays fixed in the right gutter while active pill moves up/down; count matches shelf selection, no clipping of last card. Test first/last shelf, one shelf, refresh, reduced motion, 720p/4K and large text. Verify streaming hero wordmarks are readable. Confirm ChatGPT executable title and retained preview data.
