@@ -9,7 +9,10 @@
   const api = () => window.pywebview.api;
 
   let top = [];          // the items from Python
-  let rows = [];         // the Control Centre layout (ccgrid.js)
+  let rows = [];         // the active group's layout (ccgrid.js)
+  let groups = [];
+  let groupIndex = 0;
+  let inPanel = false;
   let pos = { r: 0, c: 0 };
   let sub = null;        // an open submenu: { id, label, items, index }
   let armed = null;      // key of a control waiting for a second A (confirmation)
@@ -120,14 +123,41 @@
       `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
   }
 
+  function renderDock() {
+    const dock = $('dock');
+    const html = groups.map((group, i) =>
+      '<button type="button" data-group="' + i + '" class="dock-item' +
+      (i === groupIndex ? ' active' : '') + (i === groupIndex && !inPanel ? ' focus' : '') + '">' +
+      icon(group.icon) + '<span>' + esc(group.label) + '</span></button>').join('');
+    if (dock.innerHTML !== html) dock.innerHTML = html;
+    const selected = dock.children[groupIndex];
+    if (selected) selected.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+  }
+
+  function selectGroup(index, enter = false) {
+    groupIndex = CC.clamp(index, groups.length);
+    rows = groups[groupIndex] ? groups[groupIndex].rows : [];
+    pos = { r: 0, c: 0 };
+    sub = null;
+    armed = null;
+    inPanel = enter && rows.length > 0;
+    render();
+  }
+
   function render() {
+    renderDock();
     if (sub) return renderSub();
+    if (!rows.length) {
+      $('body').textContent = 'No controls available. Press Back to close.';
+      renderHint();
+      return;
+    }
     const app = rows.find((row) => row.some((c) => ['switcher', 'close', 'kill'].includes(c.id)));
     const closeItem = top.find((it) => it.id === 'close');
     const appName = closeItem ? closeItem.label.replace(/^Close /, '') : '';
     let firstTile = true;
     $('body').innerHTML = rows.map((row, r) => {
-      const cells = row.map((cell, c) => cellHtml(cell, r === pos.r && c === pos.c)).join('');
+      const cells = row.map((cell, c) => cellHtml(cell, inPanel && r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
       if (row[0].kind === 'slider') return `<div class="cc-label">Audio</div>${html}`;
       if (row[0].kind === 'media') return `<div class="cc-label">Media controls</div>${html}`;
@@ -183,6 +213,10 @@
     const parts = [[glyph('A'), armed ? 'Confirm' : 'Select']];
     if (cell && cell.kind === 'slider') parts.push([glyph('◀▶'), 'Adjust']);
     parts.push([glyph('B'), armed ? 'Cancel' : sub ? 'Back' : 'Close']);
+    if (!inPanel) {
+      parts.length = 0;
+      parts.push([glyph('◀▶'), 'Choose category'], [glyph('A'), 'Open'], [glyph('B'), 'Close']);
+    }
     const html = parts.map(([g, label]) => `<span class="h">${g}${esc(label)}</span>`).join('');
     if ($('hint').innerHTML !== html) $('hint').innerHTML = html;
   }
@@ -200,10 +234,15 @@
     opening = false;
     armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
+    const groupId = keep && groups[groupIndex] ? groups[groupIndex].id : 'audio';
     top = state.items || [];
     look = state.look || look;
     applyLook();
-    rows = CC.layout(top);
+    groups = CC.dockGroups(top);
+    const nextGroup = groups.findIndex(g => g.id === groupId);
+    groupIndex = nextGroup >= 0 ? nextGroup : 0;
+    rows = groups[groupIndex] ? groups[groupIndex].rows : [];
+    if (!keep || nextGroup < 0 || !rows.length) inPanel = false;
     pos = (key && CC.find(rows, key)) || { r: 0, c: 0 };
     if (sub) {
       const fresh = top.find((it) => it.id === sub.id);
@@ -223,7 +262,7 @@
       if (r && r.status) renderStatus(r.status);
       if (r && r.message) flash(r.message);
       if (r && r.refresh) return load(true);
-    });
+    }).catch(() => flash('Control unavailable. Please try again.'));
   }
 
   function pressed() {
@@ -261,6 +300,15 @@
 
   function onInput(name) {
     if (opening) { if (name === 'b') act('dismiss'); return; }
+    if (!inPanel) {
+      if (name === 'left' || name === 'right') {
+        const next = CC.clamp(groupIndex + (name === 'left' ? -1 : 1), groups.length);
+        if (next !== groupIndex) selectGroup(next);
+      } else if ((name === 'up' || name === 'a') && rows.length) {
+        inPanel = true; render();
+      } else if (name === 'b') act('dismiss');
+      return;
+    }
     if (sub) {
       if (name === 'up' || name === 'down') {
         sub.index = Math.min(Math.max(sub.index + (name === 'up' ? -1 : 1), 0), sub.items.length - 1);
@@ -276,6 +324,9 @@
       return act('volume', name === 'left' ? 'down' : 'up');
     }
     if (['up', 'down', 'left', 'right'].includes(name)) {
+      if (name === 'down' && pos.r === rows.length - 1) {
+        inPanel = false; armed = null; render(); return;
+      }
       const next = CC.move(rows, pos, name);
       if (next.r !== pos.r || next.c !== pos.c) {
         pos = next;
@@ -286,7 +337,7 @@
     } else if (name === 'a') {
       if (cell) activateCell(cell);
     } else if (name === 'b') {
-      if (armed) { armed = null; render(); } else act('dismiss');
+      if (armed) { armed = null; render(); } else { inPanel = false; render(); }
     }
   }
 
@@ -302,6 +353,7 @@
 
   $('body').addEventListener('click', (ev) => {
     if (opening) return;
+    if (!inPanel) { inPanel = true; render(); return; }
     if (ev.target.closest('.sub-head')) return closeSub();
     const subEl = ev.target.closest('[data-sub]');
     if (subEl && sub) {
@@ -325,6 +377,11 @@
       if (wasArmed) render(); else updateFocus();
     }
     activateCell(rows[pos.r][pos.c]);
+  });
+  $('dock').addEventListener('click', (ev) => {
+    if (opening) return;
+    const el = ev.target.closest('[data-group]');
+    if (el) selectGroup(Number(el.dataset.group), true);
   });
   document.addEventListener('keydown', (ev) => {
     const name = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
@@ -351,7 +408,8 @@
     onInput,
     open: () => {
       armed = null; sub = null; pos = { r: 0, c: 0 };
-      top = []; rows = []; opening = true;
+      top = []; rows = []; groups = []; groupIndex = 0; inPanel = false; opening = true;
+      $('dock').innerHTML = '';
       $('body').textContent = 'Loading controls…';
       renderHint(); clock(); load(false);
     },

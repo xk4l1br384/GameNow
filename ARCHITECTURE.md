@@ -235,3 +235,5 @@ When supervised, the install exits with code 75.
 Home and Settings retain DOM references to the focused item; Home updates only old/new focused cards and active shelf markers. Control Centre uses targeted focus updates on normal movement and rebuilds when data or confirmation state changes. Its load sequence rejects superseded snapshots and refreshes clear pending confirmations.
 
 Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
+
+Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no new overlay process, injection, or backend action. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.

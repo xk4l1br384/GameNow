@@ -77,3 +77,6 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Independent ChatGPT build identity; fixed vertical shelf rail with one set of nodes, restrained ambient glow and featured streaming logos. Existing preview data retained; no changes to Claude or production branches.
 
 - Added Media navigation tab as a projection of existing video, music and Plex shelves. Shares Home rendering, vertical indicator and controller navigation; no new APIs or duplicate backend state.
+
+- Reworked Control Centre as a horizontal bottom dock with category panels, retaining existing volume, media and safe action handling. Added geometry and dock grouping tests.
+- ChatGPT builds publish tested executables to GitHub Releases as isolated prereleases, not the production latest release.

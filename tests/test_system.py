@@ -81,3 +81,20 @@ class DockRightTests(unittest.TestCase):
     def test_minimum_width_never_exceeds_the_screen(self):
         self.assertEqual(system.dock_right(400, 300), (0, 0, 400, 300))
         self.assertEqual(system.dock_right(1280, 720)[2], 460)
+
+
+class DockBottomTests(unittest.TestCase):
+    def test_centered_and_bounded_on_multiple_screens(self):
+        for width, height in ((1280, 720), (1920, 1080), (3840, 2160), (400, 300), (1, 1)):
+            with self.subTest(width=width, height=height):
+                x, y, w, h = system.dock_bottom(width, height)
+                self.assertGreater(w, 0)
+                self.assertGreater(h, 0)
+                self.assertGreaterEqual(x, 0)
+                self.assertGreaterEqual(y, 0)
+                self.assertLessEqual(x + w, width)
+                self.assertLessEqual(y + h, height)
+                self.assertLessEqual(abs(x - (width - x - w)), 1)
+                if height >= 300:
+                    self.assertLess(y + h, height)
+

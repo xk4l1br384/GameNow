@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="menu.css">
   <!-- Browser preview only: the Control Centre with sample data, as if a game were in front.
        The real window is menu.html, opened by GameNow. Add ?theme=light to the address. -->
-  <style>html, body { width: 576px; height: 1080px; margin: 0 auto; }</style>
+  <style>html { background: #202c3b; } body { width: 92vw; height: min(50vh, 620px); margin: 46vh auto 0; } </style>
 </head>
 <body data-theme="obsidian">
   <aside class="cc" aria-label="Control Centre">
@@ -18,11 +18,13 @@
     <div class="perf" id="perf"></div>
     <div class="note" id="note" role="status"></div>
     <div class="cc-body" id="body"></div>
+    <nav class="cc-dock" id="dock" aria-label="Control Centre categories"></nav>
     <footer class="cc-hint" id="hint"></footer>
   </aside>
   <script>
     (function () {
-      const theme = new URLSearchParams(location.search).get('theme') || 'obsidian';
+      const params = new URLSearchParams(location.search);
+      const theme = params.get('theme') || 'obsidian';
       let volume = { level: 72, muted: false };
       const items = () => [
         { id: 'home', label: 'Back to GameNow', icon: '' },
@@ -50,7 +52,7 @@
       ];
       const status = { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', signal: 80, perf: { cpu: 18, gpu: 34, ram: 42 } };
       window.pywebview = { api: {
-        state: () => Promise.resolve({ items: items(), status, look: { theme } }),
+        state: () => Promise.resolve({ items: items(), status, look: { theme, swapAB: params.get('swap') === 'on', reduceMotion: params.get('motion') === 'reduce', highContrast: params.get('contrast') === 'high', textSize: params.get('text') || 'normal' } }),
         action: (id, arg) => {
           if (id === 'volume') {
             if (arg === 'mute') volume = { ...volume, muted: !volume.muted };

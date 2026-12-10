@@ -577,6 +577,25 @@ def place_right(hwnd: int, over: int = 0, fraction: float = 0.3, min_width: int 
                         SWP_SHOWWINDOW)
 
 
+def dock_bottom(width: int, height: int) -> tuple[int, int, int, int]:
+    """Centered lower-screen panel with a gap for the taskbar; pure geometry."""
+    width, height = max(1, width), max(1, height)
+    margin = min(int(height * 0.07), 100)
+    w = min(width, max(720, int(width * 0.92)))
+    h = min(height - margin, max(300, int(height * 0.46)))
+    return (width - w) // 2, height - margin - h, w, h
+
+
+def place_bottom(hwnd: int, over: int = 0) -> None:
+    """Place the existing topmost window on the monitor of the foreground app."""
+    if not IS_WINDOWS or not hwnd:
+        return
+    left, top, right, bottom = monitor_rect(over)
+    x, y, w, h = dock_bottom(right - left, bottom - top)
+    user32 = _u32()
+    user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(-1), left + x, top + y, w, h, 0x0040)
+
+
 # --- taskbar ---------------------------------------------------------------------------------
 # Windows shows the taskbar over a full-screen app as soon as another window (the quick menu)
 # takes the foreground. It is hidden while the menu is open and shown again afterwards. A marker

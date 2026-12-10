@@ -74,3 +74,19 @@ test('submenu refresh preserves selected identity instead of a stale index', () 
   assert.equal(cc.submenuIndex(before, 0, [{ id: 'switch', arg: '11', label: 'Other app' }, before[0]]), 1);
 });
 
+test('dock groups preserve every available action, including unknown future actions', () => {
+  const groups = cc.dockGroups(ITEMS);
+  assert.deepEqual(groups.map(g => g.id), ['home','audio','media','apps','display','connections','capture','power','more']);
+  const actual = groups.flatMap(g => g.rows.flat().map(c => c.key)).sort();
+  const old = cc.layout(ITEMS).flat().map(c => c.key).sort();
+  assert.deepEqual(actual, old);
+  assert.equal(new Set(actual).size, actual.length);
+});
+test('dock groups omit missing controls and do not fabricate blocked preview actions', () => {
+  assert.deepEqual(cc.dockGroups([]), []);
+  const groups = cc.dockGroups(ITEMS.filter(it => ['volume','media','dismiss'].includes(it.id)));
+  assert.deepEqual(groups.map(g => g.id), ['audio','media']);
+  assert.deepEqual(groups[0].rows[0].map(c => c.key), ['volume']);
+  assert.equal(cc.clamp(9, 2), 1);
+  assert.equal(cc.clamp(-1, 2), 0);
+});

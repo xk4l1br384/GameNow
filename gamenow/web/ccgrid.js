@@ -36,6 +36,34 @@
     return rows;
   }
 
+  // Each available action belongs to exactly one dock group. Unknown future controls
+  // remain reachable in More, and preview-filtered actions are never synthesized.
+  const DOCK_GROUPS = [
+    ['home', 'Home', 'home', ['home']],
+    ['audio', 'Audio', 'volume', ['volume', 'output']],
+    ['media', 'Media', 'playpause', ['media']],
+    ['apps', 'Apps', 'switcher', ['switcher', 'close', 'kill']],
+    ['display', 'Display', 'resolution', ['reskeep', 'resolution', 'refresh', 'hdr']],
+    ['connections', 'Network', 'connections', ['connections']],
+    ['controller', 'Controller', 'mode', ['mode', 'osk']],
+    ['capture', 'Capture', 'screenshot', ['screenshot']],
+    ['notifications', 'Notifications', 'notices', ['notices']],
+    ['power', 'Power', 'power', ['power', 'desktop']],
+  ];
+  function dockGroups(items) {
+    const available = items || [];
+    const used = new Set(['dismiss']);
+    const groups = [];
+    for (const [id, label, icon, ids] of DOCK_GROUPS) {
+      const entries = ids.flatMap(key => available.filter(it => it.id === key && !used.has(it.id)));
+      for (const it of entries) used.add(it.id);
+      if (entries.length) groups.push({ id, label, icon, rows: layout(entries) });
+    }
+    const rest = available.filter(it => !used.has(it.id));
+    if (rest.length) groups.push({ id: 'more', label: 'More', icon: 'dot', rows: layout(rest) });
+    return groups;
+  }
+
   function clamp(i, n) { return Math.min(Math.max(i, 0), Math.max(0, n - 1)); }
 
   function move(rows, pos, dir) {
@@ -72,7 +100,7 @@
     return match >= 0 ? match : clamp(index, list.length);
   }
 
-  const api = { layout, move, find, submenuIndex, TILE_ORDER };
+  const api = { layout, move, find, submenuIndex, TILE_ORDER, dockGroups, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_CC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

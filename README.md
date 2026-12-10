@@ -236,3 +236,5 @@ Download the `GameNow Obsidian - ChatGPT` artifact from the **Build Obsidian - C
 The ChatGPT build keeps the previous preview data folder to retain your imported games and settings. Close both model builds before opening another. Home's right-side vertical rail shows the active shelf and moves with Up/Down; no rail for zero or one shelf.
 
 **Media tab:** between Games and Apps. Streaming services, music and available Plex shelves are grouped in stable order; Up/Down switches shelves. The complete Apps library remains available and no accounts or library items are duplicated. This is a media discovery/launch view, not a replacement streaming player.
+
+**ChatGPT Control Centre:** the bottom dock is grouped by available controls. Left/Right chooses a category, A or Up enters its panel, Down at the bottom or Back returns to the dock, and Back from the dock dismisses the menu. Volume uses Left/Right within its panel. The preview keeps its existing restrictions. Releases are ChatGPT-only prereleases with `chatgpt-` tags and manual downloads; they never become the production latest release.

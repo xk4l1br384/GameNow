@@ -43,7 +43,7 @@ class QuickMenuMixin:
 
                 ready = threading.Event()
                 menu = webview.create_window(
-                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=560, height=900,
+                    MENU_TITLE, url=MENU_HTML.as_uri(), js_api=MenuApi(self), width=1200, height=440,
                     frameless=True, on_top=True, hidden=True, background_color="#0b1018",
                 )
                 menu.events.loaded += ready.set
@@ -54,7 +54,7 @@ class QuickMenuMixin:
             system.set_taskbar_visible(False)   # it would pop up over a full-screen app
             self.menu.show()
             hwnd = self._hwnd(MENU_TITLE)
-            system.place_right(hwnd, over=self._menu_target[0])
+            system.place_bottom(hwnd, over=self._menu_target[0])
             system.force_foreground(hwnd)
             self.menu_open = True
             self._menu_js("window.ov && window.ov.open()")

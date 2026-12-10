@@ -2,7 +2,7 @@
    launcher (style.css), scaled to this window (a 560x1000 reference). */
 /* Declared on body too: the type tokens use --ts, which the Text size setting changes on body. */
 :root, body {
-  --px: min(calc(100vw / 560), calc(100vh / 1000));
+  --px: min(calc(100vw / 1500), calc(100vh / 450));
   --ts: 1;
   --bg: #0d121b;
   --surface: #151d2a;
@@ -148,4 +148,34 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .cc-confirm { overflow-wrap: anywhere; }
 .cc-body { scroll-padding: var(--s-2); }
 .cc-app h4 { white-space: normal; overflow-wrap: anywhere; }
+
+/* Bottom Control Centre: one native window, no injected overlay or expensive blur. */
+.cc { border: 1px solid var(--line-strong); border-radius: var(--r-4);
+  padding: var(--s-2) var(--s-3); gap: var(--s-1); background: var(--bg); }
+@keyframes slideIn { from { opacity: 0; transform: translateY(calc(18 * var(--px))); } }
+.cc-head { flex: none; }
+.clock { font-size: max(20px, var(--fs-clock)); }
+.perf { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 42%;
+  border: 0; padding: 0; }
+.cc-body { display: flex; justify-content: flex-start; padding: max(5px, var(--s-1)); margin: 0; }
+.cc-row { flex: none; }
+.cc-dock { flex: none; display: flex; align-items: stretch; gap: var(--s-1);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: max(5px, var(--s-1));
+  border-top: 1px solid var(--line); }
+.cc-dock::-webkit-scrollbar { display: none; }
+.dock-item { flex: 1 0 auto; min-width: max(76px, calc(94 * var(--px))); display: flex;
+  flex-direction: column; align-items: center; justify-content: center; gap: calc(5 * var(--px));
+  padding: var(--s-1); background: transparent; color: var(--text-2);
+  border: 1px solid transparent; border-radius: var(--r-3); font: inherit; font-size: var(--fs-meta);
+  cursor: pointer; transition: background var(--t-focus), color var(--t-focus); }
+.dock-item svg { width: max(24px, calc(32 * var(--px))); height: max(24px, calc(32 * var(--px))); }
+.dock-item.active { color: var(--text); background: var(--surface); border-color: var(--line-strong); }
+.dock-item.focus, .dock-item:focus-visible { color: var(--text); background: var(--raised);
+  outline: max(2px, var(--ring)) solid var(--focus); outline-offset: 1px; }
+.cc-hint { flex: none; padding-top: var(--s-1); flex-wrap: wrap; row-gap: 3px; }
+.cc-cell { min-height: max(38px, calc(60 * var(--px))); }
+.cc-cell.slider { min-height: max(42px, calc(64 * var(--px))); }
+body[data-contrast="high"] .dock-item { border-color: var(--line); }
+body[data-motion="reduce"] .cc { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .cc { animation: none !important; } }
 
