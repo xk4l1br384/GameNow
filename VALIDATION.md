@@ -124,3 +124,8 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 
 ## ChatGPT: offline game persistence
 - [ ] Favourite and play a scanned local game, disconnect its drive, refresh library; the card and history remain, with an installation warning. Attempt launch, confirm reconnect message. Reconnect and refresh; launch succeeds and metadata remains. Repeat for GOG and check Epic handoff. Hide remains independent of availability.
+
+## ChatGPT: optional automatic importing
+
+- [ ] In the independent ChatGPT installation, confirm **Settings → Add new games automatically** starts Off for a profile with no saved choice. Refresh with a new Steam, Epic or GOG installation and verify only saved shortcuts appear. Check that availability labels update and manually import a game.
+- [ ] Turn the setting on and refresh. Verify newly detected store games are added once, and hidden games stay hidden. Turn it off and restart. Confirm the setting stays Off and previously saved shortcuts, favourites and play history are retained.

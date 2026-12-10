@@ -96,3 +96,7 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 
 ## ChatGPT: saved offline library shortcuts
 - Keep saved local, Epic and GOG games visible independently of installation detection; show a missing-installation label and fail cleanly for missing direct executables. Add regression coverage for favourites, recents, returning drives and explicit Hide. CI pending.
+
+## ChatGPT: optional automatic importing
+
+- Added a per-profile **Add new games automatically** switch, off by default. Store scans still update availability. Manual imports, saved shortcuts and their metadata remain available.

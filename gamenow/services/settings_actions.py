@@ -22,7 +22,7 @@ class SettingsMixin:
             if not self.settings["hidden_games"]:
                 return {"message": "No hidden items."}
             return {"refresh": False, "confirm": {"title": "Restore hidden items?",
-                    "text": "All hidden games and apps will be shown again when available.",
+                    "text": "All hidden games and apps will be shown again.",
                     "yes": "Restore", "then": "action:restorehidden-confirm"}}
         if action == "restorehidden-confirm":
             with self._state_lock:
@@ -138,12 +138,13 @@ class SettingsMixin:
             self._save()
             return {}
         if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab", "youtubetv",
-                      "dynamicbg"):
+                      "dynamicbg", "autoimport"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge", "dynamicbg": "dynamic_bg",
                    "youtubetv": "youtube_tv",
                    "systems": "system_shelves", "contrast": "high_contrast",
-                   "motion": "reduce_motion", "swapab": "swap_ab"}[action]
-            self.settings[key] = not self.settings[key]
+                   "motion": "reduce_motion", "swapab": "swap_ab", "autoimport": "auto_import_games"}[action]
+            with self._state_lock:
+                self.settings[key] = not self.settings[key]
             self._save()
             return {}
         if action == "idle":

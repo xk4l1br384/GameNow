@@ -86,4 +86,8 @@ The existing topmost WebView2 window now docks on the lower portion of the activ
 
 
 ## ChatGPT increment: saved offline games
-Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. Next: optional auto-import/provider filters, Prism readability. CI and real Windows hardware verification pending.
+Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. CI and real Windows hardware verification pending.
+
+## ChatGPT increment: optional automatic importing
+
+**Settings → Add new games automatically** defaults to Off. Refresh still checks availability, and manual imports remain available. See the Windows checklist in `VALIDATION.md`. Next, validate the setting with real store installations and assess whether separate provider switches are needed.

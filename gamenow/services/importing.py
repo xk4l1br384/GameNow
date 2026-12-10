@@ -34,7 +34,7 @@ class ImportMixin:
         return snapshot is not None and key not in snapshot
 
     def _sync_installed_games(self) -> None:
-        """Background store discovery. Never delete saved records or artwork."""
+        """Refresh installation status and add newly detected store games if enabled."""
         if self.safe_mode or self._shutdown.is_set() or not self._discovery_lock.acquire(blocking=False):
             return
         try:
@@ -57,14 +57,15 @@ class ImportMixin:
             with self._state_lock:
                 if self._shutdown.is_set():
                     return
-                hidden = set(self.settings["hidden_games"])
-                have = {discovery.identity_key(t) for t in self.tiles}
-                for tile in found:
-                    key = discovery.identity_key(tile)
-                    if key and key not in hidden and key not in have:
-                        self.tiles.append(tile)
-                        have.add(key)
-                        added.append(tile)
+                if self.settings["auto_import_games"]:
+                    hidden = set(self.settings["hidden_games"])
+                    have = {discovery.identity_key(t) for t in self.tiles}
+                    for tile in found:
+                        key = discovery.identity_key(tile)
+                        if key and key not in hidden and key not in have:
+                            self.tiles.append(tile)
+                            have.add(key)
+                            added.append(tile)
                 snapshot = dict(self._installed_sources)
                 snapshot.update(updates)
                 snapshot["local"] = local | {t.id for t in self.tiles if t.id.startswith("local-") and t.id not in self._installed_sources.get("local", set()) and discovery.is_file(t.target)}

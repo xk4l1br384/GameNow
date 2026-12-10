@@ -153,7 +153,7 @@ def tiles_from(data) -> list[Tile]:
 
 DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
-    "hidden_games": [], "game_scan_folder": "",
+    "hidden_games": [], "game_scan_folder": "", "auto_import_games": False,
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
     "accent": "prism", "glow": "balanced", "bg_intensity": "normal", "art_fit": "fill",
     "dynamic_bg": True,        # the background follows the selected item's art and colour
@@ -220,7 +220,7 @@ def settings_from(data) -> dict:
     if stored.get("text_size") in TEXT_SIZES:
         settings["text_size"] = stored["text_size"]
     for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote", "youtube_tv", "dynamic_bg",
-                 "high_contrast", "reduce_motion", "swap_ab"):
+                 "high_contrast", "reduce_motion", "swap_ab", "auto_import_games"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     if isinstance(stored.get("mouse"), dict):

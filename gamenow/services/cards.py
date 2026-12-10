@@ -19,7 +19,7 @@ class CardsMixin:
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
-               "action:dynamicbg": "dynamicbg"}
+               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -48,11 +48,11 @@ class CardsMixin:
                  "color": "#1a9fff"},
                 {"id": "action:syncgames", "kind": "action", "name": "Refresh installed games",
                  "subtitle": "Steam, Epic, GOG", "kicker": "Utility", "glyph": "\u21BA",
-                 "description": "Find newly installed store games and hide unavailable ones without deleting settings.",
+                 "description": "Check installation status. Adds new store games if automatic importing is on.",
                  "color": "#1a9fff"},
                 {"id": "action:restorehidden", "kind": "action", "name": "Restore hidden items",
                  "subtitle": f"{len(self.settings['hidden_games'])} hidden", "kicker": "Utility", "glyph": "↺",
-                 "description": "Show hidden games and apps again. Only available installed store games are displayed.",
+                 "description": "Show hidden games and apps again, including saved shortcuts for offline games.",
                  "color": "#69aeff"},
                 {"id": "action:scanfolder", "kind": "action", "name": "Scan game folder",
                  "subtitle": "Local drive or folder", "kicker": "Utility", "glyph": "+",
@@ -142,6 +142,10 @@ class CardsMixin:
             {"id": "action:startup", "kind": "action", "name": "Start with Windows",
              "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
              "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
+            {"id": "action:autoimport", "kind": "action", "name": "Add new games automatically",
+             "subtitle": "On" if self.settings["auto_import_games"] else "Off", "kicker": "Setting",
+             "glyph": "+", "description": "Add newly detected Steam, Epic and GOG games when the library refreshes.",
+             "color": "#1a9fff"},
             {"id": "action:update", "kind": "action", "name": "Update GameNow",
              "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
              "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
