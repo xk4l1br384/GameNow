@@ -12,11 +12,13 @@ _Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and wait
 - **State:**
   - all tests pass (Python and Node);
   - checked in headless Chromium at 1920×1080 and 1280×720, in all three themes, high contrast and Larger text;
-  - the live Pocket Casts service answered the sign-in start and the "waiting" poll; nothing after approval has been tried with a real account (KNOWN_ISSUES "Pocket Casts").
+  - the owner tried test build 80 (a manual CI run on `podcasts`, no release): sign-in, the lists and listening during a game work. Podcast artwork was broken (480 px JPEGs don't exist on Pocket Casts' image server); fixed with 400 px and a fallback, plus the start-up error handler no longer reacts to failed pictures. The fix needs a new test build for the owner;
+  - still unconfirmed: the Control Centre podcast controls, progress sync, auto-advance (KNOWN_ISSUES "Pocket Casts").
 - **Next:**
   1. The owner reviews the screenshots and approves (or asks for changes).
   2. Then fast-forward `ccr-116640f8-8ttxpi` to `podcasts` and push. That publishes a release; ask the owner whether they want a `Release-Name:`.
   3. The owner signs in and works through "Podcasts (Pocket Casts)" in `VALIDATION.md`.
+- **Test builds without a release:** run the workflow by hand on the branch (`gh api -X POST repos/xk4l1br384/GameNow/actions/workflows/build-exe.yml/dispatches -f ref=podcasts`). The release job runs only on push, so the build ends as a "GameNow" artifact on the run's page. The owner downloads it from there (signed in to GitHub).
 - **Screenshots:** the scratchpad harness (not in the repo) builds state from a real `Api` with a fake Pocket Casts server, then drives the page and the Control Centre with a silent audio clip so the player really plays.
 
 ## Before that: the Obsidian redesign is released

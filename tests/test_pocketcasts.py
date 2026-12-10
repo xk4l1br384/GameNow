@@ -171,6 +171,15 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(pc.time_left(600, 300), "5 min left")
         self.assertEqual(pc.time_left(0, 0), "")
 
+    def test_artwork_uses_a_size_the_image_server_has(self):
+        # The server has no 480 px JPEG for any podcast (every artwork broke on the TV);
+        # these sizes were there for every podcast tried.
+        self.assertIn(pc.ART_SIZE, (130, 140, 200, 280, 340, 400, 680, 960))
+        self.assertEqual(pc.artwork("p1"), "https://static.pocketcasts.com/discover/images/400/p1.jpg")
+        self.assertEqual(pc.artwork(""), "")
+        card = pc.episode_card({"uuid": "e1", "title": "One", "podcast": "p1"}, {"p1": "Show"}, "Up Next")
+        self.assertTrue(card["icon"].endswith("/400/p1.jpg"))
+
 
 if __name__ == "__main__":
     unittest.main()

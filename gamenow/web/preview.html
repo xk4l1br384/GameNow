@@ -74,7 +74,10 @@
 
   <script>
     // Show any script failure on the splash instead of leaving a silent blank screen.
+    // Pictures that fail to load (a podcast or Plex image the server doesn't have) are not
+    // script failures: only script errors and scripts that fail to load count.
     window.addEventListener('error', function (e) {
+      if (e.target && e.target !== window && e.target.tagName !== 'SCRIPT') return;
       var title = document.getElementById('heroTitle');
       var sub = document.getElementById('heroSub');
       if (!title || !sub) return;

@@ -667,7 +667,7 @@
         ? `<span class="np-badge">${player.paused ? 'Paused' : '<i></i><i></i><i></i> Playing'}</span>` : '';
       const bar = it.progress > 0
         ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
-      return `<div class="art square">${it.icon ? `<img class="backdrop" src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
+      return `<div class="art square" data-initials="${esc(initials(it.name))}">${it.icon ? `<img class="backdrop" src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
           + `<img src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
         : `<span class="glyph">${esc(initials(it.name))}</span>`}${playing}${bar}</div>`;
     }
@@ -886,7 +886,9 @@
   }
 
   function initials(name) {
-    return String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+    // First letters of the first two words, skipping symbols ("Signal & Noise" gives "SN").
+    return String(name || '').split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2)
+      .map((w) => w[0]).join('').toUpperCase() || '?';
   }
 
   function emptyTitle(section) {
@@ -1843,7 +1845,7 @@
     if (!pod || !('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({ title: pod.title, artist: pod.podcast, album: 'Pocket Casts',
-        artwork: pod.art ? [{ src: pod.art, sizes: '480x480', type: 'image/jpeg' }] : [] });
+        artwork: pod.art ? [{ src: pod.art, sizes: '400x400', type: 'image/jpeg' }] : [] });
       navigator.mediaSession.setActionHandler('seekbackward', () => podCommand('back'));
       navigator.mediaSession.setActionHandler('seekforward', () => podCommand('fwd'));
     } catch (e) { /* optional */ }
@@ -1858,6 +1860,22 @@
     box.innerHTML = `${pod.art ? `<img src="${esc(pod.art)}" alt="">` : ''}<span class="np-title">${esc(pod.title)}</span>` +
       (player.paused ? '<span class="np-state">Paused</span>' : '<span class="np-eq" aria-label="Playing"><i></i><i></i><i></i></span>');
   }
+
+  // Podcast artwork that can't be fetched never shows as a broken image: cards fall back to
+  // the podcast's initials, the hero to the podcast icon, and the top-bar pill to its title.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const card = img.closest('.art.square[data-initials]');
+    if (card) {
+      card.querySelectorAll('img').forEach((i) => i.remove());
+      if (!card.querySelector('.glyph')) card.insertAdjacentHTML('afterbegin', `<span class="glyph">${esc(card.dataset.initials)}</span>`);
+    } else if (img.closest('#heroIcon.art-box')) {
+      const box = $('heroIcon');
+      box.classList.remove('art-box');
+      box.innerHTML = `<svg class="ico" viewBox="0 0 24 24">${ACTION_ICONS.podcasts}</svg>`;
+    } else if (img.closest('#hudPod')) img.remove();
+  }, true);
 
   function openPodcasts() {
     st = { ...NAV.push(st), section: 'podcasts', zone: 'row', shelf: 0, index: 0, moving: false };

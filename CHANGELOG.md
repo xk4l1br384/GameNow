@@ -3,7 +3,12 @@
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
 ## Unreleased
-On branch `podcasts`, waiting for the owner's approval. Not yet validated on Windows.
+On branch `podcasts`, waiting for the owner's approval.
+- Owner test of build 80 (a manual, unreleased CI build of `a5e515a`): signing in, the lists and listening during a game work on the TV PC. Podcast artwork was broken. Fixed in the next commit:
+  - Artwork asked for 480 px JPEGs, a size Pocket Casts' image server doesn't have for any podcast (404). It now uses 400 px (`pocketcasts.ART_SIZE`), which every podcast tried has.
+  - A picture that still fails shows the podcast's initials (cards), the podcast icon (hero, Control Centre) or nothing (top-bar pill), never a broken image.
+  - Pre-existing bug: the page's start-up error handler treated any picture that failed to load as a script failure and wrote "GameNow could not start" over the title (Plex posters could do it too). It now reacts only to script errors.
+  - Initials skip symbols ("Signal & Noise" gives "SN", not "S&").
 - **Podcasts with Pocket Casts** (DECISIONS D-53 to D-58; README "Podcasts"):
   - Sign in with a code approved on the phone at pocketcasts.com/pair (works with Google sign-in), or with email and password. Tokens are DPAPI-sealed per profile; the password is never kept.
   - A Pocket Casts card in Apps opens a podcasts screen: Up Next, Continue Listening, New Episodes, Your Podcasts (each opens its latest episodes). Home gets a "Podcasts: Up Next" shelf.

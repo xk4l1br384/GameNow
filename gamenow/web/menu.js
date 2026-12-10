@@ -169,6 +169,13 @@
     const sec = String(s % 60).padStart(2, '0');
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
   }
+  // Podcast artwork that can't be fetched shows the podcast icon instead of a broken image.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.closest('.pod-head')) {
+      img.outerHTML = `<span class="pod-art">${icon('podcast')}</span>`;
+    }
+  }, true);
   function podHead(it) {
     const pct = it.duration ? Math.min(100, Math.round((it.position / it.duration) * 100)) : 0;
     return '<section class="cc-pod"><div class="pod-head">' +

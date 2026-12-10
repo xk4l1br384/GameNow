@@ -37,6 +37,10 @@ DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 MIN_POLL = 5                 # seconds between device sign-in checks (the server's minimum)
 UNPLAYED, IN_PROGRESS, PLAYED = 1, 2, 3   # Pocket Casts' playing status values
 COLOR = "#f43e37"
+# Artwork size in pixels. The image server has only some sizes as JPEG (130, 140, 200, 280,
+# 340, 400, 680 and 960 were there for every podcast tried; 480 is missing for all of them).
+# 400 is sharp on a 1080p card and the hero, and small enough for a shelf of them.
+ART_SIZE = 400
 
 
 class PocketCastsError(Exception):
@@ -245,7 +249,7 @@ class Client:
 
 # --- shaping episodes for the page ------------------------------------------------------------
 
-def artwork(podcast_uuid: str, size: int = 480) -> str:
+def artwork(podcast_uuid: str, size: int = ART_SIZE) -> str:
     return f"{STATIC}/discover/images/{size}/{podcast_uuid}.jpg" if podcast_uuid else ""
 
 
@@ -280,7 +284,7 @@ def episode_card(ep: dict, titles: dict[str, str] | None = None, kicker: str = "
     return {
         "id": f"pc:{uuid}", "kind": "podcast", "name": title, "podcast": podcast_title,
         "subtitle": " · ".join(p for p in (podcast_title, left) if p), "kicker": kicker,
-        "description": "", "icon": artwork(podcast, 480), "fullArt": True, "hero": None,
+        "description": "", "icon": artwork(podcast), "fullArt": True, "hero": None,
         "progress": round(played / duration, 3) if duration and played else 0,
         "color": COLOR, "glyph": None, "category": "podcast", "provider": "pocketcasts", "fixed": True,
     }
@@ -292,7 +296,7 @@ def show_card(show: dict) -> dict | None:
     if not uuid or not title:
         return None
     return {"id": f"pcs:{uuid}", "kind": "pcshow", "name": title, "subtitle": str(show.get("author") or ""),
-            "kicker": "Podcast", "description": "", "icon": artwork(uuid, 480), "fullArt": True, "hero": None,
+            "kicker": "Podcast", "description": "", "icon": artwork(uuid), "fullArt": True, "hero": None,
             "progress": 0, "color": COLOR, "glyph": None, "category": "podcast", "provider": "pocketcasts",
             "fixed": True}
 
@@ -309,4 +313,4 @@ def play_info(ep: dict, titles: dict[str, str] | None = None) -> dict | None:
         played = 0   # finished before: start again from the beginning
     return {"id": f"pc:{uuid}", "uuid": uuid, "podcastUuid": podcast, "title": str(ep.get("title") or ""),
             "podcast": podcast_title or (titles or {}).get(podcast, ""), "url": url,
-            "position": played, "duration": duration, "art": artwork(podcast, 480)}
+            "position": played, "duration": duration, "art": artwork(podcast)}
