@@ -16,6 +16,14 @@
 
   // Line icons for Utilities and Settings cards (24x24, drawn with currentColor).
   const ACTION_ICONS = {
+    accent: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 3.5a8.5 8.5 0 0 1 0 17"/><path d="M12 8.5h6.5M12 15.5h6.5"/>',
+    glow: '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M12 2v1.5M12 20.5V22M2 12h1.5M20.5 12H22M4.9 4.9l1 1M18.1 18.1l1 1M4.9 19.1l1-1M18.1 5.9l1-1"/>',
+    bgintensity: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/><path d="M15.5 8.5h.01"/>',
+    artfit: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 3v18M16 3v18"/><path d="m5.5 12 1.5-1.5M5.5 12 7 13.5M18.5 12 17 10.5M18.5 12 17 13.5"/>',
+    autoadd: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/><path d="M12 8.5v7M8.5 12h7"/>',
+    syncgames: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/>',
+    restorehidden: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    scanfolder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><path d="M3 7v10a2 2 0 0 0 2 2h7"/><circle cx="17" cy="17" r="3"/><path d="m21 21-1.8-1.8"/>',
     import: '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
     add: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>',
     pick: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/><circle cx="8.5" cy="15.5" r="1.3"/>',
@@ -730,8 +738,9 @@
       return;
     }
     box.classList.remove('art-box');
+    // Stock apps (Plex, YouTube, Netflix...) show their logo large; any stock tile qualifies.
     const stockLogo = cur && (NAV.isShelfSection(st.section) || st.section === 'apps') &&
-      ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
+      typeof cur.icon === 'string' && cur.icon.startsWith('stock/');
     box.classList.toggle('stock-brand', Boolean(stockLogo));
     if (!cur || (!stockLogo && cur.kind !== 'action')) { box.hidden = true; return; }
     box.hidden = false;

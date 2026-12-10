@@ -179,7 +179,13 @@ DEFAULT_SETTINGS = {
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
-APPEARANCE_CHOICES = {"accent":["prism","ocean","violet","ember","jade"],"glow":["balanced","soft","vivid","off"],"bg_intensity":["normal","subtle","vivid"],"art_fit":["fill","fit"]}
+# Personalisation (Settings > Appearance). The first choice of each is the default.
+APPEARANCE_CHOICES = {
+    "accent": ["prism", "ocean", "violet", "ember", "jade"],   # the Prism palette
+    "glow": ["balanced", "soft", "vivid", "off"],              # the halo round the focused item
+    "bg_intensity": ["normal", "subtle", "vivid"],             # how strongly artwork fills the background
+    "art_fit": ["fill", "fit"],                                # crop covers to the tile, or show them whole
+}
 TILE_SIZES = ("small", "large")
 # Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
 THEMES = ("obsidian", "light")
