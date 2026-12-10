@@ -65,6 +65,7 @@
   --card-w: calc(304 * var(--px));
   --card-art-h: calc(var(--card-w) * 9 / 16);
   --card-gap: var(--s-3);
+  --art-blur: calc(24 * var(--px));   /* the soft copy of square artwork behind itself */
 
   /* Focus */
   --ring: calc(3 * var(--px));
@@ -227,7 +228,9 @@ body[data-bgmode="static"] .bg-art { display: none; }
 .tab.active { color: var(--text); font-weight: 650; }
 .tab.active::after { background: var(--text); }
 .tab.focus { background: var(--raised); color: var(--text); box-shadow: 0 0 0 var(--ring) var(--focus); }
-.status { justify-self: end; display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+/* The status fills its column and packs to the right, so a long now-playing pill shrinks instead of running into the tabs. */
+.status { justify-self: stretch; justify-content: flex-end; display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-body); font-weight: 600; color: var(--text);
+  white-space: nowrap; min-width: 0; }
 .status:empty { display: none; }
 .status > span { display: inline-flex; align-items: center; gap: var(--s-1); }
 .status svg { width: calc(26 * var(--px)); height: calc(26 * var(--px)); min-width: 16px; min-height: 16px;
@@ -369,6 +372,34 @@ body[data-size="small"] { --card-w: calc(236 * var(--px)); }
   background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat; background-size: 50% 100%;
   animation: busy 1.1s linear infinite; }
 @keyframes busy { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+
+/* --- Podcasts (Pocket Casts) --------------------------------------------------------- */
+
+/* Square podcast artwork sits centred on a soft, darkened copy of itself, so podcast shelves keep the 16:9 tiles. */
+.card .art.square { background: radial-gradient(70% 90% at 50% 50%, color-mix(in srgb, var(--c) 30%, var(--surface)), var(--surface) 80%); }
+.card .art.square img { position: relative; height: var(--card-art-h); width: var(--card-art-h); object-fit: cover; }
+.card .art.square img.backdrop { position: absolute; inset: 0; width: 100%; height: 100%;
+  filter: blur(var(--art-blur)) saturate(1.2) brightness(.7); transform: scale(1.3); }
+.np-badge {
+  position: absolute; left: var(--s-1); top: var(--s-1); display: inline-flex; align-items: flex-end; gap: calc(3 * var(--px));
+  padding: calc(4 * var(--px)) var(--s-1); border-radius: var(--r-pill); background: var(--bg); color: var(--text);
+  font-size: var(--fs-meta); font-weight: 650; border: 1px solid var(--line-strong);
+}
+.np-badge i, .np-eq i { display: inline-block; width: calc(3 * var(--px)); min-width: 2px; height: calc(12 * var(--px)); min-height: 8px;
+  background: var(--accent); border-radius: 1px; transform-origin: bottom; animation: eq 900ms ease-in-out infinite; }
+.np-badge i:nth-child(2), .np-eq i:nth-child(2) { animation-delay: -300ms; }
+.np-badge i:nth-child(3), .np-eq i:nth-child(3) { animation-delay: -600ms; }
+@keyframes eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+/* The hero shows the podcast's artwork, large. */
+.hero-icon.art-box { overflow: hidden; background: var(--surface); }
+.hero-icon.art-box img { width: 100%; height: 100%; object-fit: cover; }
+/* Now playing, in the top bar */
+.status .np { gap: var(--s-1); max-width: calc(280 * var(--px)); min-width: 0; padding: calc(4 * var(--px)) var(--s-2) calc(4 * var(--px)) calc(4 * var(--px));
+  border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-meta); font-weight: 600; }
+.status .np img { width: calc(30 * var(--px)); height: calc(30 * var(--px)); min-width: 20px; min-height: 20px; border-radius: 50%; object-fit: cover; }
+.status .np-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.status .np-state { color: var(--muted); }
+.status .np-eq { display: inline-flex; align-items: flex-end; gap: calc(3 * var(--px)); }
 
 /* --- Home: shelves stacked vertically; the current one at the top, the next peeking in. --- */
 

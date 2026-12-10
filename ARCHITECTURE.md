@@ -9,7 +9,7 @@ GameNow is a controller-first, 10-foot, full-screen launcher for a Windows PC on
 
 It covers:
 - games and apps: Steam, Epic, GOG, RetroArch, programs and websites;
-- media: Plex shelves, and YouTube / YouTube Music / Netflix tiles;
+- media: Plex shelves, Pocket Casts podcasts (played inside GameNow, so they keep going during a game), and YouTube / YouTube Music / Netflix tiles;
 - a quick menu (control centre) that works over games;
 - a phone remote;
 - the PC's settings: Wi-Fi, Bluetooth, display, sound, profiles and accessibility.
@@ -59,6 +59,7 @@ GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the 
 | InputMixin | `inputloop.py` | The controller loop (see below) |
 | QuickMenuMixin | `quickmenu.py` | Quick menu items and actions, display/sound hardware, switcher, media keys |
 | PlexMixin | `plexsvc.py` | Plex link (PIN), Continue Watching / Watchlist / Recently Added, web-player sign-in |
+| PodcastMixin | `podcastsvc.py` | Pocket Casts sign-in (phone code or email), Up Next / Continue Listening / New Episodes / Your Podcasts, what plays next, progress sync, the Control Centre's podcast controls |
 | RemoteMixin | `remotesvc.py` | Phone remote server and pairing |
 | StorageMixin, CapturesMixin | `storage.py` | Storage screen; Captures list, screenshots |
 | NetworkMixin | `network.py` | Wi-Fi screen, Bluetooth screen, Windows Bluetooth page |
@@ -72,10 +73,12 @@ GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the 
   - `action:<name>`, sometimes with an argument: `action:capture-open:3`, `action:profile-switch:<id>`;
   - a tile id;
   - `plex:`, `plexw:` or `plexr:` items;
+  - `pc:<episode>` (play) and `pcs:<podcast>` (its episodes) items;
   - `recent:` items.
 - Responses are dicts. `{"open": "<dialog>", ...}` opens a page dialog, `{"message"}` shows a toast, `{"refresh"}` reloads state, `{"splash"}` shows the launch screen.
 - Python → page: `Api._run_js("window.gn && window.gn.<fn>(...)")`.
-- The `window.gn` API includes `onInput`, `refresh`, `toast`, `captured`, `padPresence`, `openScreen`, and others.
+- The `window.gn` API includes `onInput`, `refresh`, `toast`, `captured`, `padPresence`, `openScreen`, `podcast` (play, toggle, skip, volume, stop), `pcCode` and `pcLinked`, and others.
+- The podcast player reports to Python with `podcast_status({id, state, position, duration})` on play, pause, end and error, and every 15 s while playing.
 - Quick menu: `window.ov.onInput/open/reload`.
 
 ## Threads
@@ -84,6 +87,7 @@ Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=Fal
 - **input loop:** controller polling; also drives the quick menu, websites and mouse mode;
 - **icon worker** and **art worker**;
 - **Plex loop**;
+- **Pocket Casts loop** (`_pc_loop`): refreshes the lists every 10 minutes, or at once after signing in or finishing an episode; plus a short-lived thread that waits for a phone-code approval;
 - **co-op check** and **notice watcher** (every 30 s);
 - **startup update check**;
 - **remote server**, when enabled;
@@ -98,6 +102,8 @@ Saves work like this:
 4. A failure sets `save_failed` and logs it.
 
 Plex has a generation counter (`_plex_gen`) plus `_plex_lock` and `_plex_refresh_lock`. A refresh started before a link or unlink publishes nothing.
+
+Pocket Casts works the same way: `_pc_lock` (RLock) and `_pc_gen`. Signing in, cancelling or signing out bumps the generation, so a code approval or refresh that finishes afterwards publishes nothing.
 
 ## Input pipeline (`services/inputloop.py`)
 
@@ -147,9 +153,16 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   - otherwise initials are shown.
 - **Glyphs.** `GLYPHS` in `app.js` holds Xbox and PlayStation button sets, chosen by
   `data.padStyle`. The back end does not send `padStyle` yet, so Xbox is always used.
+- **Podcasts.** `podcasts` is a screen without a tab (`NAV.SHELVED` in `nav.js`, like Home's
+  shelves). It opens from the Pocket Casts card, counts as Apps for LB/RB and the tab
+  highlight, and B returns through the focus stack. The player lives in `app.js`: one `Audio`
+  element, `podCommand` (play/toggle/back/fwd/volume/stop), the MediaSession API (Windows'
+  media overlay and media keys), and the top-bar pill `#hudPod`. Podcast cards
+  (`kind` `podcast`/`pcshow`) draw square art on a blurred copy of itself. Python decides what
+  plays (D-57); the page only reports.
 - **Control Centre.** `ccgrid.js` (pure, Node-tested) turns `menu_state()` items into rows (Back
-  to GameNow / volume / media / the app in front / two-column tiles) and does the 2D
-  movement. `menu.js` draws them and carries out the actions. `menu_state()` also returns
+  to GameNow / the podcast's back-play-forward and volume when one is loaded / volume / media /
+  the app in front / two-column tiles) and does the 2D movement. `menu.js` draws them and carries out the actions. `menu_state()` also returns
   `look` (theme and accessibility), so the panel matches the launcher.
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
@@ -173,6 +186,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
 | `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
+| `pocketcasts.json` | Per profile. The Pocket Casts sign-in: DPAPI-sealed access and refresh tokens, expiry and account email. Never a password. |
 | `remote.json`, `steam_store.json`, `health.json`, `supervisor.json`, `config.pre-update.json` | Shared (`Api.data_dir`). |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
 
@@ -223,10 +237,11 @@ When supervised, the install exits with code 75.
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
+| `gamenow/pocketcasts.py` | Pocket Casts API (pure, no Windows calls): sign-in, token renewal, lists, progress, card and play shaping |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
-| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
+| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,370 lines, including the podcast player), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |

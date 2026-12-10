@@ -23,6 +23,15 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
 - **PlayStation glyphs are ready but dormant:** the back end does not report the controller family yet (D-52).
 - **Bottom dock not built** (D-50).
 
+## Pocket Casts (new, not yet validated on Windows)
+
+- **Not tried with a real account.** The sign-in start (`/device/authorize`) and the "waiting for approval" reply were checked against the live service. Everything after approval (the token reply, the lists, progress updates) follows Pocket Casts' open-source app and Music Assistant's provider, and is tested only against recorded shapes. If sign-in works but shelves stay empty, look in `gamenow.log` for "Pocket Casts".
+- **Unofficial API** (D-53). Pocket Casts can change it without notice. Signing in again, or an update to GameNow, would be the fix.
+- **Audio behind a game is unverified.** It relies on WebView2 playing sound while GameNow's window is hidden, and on the autoplay flag (D-55) being honoured. Both are standard Chromium behaviour but have not been seen on the owner's PC.
+- **Windows media keys may reach the podcast.** The Control Centre's system media buttons send Windows media keys (D-42), and Windows sends those to whichever app it thinks is current, which may now be GameNow's podcast. The podcast's own controls always reach the podcast.
+- **Up to a minute of progress can be lost** if GameNow closes while playing (a restart, an update or a crash). Progress is saved every 60 s and on pause.
+- **Not included:** Pocket Casts Plus "Files" (your own uploads), Discover and search, downloads for offline listening, playback speed, chapters, and sleep timers.
+
 ## Bugs and limitations
 
 | Area | Issue | Notes |
@@ -49,5 +58,5 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
 
 ## Technical debt
 
-- `gamenow/web/app.js` (about 2,150 lines after the redesign) is one file. Every new dialog touches 5–6 `modal.kind` branches (`runEffect`, `renderModal`, `handleModal`, `modalHints`, the wide-card list, `closeModal`). A dialog registry is the planned fix (DECISIONS D-29).
-- `gamenow/web/mock.js` / `preview.html` (the browser preview) don't include the newer screens (Storage, Wi-Fi, Bluetooth, Captures, Profiles, Recently Added). `menu-preview.html` was rebuilt for the Control Centre and is current.
+- `gamenow/web/app.js` (about 2,370 lines with the podcast player) is one file. Every new dialog touches 5–6 `modal.kind` branches (`runEffect`, `renderModal`, `handleModal`, `modalHints`, the wide-card list, `closeModal`). A dialog registry is the planned fix (DECISIONS D-29).
+- `gamenow/web/mock.js` / `preview.html` (the browser preview) don't include the newer screens (Storage, Wi-Fi, Bluetooth, Captures, Profiles, Recently Added, Podcasts). `menu-preview.html` was rebuilt for the Control Centre and is current.

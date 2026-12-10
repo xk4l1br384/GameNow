@@ -65,3 +65,14 @@ test('find locates a control by key after a refresh', () => {
   assert.deepEqual(cc.find(rows, 'kill'), { r: 3, c: 2 });
   assert.equal(cc.find(rows, 'gone'), null);
 });
+
+test('layout: a playing podcast gets its controls and its own volume, under Back to GameNow', () => {
+  const podcast = { id: 'podcast', label: 'Episode One', value: 'The Show', playing: true, volume: 80 };
+  const rows = cc.layout([ITEMS[0], podcast, ...ITEMS.slice(1)]);
+  assert.deepEqual(keys(rows).slice(0, 4), [['home'], ['podcast:back', 'podcast:toggle', 'podcast:fwd'], ['podcast:volume'], ['volume']]);
+  assert.deepEqual(rows[1].map((c) => c.arg), ['back', 'toggle', 'fwd']);
+  assert.equal(rows[2][0].kind, 'podslider');
+  // Down from the podcast's middle button keeps to the middle, then on to the system volume.
+  assert.deepEqual(cc.move(rows, { r: 1, c: 1 }, 'down'), { r: 2, c: 0 });
+  assert.deepEqual(cc.move(rows, { r: 2, c: 0 }, 'down'), { r: 3, c: 0 });
+});

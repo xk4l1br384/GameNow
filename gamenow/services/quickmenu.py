@@ -102,6 +102,9 @@ class QuickMenuMixin:
         items = []
         if self.hidden or self.web_mode:
             items.append({"id": "home", "label": "Back to GameNow", "icon": "\u2302"})
+        podcast = self._podcast_menu_item()
+        if podcast:
+            items.append(podcast)
         volume = {"id": "volume", "label": "Volume", "icon": "\U0001F50A",
                   "hint": "Left / right to change, A to mute", "slider": True}
         level = audio.get()
@@ -309,6 +312,8 @@ class QuickMenuMixin:
             return {"refresh": True}
         if action == "notice":
             return {}
+        if action == "podcast":
+            return self._podcast_menu_action(arg)
         if action == "media":
             if arg not in MEDIA_KEYS:
                 return {}

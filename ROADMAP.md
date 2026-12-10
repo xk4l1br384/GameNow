@@ -7,6 +7,7 @@ Where GameNow is going and what is left. Completed work is recorded in `CHANGELO
 - Milestones 1–39 are implemented, pushed, and pass CI. Their release builds are published.
 - Milestones 18–39 are **not yet validated on the owner's Windows PC/TV**. Validation, using `VALIDATION.md`, is the next step and blocks larger refactors.
 - **Interface redesign (GameNow Obsidian):** approved by the owner from screenshots, merged into the release branch and released on 2026-12-10 as "GameNow Obsidian - Claude". Not yet seen on the TV.
+- **Podcasts (Pocket Casts):** built on branch `podcasts` (DECISIONS D-53 to D-58) and waiting for the owner's approval from screenshots before it's merged and released.
 
 ## Completed milestones
 
@@ -22,12 +23,13 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 
 ## Next (in order)
 
-1. **The Obsidian release on the TV:** the owner updates in-app and works through the "Obsidian redesign" section of `VALIDATION.md`. Fix whatever it finds first.
-2. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
-3. **Small fixes already known** (see `KNOWN_ISSUES.md`):
+1. **Pocket Casts:** the owner reviews the screenshots. Once approved, merge `podcasts` into the release branch and release it, then the owner works through "Podcasts (Pocket Casts)" in `VALIDATION.md` with their account.
+2. **The Obsidian release on the TV:** the owner updates in-app and works through the "Obsidian redesign" section of `VALIDATION.md`. Fix whatever it finds first.
+3. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
+4. **Small fixes already known** (see `KNOWN_ISSUES.md`):
    - non-English Wi-Fi authentication values;
    - bring the browser preview mock up to date.
-4. **Split `web/app.js` into a dialog registry** (D-29), after validation and with no behaviour change. The JS tests need to grow first, to cover dialog routing.
+5. **Split `web/app.js` into a dialog registry** (D-29), after validation and with no behaviour change. The JS tests need to grow first, to cover dialog routing.
 
 ## Needs an owner decision
 
@@ -41,4 +43,5 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 ## Ideas not scheduled
 
 - Per-app automatic HDR or resolution changes.
+- Pocket Casts extras: playback speed, a sleep timer, search and Discover, Plus "Files", downloads for offline listening (`KNOWN_ISSUES.md`).
 - Rollback of every profile's settings, not just the first (`KNOWN_ISSUES.md`).

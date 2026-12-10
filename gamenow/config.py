@@ -153,6 +153,7 @@ DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
     "dynamic_bg": True,        # the background follows the selected item's art and colour
+    "podcast_volume": 80,      # Pocket Casts playback volume (0-100), separate from Windows' volume
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
     "idle_screen": "screensaver",   # what idle shows: "screensaver" (artwork) or "dim"
@@ -208,6 +209,9 @@ def settings_from(data) -> dict:
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons
+    vol = stored.get("podcast_volume")
+    if isinstance(vol, int) and not isinstance(vol, bool) and 0 <= vol <= 100:
+        settings["podcast_volume"] = vol
     if stored.get("text_size") in TEXT_SIZES:
         settings["text_size"] = stored["text_size"]
     for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote", "youtube_tv", "dynamic_bg",

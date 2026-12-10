@@ -7,6 +7,7 @@ re-exported here so older imports keep working.
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -111,6 +112,7 @@ def main() -> None:
         sys.exit(self_test(report))
     import webview
 
+    allow_audio_without_click()
     log.install_crash_logging()
     log.write(f"startup: Python running {_since_launch()} after the exe was launched")
     safe = supervision.safe_mode()
@@ -159,6 +161,17 @@ def _restart_unsupervised() -> None:
         subprocess.Popen(args, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     except OSError as exc:
         log.write(f"restart: could not start GameNow again: {exc}")
+
+
+def allow_audio_without_click(env=os.environ) -> None:
+    """Podcasts start from a controller press, which the browser engine does not count as a
+    click; without this WebView2 refuses to start audio that was not clicked. WebView2 reads
+    the option when GameNow's windows start; it is added to any arguments already set, and
+    win.child_env leaves it out for programs GameNow starts. It stays set for the whole run:
+    every GameNow window must start WebView2 with the same arguments."""
+    current = env.get(win.WEBVIEW2_ARGS, "")
+    if "--autoplay-policy" not in current:
+        env[win.WEBVIEW2_ARGS] = f"{current} {win.AUTOPLAY_FLAG}".strip()
 
 
 def _since_launch() -> str:

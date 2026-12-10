@@ -78,6 +78,18 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Nothing is cut off at your TV's resolution and Windows scaling. Note both if something is.
 - [ ] Moving around feels instant: no lag from the background fading or cards scaling.
 
+## Podcasts (Pocket Casts)
+- [ ] Apps → **Pocket Casts** → Sign in shows a code and a QR code. Scan it (or go to pocketcasts.com/pair), approve with your usual Google sign-in, and GameNow says it's linked within a few seconds.
+- [ ] The Pocket Casts screen shows your **Up Next**, **Continue Listening**, **New Episodes** and **Your Podcasts**, with artwork. Home has a **Podcasts: Up Next** shelf.
+- [ ] Pick an episode you've half-heard on your phone: it starts where you left off. The top bar shows it playing.
+- [ ] Start a game: the podcast keeps playing over the game's sound.
+- [ ] Control Centre in the game: back 10 s, play/pause and forward 30 s work. The podcast volume slider changes only the podcast, not the game. The system volume slider still works.
+- [ ] Pause, then open Pocket Casts on your phone: it shows the same place (give it a few seconds).
+- [ ] Let an episode finish (skip to near the end): it's marked played, leaves Up Next, and the next one starts.
+- [ ] Settings → Pocket Casts → Sign out stops playback and shows the sign-in card again.
+- [ ] Optional: sign in with email and password instead.
+- [ ] If anything fails, send `%APPDATA%\GameNow\gamenow.log` (lines with "Pocket Casts").
+
 ## Still needs a decision from you
 - **Code signing:** SmartScreen will keep warning about the exe until it is signed. That needs a certificate, and a decision on who holds the key and where CI may use it.
 - **Splitting `web/app.js` into modules:** recommended in the review. It is postponed until the features above are confirmed on the TV, so a large refactor does not mix with first-time validation.

@@ -50,6 +50,9 @@
     systems: '<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 12.5h3M8.5 11v3M15 11.5h.01M17 13.5h.01M8 7V4h8v3"/>',
     mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
     dynamicbg: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15c4-4 7-5 10-2s5 2 8-1"/><circle cx="16" cy="9" r="1.5"/>',
+    podcasts: '<circle cx="12" cy="11" r="2.5"/><path d="M8.5 14.5a5 5 0 1 1 7 0M5.8 17.2a8.8 8.8 0 1 1 12.4 0"/><path d="M12 13.5V21"/>',
+    pocketcasts: '<circle cx="12" cy="11" r="2.5"/><path d="M8.5 14.5a5 5 0 1 1 7 0M5.8 17.2a8.8 8.8 0 1 1 12.4 0"/><path d="M12 13.5V21"/>',
+    'pc-refresh': '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
   };
 
   function actionGlyph(it) {
@@ -89,7 +92,8 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bridge = () => window.pywebview.api;
   const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
-  const navCtx = () => ({ items: data.items, shelves: data.shelves || [] });
+  const navCtx = () => ({ items: data.items, shelves: data.shelves || [],
+    podShelves: (data.podcasts && data.podcasts.shelves) || [] });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
 
   // --- data ----------------------------------------------------------------------------
@@ -128,7 +132,7 @@
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
-    ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
+    ['Apps and media', ['plex', 'pocketcasts', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
     ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'exit']],
   ];
   function groupSettings(list) {
@@ -238,7 +242,7 @@
     // Only what is on screen: hidden sections keep their DOM (Home keeps its scroll positions).
     const where = st.zone === 'rail' ? '#rail .tab.focus'
       : st.section === 'settings' ? '#settingsView .set-row.focus'
-        : st.section === 'home' ? '#shelves .card.focus' : '#row .card.focus';
+        : NAV.SHELVED.has(st.section) ? '#shelves .card.focus' : '#row .card.focus';
     const el = document.querySelector(where);
     if (!el) return;
     el.classList.add('pressed');
@@ -439,8 +443,14 @@
 
   function runEffect(e) {
     if (e.type === 'activate') {
+      // The episode already loaded: A pauses or resumes it, without asking Python again.
+      if (pod && e.id === pod.id) return podCommand('toggle');
       bridge().activate(e.id).then((r) => {
         if (r.splash) return splash(r.splash);
+        if (r.play) return podCommand('play', r.play);
+        if (r.open === 'podcasts') return openPodcasts();
+        if (r.open === 'pclink') return openPcLink(r);
+        if (r.open === 'pcshow') return openPcShow(r);
         if (r.failed) return launchFailed(r.failed);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
@@ -524,7 +534,7 @@
   // section is underlined; when the tabs themselves have focus it also gets the focus ring.
   function renderRail() {
     const tab = (sec) => {
-      const active = sec.id === st.section;
+      const active = sec.id === (st.section === 'podcasts' ? 'apps' : st.section);
       const focus = st.zone === 'rail' && active;
       return `<button type="button" class="tab${active ? ' active' : ''}${focus ? ' focus' : ''}" data-section="${esc(sec.id)}"` +
         `${active ? ' aria-current="page"' : ''}>${esc(sec.title)}</button>`;
@@ -573,6 +583,11 @@
     if (!cur) return 'Select';
     if (cur.kind === 'tile') return cur.category === 'game' ? 'Play' : 'Launch';
     if (cur.kind === 'plex') return cur.progress > 0 ? 'Resume' : cur.local === false ? 'Open' : 'Play';
+    if (cur.kind === 'podcast') {
+      if (pod && pod.id === cur.id) return player.paused ? 'Resume' : 'Pause';
+      return cur.progress > 0 ? 'Resume' : 'Play';
+    }
+    if (cur.kind === 'pcshow') return 'Episodes';
     if (st.section === 'settings') {
       const on = typeof cur.toggle === 'boolean' ? cur.toggle : cur.subtitle === 'On' ? true : cur.subtitle === 'Off' ? false : null;
       return on === null ? 'Select' : on ? 'Turn off' : 'Turn on';
@@ -629,6 +644,13 @@
   // Utilities show their icon large in the hero; games and apps have their artwork behind.
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
+    if (cur && (cur.kind === 'podcast' || cur.kind === 'pcshow') && cur.icon) {
+      box.hidden = false;   // podcast artwork, large, as on a TV podcast app
+      box.innerHTML = `<img src="${esc(cur.icon)}" alt="">`;
+      box.classList.add('art-box');
+      return;
+    }
+    box.classList.remove('art-box');
     if (!cur || cur.kind !== 'action') { box.hidden = true; return; }
     box.hidden = false;
     const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
@@ -640,6 +662,15 @@
   // program icons are centred; anything without art shows its initials. Nothing is stretched.
   function artHtml(it) {
     if (it.kind === 'action') return actionArt(it);
+    if (it.kind === 'podcast' || it.kind === 'pcshow') {
+      const playing = pod && pod.id === it.id
+        ? `<span class="np-badge">${player.paused ? 'Paused' : '<i></i><i></i><i></i> Playing'}</span>` : '';
+      const bar = it.progress > 0
+        ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
+      return `<div class="art square">${it.icon ? `<img class="backdrop" src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
+          + `<img src="${esc(it.icon)}" alt="" loading="lazy" decoding="async">`
+        : `<span class="glyph">${esc(initials(it.name))}</span>`}${playing}${bar}</div>`;
+    }
     const progress = it.progress > 0
       ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
@@ -660,7 +691,7 @@
   }
 
   function renderRow() {
-    const home = st.section === 'home';
+    const home = NAV.SHELVED.has(st.section);   // Home, or the Pocket Casts screen
     const settings = st.section === 'settings';
     const panel = document.querySelector('.row-panel');
     panel.classList.toggle('home', home);
@@ -672,7 +703,7 @@
       $('row').innerHTML = '';
       $('row').dataset.shelf = '';
     }
-    if (home) return renderShelves();
+    if (home) return renderShelves(st.section === 'podcasts' ? navCtx().podShelves : (data.shelves || []));
     if (settings) return renderSettings();
     const items = currentItems();
     const row = $('row');
@@ -735,8 +766,7 @@
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
   let shelvesKey = null;
-  function renderShelves() {
-    const shelves = data.shelves || [];
+  function renderShelves(shelves) {
     const box = $('shelves');
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
@@ -744,8 +774,8 @@
       box.innerHTML = '';   // the hero above already says what to do
       return;
     }
-    const key = JSON.stringify([document.body.dataset.size, shelves.map((sh) =>
-      [sh.id, sh.items.map((it) => [it.id, it.name, it.icon, it.subtitle, it.favorite])])]);
+    const key = JSON.stringify([st.section, document.body.dataset.size, pod && pod.id, pod && player.paused, shelves.map((sh) =>
+      [sh.id, sh.items.map((it) => [it.id, it.name, it.icon, it.subtitle, it.favorite, it.progress])])]);
     let fresh = false;
     if (key !== shelvesKey) {
       const scrolls = {};
@@ -835,7 +865,7 @@
       return parts;
     }
     parts.push(['y', 'Search']);
-    if (st.section === 'home') { if ((data.shelves || []).length > 1) parts.push(['updown', 'Shelves']); }
+    if (NAV.SHELVED.has(st.section)) { if (navCtx()[st.section === 'podcasts' ? 'podShelves' : 'shelves'].length > 1) parts.push(['updown', 'Shelves']); }
     else if (currentItems().length > 5) parts.push(['ltrt', 'Page']);
     parts.push(['lbrb', 'Sections']);
     if ((st.stack || []).length) parts.push(['b', 'Back']);
@@ -860,7 +890,7 @@
   }
 
   function emptyTitle(section) {
-    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet' }[section] || sectionInfo(section).title;
+    return { home: 'Nothing here yet', recent: 'Nothing played yet', games: 'No games yet', apps: 'No apps yet', podcasts: 'Pocket Casts' }[section] || sectionInfo(section).title;
   }
 
   function emptySub(section) {
@@ -869,6 +899,7 @@
       recent: 'Games and apps you play show up here.',
       games: 'Import your games or add one from Utilities.',
       apps: 'Add a program (.exe) from Utilities.',
+      podcasts: 'Loading your podcasts…',
     }[section] || '';
   }
 
@@ -1063,6 +1094,7 @@
   function closeModal() {
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
+    if (modal && modal.kind === 'pclink') bridge().activate('action:pc-cancel');
     modal = null;
     $('modal').classList.add('hidden');
     render();
@@ -1090,6 +1122,13 @@
       text: 'GameNow downloads tile and banner artwork from SteamGridDB. Get a free API key at steamgriddb.com: ' +
         'sign in, open Preferences, then API. Type or paste it here.',
       fields: [{ id: 'key', label: 'API key', placeholder: 'Your SteamGridDB API key' }],
+    },
+    pcemail: {
+      title: 'Pocket Casts', submit: 'Sign in',
+      text: 'Signed up with Google? Add a password first: on your phone, open pocketcasts.com, choose ' +
+        '"Forgot password?" and follow the email. Your Google sign-in keeps working. Or go back and use a code instead.',
+      fields: [{ id: 'email', label: 'Email', placeholder: 'you@example.com' },
+        { id: 'password', label: 'Password', placeholder: 'Your Pocket Casts password', secret: true }],
     },
     profilename: {
       title: 'Add profile', submit: 'Add',
@@ -1184,6 +1223,12 @@
   function submitForm() {
     const f = modal.fields;
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
+    if (modal.step === 'pcemail') {
+      return bridge().pocketcasts_login(f.email || '', f.password || '').then((r) => {
+        toast(r.message);
+        if (r.ok) { closeModal(); load(); }
+      });
+    }
     if (modal.step === 'profilename') {
       return bridge().profile_add(f.name || '').then((r) => {
         toast(r.message);
@@ -1726,6 +1771,170 @@
     renderModal();
   }
 
+  // --- Podcasts (Pocket Casts): the player --------------------------------------------------
+  // The audio plays here, in the launcher page, so it carries on while a game is in front.
+  // Python chooses what plays (the page only names an episode it was shown) and keeps Pocket
+  // Casts up to date from what this reports. The volume is the podcast's own, not Windows'.
+  const player = new Audio();
+  player.preload = 'auto';
+  let pod = null;          // the loaded episode: { id, title, podcast, art, url, position, duration }
+  let podReportAt = 0;
+
+  function podReport(state) {
+    if (!pod || !window.pywebview || !bridge().podcast_status) return;
+    podReportAt = Date.now();
+    bridge().podcast_status({ id: pod.id, state, position: player.currentTime || 0,
+      duration: Number.isFinite(player.duration) ? player.duration : (pod.duration || 0) }).catch(() => {});
+  }
+
+  function podLoad(info) {
+    pod = info;
+    player.src = info.url;
+    player.volume = Math.max(0, Math.min(1, (info.volume != null ? info.volume : (data && data.podcastVolume) || 80) / 100));
+    const start = Number(info.position) || 0;
+    player.addEventListener('loadedmetadata', () => {
+      if (start > 0 && (!Number.isFinite(player.duration) || start < player.duration - 15)) player.currentTime = start;
+      player.play().catch(podFailed);
+    }, { once: true });
+    player.load();
+    podSession();
+    renderNowPlaying();
+    render();
+  }
+
+  function podFailed() {
+    if (!pod) return;
+    podReport('error');
+    toast('That episode could not be played. Check the network, or try another one.');
+    renderNowPlaying();
+  }
+
+  player.addEventListener('play', () => { podReport('playing'); renderNowPlaying(); render(); });
+  player.addEventListener('pause', () => {
+    if (!player.ended) podReport('paused');   // the end is reported once, as 'ended'
+    renderNowPlaying();
+    render();
+  });
+  player.addEventListener('ended', () => podReport('ended'));
+  player.addEventListener('error', () => { if (pod && player.getAttribute('src')) podFailed(); });
+  player.addEventListener('timeupdate', () => {
+    if (!player.paused && Date.now() - podReportAt > 15000) podReport('playing');
+  });
+
+  function podCommand(cmd, arg) {
+    if (cmd === 'play') return podLoad(arg);
+    if (!pod) return;
+    if (cmd === 'toggle') { if (player.paused) player.play().catch(podFailed); else player.pause(); }
+    else if (cmd === 'back') player.currentTime = Math.max(0, player.currentTime - 10);
+    else if (cmd === 'fwd') player.currentTime = Math.min(Number.isFinite(player.duration) ? player.duration : Infinity, player.currentTime + 30);
+    else if (cmd === 'volume') player.volume = Math.max(0, Math.min(1, Number(arg) / 100));
+    else if (cmd === 'stop') {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      pod = null;
+      renderNowPlaying();
+      render();
+    }
+  }
+
+  // Windows' own media controls (media keys, the volume flyout) show and control it too.
+  function podSession() {
+    if (!pod || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: pod.title, artist: pod.podcast, album: 'Pocket Casts',
+        artwork: pod.art ? [{ src: pod.art, sizes: '480x480', type: 'image/jpeg' }] : [] });
+      navigator.mediaSession.setActionHandler('seekbackward', () => podCommand('back'));
+      navigator.mediaSession.setActionHandler('seekforward', () => podCommand('fwd'));
+    } catch (e) { /* optional */ }
+  }
+
+  // What is playing, in the top bar: artwork, title, and whether it is paused.
+  function renderNowPlaying() {
+    const box = $('hudPod');
+    if (!box) return;
+    if (!pod) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = `${pod.art ? `<img src="${esc(pod.art)}" alt="">` : ''}<span class="np-title">${esc(pod.title)}</span>` +
+      (player.paused ? '<span class="np-state">Paused</span>' : '<span class="np-eq" aria-label="Playing"><i></i><i></i><i></i></span>');
+  }
+
+  function openPodcasts() {
+    st = { ...NAV.push(st), section: 'podcasts', zone: 'row', shelf: 0, index: 0, moving: false };
+    render();
+  }
+
+  // --- Pocket Casts: sign in with a code approved on the phone, or email and password ------
+
+  function openPcLink(r) {
+    modal = { kind: 'pclink', code: r.code, url: r.url, qr: r.qr, choice: 1 };
+    renderModal();
+  }
+
+  function pcCode(view) {   // a fresh code after the last one ran out
+    if (!modal || modal.kind !== 'pclink') return;
+    Object.assign(modal, { code: view.code, url: view.url, qr: view.qr });
+    renderModal();
+  }
+
+  function pcLinked(r) {
+    if (modal && (modal.kind === 'pclink' || modal.step === 'pcemail')) {
+      modal = null;
+      $('modal').classList.add('hidden');
+    }
+    toast(r.message);
+    load();
+  }
+
+  function renderPcLink() {
+    return '<h3>Sign in to Pocket Casts</h3>' +
+      '<div class="remote-pair"><div class="remote-qr">' + (modal.qr || '') + '</div><div class="remote-steps">' +
+      `<p>On your phone, scan the code, or go to <b>${esc(modal.url)}</b> and enter:</p>` +
+      `<div class="combo live plex-code">${esc(modal.code)}</div>` +
+      '<p class="combo-note"><span class="spin"></span> Waiting for you to approve it…</p>' +
+      '<p>This works however you sign in to Pocket Casts, Google included. GameNow keeps only a sign-in token, never a password.</p>' +
+      '</div></div>' +
+      `<div class="modal-actions active">${button('Use email and password', 0)}${button('Cancel', 1)}</div>`;
+  }
+
+  function handlePcLink(name) {
+    if (name === 'b') return closeModal();
+    if (name === 'left' || name === 'right') { modal.choice = name === 'left' ? 0 : 1; return renderModal(); }
+    if (name !== 'a') return;
+    if (modal.choice === 1) return closeModal();
+    bridge().activate('action:pc-cancel');
+    modal = { kind: 'pcemail', fields: { email: '', password: '' } };
+    startForm('pcemail');
+  }
+
+  // One podcast's episodes, newest first.
+  function openPcShow(r) {
+    modal = { kind: 'pcshow', title: r.title, items: r.episodes || [], index: 0 };
+    renderModal();
+  }
+
+  function renderPcShow() {
+    const rows = modal.items.map((x, i) =>
+      `<button type="button" data-choice="${i}" class="picker-item result${modal.index === i ? ' focus' : ''}">` +
+      `<span class="result-art" style="--c:${esc(x.color || '#f43e37')}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : ''}</span>` +
+      `<span class="picker-name">${esc(x.name)}</span><span class="picker-folder">${esc(x.subtitle || '')}</span></button>`).join('')
+      || '<p class="picker-empty">No episodes found.</p>';
+    return `<h3>${esc(modal.title)}</h3><div class="picker-list">${rows}</div>`;
+  }
+
+  function handlePcShow(name) {
+    const n = modal.items.length;
+    if (name === 'b') return closeModal();
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(n - 1, modal.index + 1);
+    else if (name === 'a' && n) {
+      const id = modal.items[modal.index].id;
+      closeModal();
+      return runEffect({ type: 'activate', id });
+    } else return;
+    renderModal();
+  }
+
   // --- Plex: link with a code entered on a phone ------------------------------------------
 
   function openPlexLink(code, url) {
@@ -1918,6 +2127,8 @@
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
     if (modal.kind === 'profiles') return [['updown', 'Choose'], ['a', 'Switch'], ['x', 'Remove'], ['b', 'Close']];
+    if (modal.kind === 'pclink') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
+    if (modal.kind === 'pcshow') return modal.items.length ? [['updown', 'Choose'], ['a', 'Play'], ['b', 'Close']] : [['b', 'Close']];
     if (modal.kind === 'captures') return modal.items.length ? [['updown', 'Choose'], ['a', 'View'], ['b', 'Close']] : [['b', 'Close']];
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
@@ -1980,6 +2191,10 @@
       body = renderBluetooth();
     } else if (modal.kind === 'captures') {
       body = renderCaptures();
+    } else if (modal.kind === 'pclink') {
+      body = renderPcLink();
+    } else if (modal.kind === 'pcshow') {
+      body = renderPcShow();
     } else if (modal.kind === 'profiles') {
       body = renderProfiles();
     } else if (modal.kind === 'remote') {
@@ -2002,7 +2217,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'pclink' || modal.kind === 'pcshow');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -2057,6 +2272,8 @@
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
     if (modal.kind === 'profiles') return handleProfiles(name);
+    if (modal.kind === 'pclink') return handlePcLink(name);
+    if (modal.kind === 'pcshow') return handlePcShow(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
@@ -2129,6 +2346,9 @@
     remoteText,
     remoteLaunch,
     padPresence,
+    podcast: (cmd, arg) => podCommand(cmd, arg),
+    pcCode,
+    pcLinked,
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
       if (name !== 'wifi' && name !== 'bluetooth') return;

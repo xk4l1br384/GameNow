@@ -20,6 +20,13 @@
 
   const PAGE = 5;          // tiles per LT / RT jump
   const VERTICAL = new Set(['settings']);   // sections laid out as a list, not a row
+  // Shelved screens (rows stacked vertically, up/down between them): Home, and the Pocket
+  // Casts screen. 'podcasts' is not a tab: it opens from its card in Apps and counts as Apps.
+  const SHELVED = new Set(['home', 'podcasts']);
+  function shelvesFor(state, ctx) {
+    if (state.section === 'podcasts') return (ctx && ctx.podShelves) || [];
+    return (ctx && ctx.shelves) || [];
+  }
   const STACK_MAX = 8;
 
   // Focus stack: remember where we are before going somewhere temporary, and come back.
@@ -41,7 +48,8 @@
   }
 
   function changeSection(state, delta) {
-    const i = clamp(SECTIONS.indexOf(state.section) + delta, SECTIONS.length);
+    const here = SECTIONS.indexOf(state.section === 'podcasts' ? 'apps' : state.section);
+    const i = clamp(here + delta, SECTIONS.length);
     // Moving on by hand means the remembered places no longer apply.
     return { ...state, section: SECTIONS[i], index: 0, moving: false, stack: [], shelf: 0 };
   }
@@ -80,8 +88,8 @@
 
   // The items the row shows: Home's current shelf, or the section's items.
   function itemsFor(state, ctx) {
-    if (state.section === 'home') {
-      const shelf = ((ctx && ctx.shelves) || [])[state.shelf || 0];
+    if (SHELVED.has(state.section)) {
+      const shelf = shelvesFor(state, ctx)[state.shelf || 0];
       return shelf ? shelf.items : [];
     }
     return (ctx && ctx.items && ctx.items[state.section]) || [];
@@ -89,7 +97,7 @@
 
   // Home: up/down step between shelves, keeping the column where the new shelf allows.
   function changeShelf(state, ctx, delta) {
-    const shelves = (ctx && ctx.shelves) || [];
+    const shelves = shelvesFor(state, ctx);
     const next = (state.shelf || 0) + delta;
     if (next < 0 || next >= shelves.length) return null;
     return { ...state, shelf: next, index: clamp(state.index, shelves[next].items.length), moving: false };
@@ -197,14 +205,14 @@
         return { state: s, effects };
 
       case 'up':
-        if (s.section === 'home' && !s.moving) {
+        if (SHELVED.has(s.section) && !s.moving) {
           const prev = changeShelf(s, ctx, -1);
           if (prev) return { state: prev, effects };
         }
         return { state: { ...s, zone: 'rail', moving: false }, effects };
 
       case 'down':
-        if (s.section === 'home') {
+        if (SHELVED.has(s.section)) {
           const next = changeShelf(s, ctx, 1);
           if (next) return { state: next, effects };
         }
@@ -233,7 +241,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor };
+  const api = { SECTIONS, PAGE, VERTICAL, SHELVED, initial, reduce, clamp, focusOn, push, pop, itemsFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

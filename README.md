@@ -19,7 +19,15 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Captures** (Utilities): screenshots and Game Bar clips (Pictures > Screenshots, Videos > Captures), newest first. Pick one to view it in Windows' viewer, with the controller as a mouse; the quick menu brings you back.
 - **Storage** (Utilities): free space on each drive (drives under 10% free are flagged), your biggest Steam games, and what Steam is downloading, updating or has paused, with progress. The Storage card shows how many Steam downloads are running.
 - **Plex on Home** (Settings → Plex, linked with a code on your phone): **Continue Watching**, your **Watchlist** and **Recently Added on Plex** (the newest films, episodes and seasons on your server) as Home shelves with posters. Pick one to play it in Plex's web player, signed in. If the server stops answering, the last lists stay.
-- **Profiles** (Settings → Profile): one GameNow per person on a shared PC, up to 8. Each profile has its own games, favourites, play time, settings and Plex link (so Continue Watching is each person's own); artwork, the SteamGridDB key, the phone remote pairing and website sign-ins are shared. Switching restarts GameNow. Removing a profile keeps its files (`%APPDATA%\GameNow\profiles\<id>`). The first profile is the existing `config.json`, so nothing moves. Update rollback restores the first profile's settings only; other profiles keep their own `config.bak.json`.
+- **Podcasts (Pocket Casts)**: listen to your own Pocket Casts podcasts while you play. Find the **Pocket Casts** card in Apps (or Settings → Pocket Casts) and sign in:
+  - **With a code (works with Google sign-in):** scan the QR code with your phone, or go to pocketcasts.com/pair, and enter the code shown. Approve it there, signed in however you normally sign in, and GameNow is linked.
+  - **With email and password:** if you normally use "Continue with Google", add a password first: on your phone, open pocketcasts.com, choose "Forgot password?" and follow the email. Google sign-in keeps working.
+
+  The Pocket Casts screen shows **Up Next**, **Continue Listening**, **New Episodes** and **Your Podcasts** (pick a podcast for its latest episodes); Home gets a **Podcasts: Up Next** shelf. Pick an episode to play it; it starts where you left off, on any device. It keeps playing when you start a game. The top bar shows what's playing.
+  - In the **Control Centre**, while a podcast is loaded: back 10 s, play/pause, forward 30 s, and the **podcast's own volume** (left/right), separate from the system volume, so the game's sound doesn't change.
+  - Your place is saved to Pocket Casts every minute and when you pause. When an episode ends it's marked played, leaves Up Next, and the next one starts.
+  - Sign out from the Pocket Casts card in Settings. GameNow keeps only a sign-in token, never your password.
+- **Profiles** (Settings → Profile): one GameNow per person on a shared PC, up to 8. Each profile has its own games, favourites, play time, settings, Plex link and Pocket Casts sign-in (so Continue Watching is each person's own); artwork, the SteamGridDB key, the phone remote pairing and website sign-ins are shared. Switching restarts GameNow. Removing a profile keeps its files (`%APPDATA%\GameNow\profiles\<id>`). The first profile is the existing `config.json`, so nothing moves. Update rollback restores the first profile's settings only; other profiles keep their own `config.bak.json`.
 - **Accessibility** (Settings): **Text size** (Normal, Large, Larger), **High contrast** (solid panels, strong outlines, a yellow highlight), **Reduce motion** (no sliding, zooming or moving backgrounds) and **Swap A and B** (B selects and A goes back, in GameNow only; games are not affected).
 - **Controller**: works with Xbox pads (XInput), a Steam Controller running through Steam Input, and — without Steam — DualSense, DualShock 4, Switch Pro and most other gamepads (through the bundled SDL3 library). Several controllers can drive GameNow at once. On PlayStation pads the touchpad click works as **View**. If every controller disconnects while GameNow is on screen, a banner says so until one is back (the phone remote, keyboard and mouse keep working). GameNow only reads them: it does not change rumble, lights or the controller's mode, so games and Steam see the pad exactly as before.
 
@@ -99,7 +107,7 @@ The GameNow updater never replaces the supervisor in the same step as GameNow, s
 
 - `config.json` is written to a temporary file, flushed to disk and then swapped in, so a crash or power cut leaves the old or the new file, never half of one.
 - A copy of the last file that loaded correctly is kept as `config.bak.json`. If `config.json` cannot be read, it is moved aside as `config.corrupt-<time>.json` (never deleted), the last good copy is used, and GameNow tells you.
-- The Plex token, SteamGridDB key and phone remote key are encrypted for your Windows account (DPAPI).
+- The Plex and Pocket Casts tokens, SteamGridDB key and phone remote key are encrypted for your Windows account (DPAPI).
 
 **The repo is public, so updates need no token.** If you ever make the repo private again, create a fine-grained personal access token with *Contents: Read-only* on `xk4l1br384/GameNow` and save it as one line in `%APPDATA%\GameNow\update_token.txt`.
 
@@ -123,7 +131,8 @@ an XInput pad, so:
 launcher. To use other buttons, choose *Settings → Quick menu buttons*, hold the combination you
 want and let go. Pick one Steam and your games don't use, such as LS + RS (Guide on
 its own works too, but Steam opens its own menu on it). The **Control Centre** slides in on the
-right: the time and status, CPU/GPU/RAM, then a volume slider, media buttons, the app in front
+right: the time and status, CPU/GPU/RAM, then the podcast's controls and volume (when one is
+loaded), a volume slider, media buttons, the app in front
 (**Switch**, **Close**, **Force close**) and a grid of tiles. The D-pad moves in any direction,
 A selects, B closes (or goes back from Power, Switch to, Notifications and Wi-Fi and Bluetooth).
 
@@ -210,6 +219,9 @@ navigation, launch watching) is covered by tests, but please verify these on Win
   `XInputGetStateEx`. If your setup does not report it, pick other buttons.
 - **YouTube TV** depends on YouTube accepting Edge's TV identity. If YouTube stops serving it,
   set **Settings → YouTube** to *Website* (or change `TV_USER_AGENT` in `gamenow/launcher.py`).
+- **Pocket Casts** uses the same web service as Pocket Casts' own apps, which has no public
+  documentation, so a change on their side could stop it until GameNow is updated. Podcasts
+  playing behind a game rely on WebView2 keeping sound going while GameNow is hidden.
 - **Not built yet:** automatic per-app HDR or resolution changes, and showing the playing track's
   name (Windows Runtime media sessions).
 

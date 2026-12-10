@@ -19,7 +19,7 @@ class ApiTests(unittest.TestCase):
         names = [t.name for t in self.api.tiles]
         self.assertEqual(names, ["Steam Big Picture", "Plex", "YouTube Music", "YouTube", "Netflix"])
         apps = [i["name"] for i in self.api.state()["items"]["apps"]]
-        self.assertEqual(apps, ["Plex", "YouTube Music", "YouTube", "Netflix"])
+        self.assertEqual(apps, ["Plex", "YouTube Music", "YouTube", "Netflix", "Pocket Casts"])   # Pocket Casts last
 
     def test_removed_stock_tile_stays_removed_until_restored(self):
         self.api.remove("stock-netflix")
@@ -35,7 +35,8 @@ class ApiTests(unittest.TestCase):
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
         self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "import_games", "remove", "move", "item_action",
-                                  "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add"})
+                                  "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add",
+                                  "pocketcasts_login", "podcast_status"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)
         self.assertEqual({n for n in dir(menu) if not n.startswith("_")}, {"state", "action"})
@@ -93,7 +94,7 @@ class ApiTests(unittest.TestCase):
         r = self.api.add_tile("web", "https://www.example.com/watch?v=1", "")
         self.assertTrue(r["ok"])
         apps = [i for i in self.api.state()["items"]["apps"] if not stock.is_stock(i["id"])]
-        self.assertEqual([i["name"] for i in apps], ["www.example.com"])
+        self.assertEqual([i["name"] for i in apps], ["www.example.com", "Pocket Casts"])
         self.assertEqual(apps[0]["subtitle"], "Website")
 
     def test_website_requires_http_scheme(self):

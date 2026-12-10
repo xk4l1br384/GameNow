@@ -130,6 +130,7 @@ class CardsMixin:
                             "artwork. Get a free key at steamgriddb.com under Preferences, API.",
              "color": "#3a7bd5"},
             self._plex_card(),
+            self._podcast_setting_card(),
             {"id": "action:wifi", "kind": "action", "name": "Wi-Fi",
              "subtitle": "Join a network", "kicker": "Setting", "glyph": "\U0001F4F6",
              "description": "Nearby Wi-Fi networks. Pick one and type its password with the "

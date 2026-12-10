@@ -250,3 +250,21 @@ test('itemsFor gives the current shelf on Home and the section elsewhere', () =>
   assert.deepEqual(nav.itemsFor({ ...home, shelf: 9 }, homeCtx), []);
   assert.equal(nav.itemsFor(initial(), ctx)[0].id, 'g1');
 });
+
+test('podcasts screen: shelves like Home, counts as Apps for LB/RB, B goes back to Apps', () => {
+  const c = { items: { ...ctx.items, apps: [{ id: 'action:podcasts', kind: 'action', name: 'Pocket Casts', fixed: true }] },
+    podShelves: [{ id: 'pcupnext', items: [{ id: 'pc:e1', kind: 'podcast', name: 'One' }, { id: 'pc:e2', kind: 'podcast', name: 'Two' }] },
+      { id: 'pcshows', items: [{ id: 'pcs:p1', kind: 'pcshow', name: 'Show' }] }] };
+  // Opened from Apps (the page pushes the place it came from, then switches).
+  let s = { ...nav.push({ ...initial(), section: 'apps', index: 0 }), section: 'podcasts', zone: 'row', index: 1, shelf: 0 };
+  assert.deepEqual(nav.itemsFor(s, c).map((x) => x.id), ['pc:e1', 'pc:e2']);
+  s = reduce(s, 'down', c).state;
+  assert.deepEqual([s.shelf, s.index], [1, 0]);               // keeps the column where it can
+  assert.equal(reduce(s, 'up', c).state.shelf, 0);
+  assert.deepEqual(reduce({ ...s, shelf: 0 }, 'up', c).state.zone, 'rail');   // above the top shelf: the tabs
+  assert.deepEqual(reduce(s, 'a', c).effects, [{ type: 'activate', id: 'pcs:p1', name: 'Show' }]);
+  const back = reduce(s, 'b', c).state;
+  assert.deepEqual([back.section, back.index], ['apps', 0]);
+  assert.equal(reduce(s, 'rb', c).state.section, 'utilities');   // LB/RB step from Apps
+  assert.equal(reduce(s, 'lb', c).state.section, 'games');
+});

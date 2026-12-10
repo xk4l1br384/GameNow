@@ -3,7 +3,15 @@
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
 ## Unreleased
-- (nothing yet)
+On branch `podcasts`, waiting for the owner's approval. Not yet validated on Windows.
+- **Podcasts with Pocket Casts** (DECISIONS D-53 to D-58; README "Podcasts"):
+  - Sign in with a code approved on the phone at pocketcasts.com/pair (works with Google sign-in), or with email and password. Tokens are DPAPI-sealed per profile; the password is never kept.
+  - A Pocket Casts card in Apps opens a podcasts screen: Up Next, Continue Listening, New Episodes, Your Podcasts (each opens its latest episodes). Home gets a "Podcasts: Up Next" shelf.
+  - Episodes play inside GameNow, so they keep going during a game. The top bar shows what's playing, and Windows' media overlay knows it too (MediaSession).
+  - The Control Centre gets the podcast's controls (back 10 s, play/pause, forward 30 s) and its own volume, separate from the system volume (`podcast_volume`).
+  - Progress is saved to Pocket Casts every minute and on pause. A finished episode is marked played, leaves Up Next, and the next one starts.
+  - New: `gamenow/pocketcasts.py`, `services/podcastsvc.py`, and tests `test_pocketcasts.py` and `test_podcasts.py` (32 tests) plus nav and Control Centre JS tests.
+  - GameNow's WebView2 may start audio without a click (`--autoplay-policy`). `win.child_env` keeps that setting from programs GameNow starts.
 
 ## 2026-12-10: GameNow Obsidian (release "GameNow Obsidian - Claude")
 Merged from branch `ui-obsidian` into `ccr-116640f8-8ttxpi` as a fast-forward. Not yet validated on Windows.

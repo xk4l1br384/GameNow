@@ -140,3 +140,17 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .cc-hint .h { display: inline-flex; align-items: center; gap: calc(6 * var(--px)); white-space: nowrap; }
 .pad { display: inline-grid; place-items: center; min-width: calc(24 * var(--px)); height: calc(24 * var(--px)); min-height: 16px; padding: 0 calc(5 * var(--px));
   border-radius: 999px; border: 1.5px solid var(--line-strong); font-size: max(10px, calc(12 * var(--px))); font-weight: 750; color: var(--text); }
+
+/* The podcast playing (Pocket Casts) */
+.cc-pod { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); border-radius: var(--r-4);
+  background: color-mix(in srgb, #f43e37 10%, var(--surface)); border: 1px solid var(--line); }
+.pod-head { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
+.pod-head img, .pod-art { width: calc(72 * var(--px)); height: calc(72 * var(--px)); min-width: 48px; min-height: 48px; border-radius: var(--r-2);
+  object-fit: cover; flex: none; display: grid; place-items: center; background: var(--raised); }
+.pod-head .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(2 * var(--px)); }
+.pod-head .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pod-head .cap { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pod-bar { height: calc(4 * var(--px)); min-height: 3px; border-radius: 999px; background: var(--raised); margin-top: calc(4 * var(--px)); overflow: hidden; }
+.pod-bar i { display: block; height: 100%; background: var(--accent); }
+.cc-cell.pod { justify-content: center; }
+.cc-cell.pod svg { width: calc(28 * var(--px)); height: calc(28 * var(--px)); }

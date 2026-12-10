@@ -16,6 +16,11 @@ from typing import NamedTuple
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+# GameNow's own WebView2 may start audio without a click (podcasts start from a controller
+# press). web_app sets it for this process; child_env keeps it from the programs GameNow starts.
+WEBVIEW2_ARGS = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+AUTOPLAY_FLAG = "--autoplay-policy=no-user-gesture-required"
+
 BIG_PICTURE_TITLE = "Steam Big Picture Mode"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "GameNow"
@@ -29,10 +34,18 @@ def child_env() -> dict:
     (the updated exe after an update, or anything started while GameNow is the shell), the
     folder is deleted under it and it crashes (e.g. "No module named '_cffi_backend'").
     PYINSTALLER_RESET_ENVIRONMENT makes a started GameNow unpack its own copy; the private
-    markers are removed so other programs never see them."""
+    markers are removed so other programs never see them. GameNow's WebView2 audio setting
+    (AUTOPLAY_FLAG) is taken out too, so a started program's own WebView2 keeps its default."""
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith("_PYI_") and k.upper() not in ("_MEIPASS2", "_PYI_ONEDIR_MODE")}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    key = next((k for k in env if k.upper() == WEBVIEW2_ARGS), None)
+    if key is not None:
+        rest = " ".join(a for a in env[key].split() if a != AUTOPLAY_FLAG)
+        if rest:
+            env[key] = rest
+        else:
+            del env[key]
     return env
 
 

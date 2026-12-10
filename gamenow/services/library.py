@@ -53,6 +53,8 @@ class LibraryMixin:
             "tileSize": self.settings["tile_size"],
             "theme": self.settings["theme"],
             "dynamicBg": self.settings["dynamic_bg"],
+            "podcasts": self._podcast_state(),
+            "podcastVolume": self.settings["podcast_volume"],
             "textSize": self.settings["text_size"],
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],
@@ -86,6 +88,8 @@ class LibraryMixin:
 
     def _items(self, section: str) -> list[dict]:
         items = self._section_items(section)
+        if section == sections.APPS:
+            items = [*items, self._podcast_app_card()]
         if section in (sections.UTILITIES, sections.SETTINGS):
             items = arrange(items, self.settings["action_order"].get(section, []))
             for item in items:
@@ -107,7 +111,8 @@ class LibraryMixin:
             cards.append((card, played))
         shelves = sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
                                         watching=self.plex_shelf(), coop=self._pad_count() >= 2,
-                                        watchlist=self.plex_watchlist(), plex_recent=self.plex_recent())
+                                        watchlist=self.plex_watchlist(), plex_recent=self.plex_recent(),
+                                        podcasts=self._podcast_home_shelf())
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
         if shelves and sum(1 for t in self.tiles if sections.section_of(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",

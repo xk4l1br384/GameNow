@@ -1,9 +1,10 @@
 // Control Centre layout and movement. Pure (no DOM), so it is tested in Node.
 //
 // layout(items) turns the quick menu's items (from Python's menu_state) into rows of cells:
-//   [Back to GameNow] / [Volume] / [Previous, Play/pause, Next] / [Switch, Close, Force close]
+//   [Back to GameNow] / the podcast playing, if any: [Back 10 s, Play/pause, Forward 30 s] and
+//   [Podcast volume] / [Volume] / [Previous, Play/pause, Next] / [Switch, Close, Force close]
 //   / then the rest as two-column tiles. Each cell: { key, id, arg, kind, item }.
-//   kind: 'button' | 'slider' | 'media' | 'tile'.
+//   kind: 'button' | 'slider' | 'media' | 'pod' | 'podslider' | 'tile'.
 // move(rows, pos, dir) moves the focus: up/down change row (keeping the column in proportion),
 // left/right move within a row. pos = { r, c }.
 (function (root) {
@@ -19,6 +20,12 @@
     const cell = (it, kind, arg) => ({ key: arg ? `${it.id}:${arg}` : it.id, id: it.id, arg: arg || '', kind, item: it });
     const used = new Set(['dismiss']);   // B closes; the hint bar says so
     if (byId.has('home')) { rows.push([cell(byId.get('home'), 'button')]); used.add('home'); }
+    const podcast = byId.get('podcast');
+    if (podcast) {   // the podcast's own controls, separate from Windows' volume and media keys
+      rows.push(['back', 'toggle', 'fwd'].map((a) => ({ key: `podcast:${a}`, id: 'podcast', arg: a, kind: 'pod', item: podcast })));
+      rows.push([{ key: 'podcast:volume', id: 'podcast', arg: 'volume', kind: 'podslider', item: podcast }]);
+      used.add('podcast');
+    }
     if (byId.has('volume')) { rows.push([cell(byId.get('volume'), 'slider')]); used.add('volume'); }
     const media = byId.get('media');
     if (media && Array.isArray(media.children)) {

@@ -2,27 +2,33 @@
 
 A snapshot of where development stands, for the next session. Rewrite the **Current state** and **Next steps** sections whenever you stop. The history lives in `CHANGELOG.md`.
 
-_Last updated: 2026-12-10, after merging and releasing the Obsidian redesign._
+_Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and waiting for approval._
 
-## Latest: the Obsidian redesign is released
+## Latest: Pocket Casts podcasts (branch `podcasts`, not merged)
 
-- **What:** the owner's interface glow-up ("GameNow Obsidian"; DECISIONS D-44 to D-52) was built on branch `ui-obsidian` (stages A–F) and approved by the owner from before/after screenshots.
-- **Release:** it was merged into `ccr-116640f8-8ttxpi` as a fast-forward.
+- **What:** the owner asked for Pocket Casts inside GameNow: play podcasts during a game, controlled from the Control Centre with a podcast-only volume, and it "can't feel like a website tacked on". DECISIONS D-53 to D-58 cover the choices.
+- **Owner's choices:** use their own Pocket Casts account; offer email/password and Google; build on a separate branch and show screenshots before merging.
+- **Google sign-in:** there is no "Sign in with Google" button (D-54). The phone-code sign-in (Pocket Casts' TV flow) works with a Google account, and the email form explains how a Google account adds a password.
+- **State:**
+  - all tests pass (Python and Node);
+  - checked in headless Chromium at 1920×1080 and 1280×720, in all three themes, high contrast and Larger text;
+  - the live Pocket Casts service answered the sign-in start and the "waiting" poll; nothing after approval has been tried with a real account (KNOWN_ISSUES "Pocket Casts").
+- **Next:**
+  1. The owner reviews the screenshots and approves (or asks for changes).
+  2. Then fast-forward `ccr-116640f8-8ttxpi` to `podcasts` and push. That publishes a release; ask the owner whether they want a `Release-Name:`.
+  3. The owner signs in and works through "Podcasts (Pocket Casts)" in `VALIDATION.md`.
+- **Screenshots:** the scratchpad harness (not in the repo) builds state from a real `Api` with a fake Pocket Casts server, then drives the page and the Control Centre with a silent audio clip so the player really plays.
+
+## Before that: the Obsidian redesign is released
+
+- **What:** the owner's interface glow-up ("GameNow Obsidian"; DECISIONS D-44 to D-52), built on branch `ui-obsidian` and approved from screenshots.
+- **Release:** merged into `ccr-116640f8-8ttxpi` as a fast-forward.
   - Build 78 published without a name, because of a bug in the new naming step.
   - Build 79 (the fix commit, same app) is the release named "GameNow Obsidian - Claude".
   - The name comes from a `Release-Name:` line in the tip commit's message; see ARCHITECTURE "Build, CI and release".
   - This session type cannot create, edit or delete releases through the API. Only CI publishes.
-- **Branches:**
-  - `ui-obsidian` is kept (now equal to the release branch).
-  - `ui-obsidian-chatgpt` on the remote is a separate redesign attempt by another tool. It was **not** merged; don't merge it without the owner asking.
-- **State:**
-  - all tests pass;
-  - checked only in headless Chromium (four resolutions, three themes, high contrast, larger text, empty, single and large libraries);
-  - not yet seen in WebView2 on the TV.
-- **Next:**
-  1. The owner works through the "Obsidian redesign" section of `VALIDATION.md` and reports problems.
-  2. Fix those first.
-- **Screenshots:** a script serialises real `Api(...).state()` and `menu_state()` output with synthetic art, and a Playwright harness drives the page (`window.gn.onInput`) and the menu (`window.ov.onInput`). See CLAUDE.md, "Commands". The harness lived in the session scratchpad and is not in the repo.
+- **Branches:** `ui-obsidian` is kept. `ui-obsidian-chatgpt` on the remote is a separate redesign attempt by another tool; it was **not** merged, and shouldn't be unless the owner asks.
+- **Not yet seen in WebView2 on the TV.** The owner is to work through "Obsidian redesign" in `VALIDATION.md`.
 
 ## Earlier state (milestones 18–39)
 
@@ -41,12 +47,13 @@ _Last updated: 2026-12-10, after merging and releasing the Obsidian redesign._
 
 ## Next steps
 
-1. Wait for, or ask for, the owner's `VALIDATION.md` results. Treat every failure as top priority.
-2. Small known fixes, listed in `KNOWN_ISSUES.md`:
+1. Pocket Casts: get the owner's approval of branch `podcasts`, then merge and release it (see "Latest" above).
+2. Wait for, or ask for, the owner's `VALIDATION.md` results. Treat every failure as top priority.
+3. Small known fixes, listed in `KNOWN_ISSUES.md`:
    - non-English Wi-Fi authentication values;
    - preview mock data.
-3. Then the `app.js` dialog-registry refactor (`ROADMAP.md`, D-29).
-4. Raise the owner decisions in `ROADMAP.md` ("Needs an owner decision"): code signing, WinRT, per-profile web sign-ins.
+4. Then the `app.js` dialog-registry refactor (`ROADMAP.md`, D-29).
+5. Raise the owner decisions in `ROADMAP.md` ("Needs an owner decision"): code signing, WinRT, per-profile web sign-ins.
 
 ## Gotchas for a new session
 

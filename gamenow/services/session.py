@@ -26,6 +26,10 @@ class SessionMixin:
     def activate(self, item_id: str) -> dict:
         if item_id.startswith("action:"):
             return self._run_action(item_id.split(":", 1)[1])
+        if item_id.startswith("pc:"):
+            return self._pc_play(item_id)
+        if item_id.startswith("pcs:"):
+            return self._pc_open_show(item_id)
         if item_id.startswith(("plex:", "plexw:", "plexr:")):
             if self.launching is not None or self.hidden:
                 return {"refresh": False}
