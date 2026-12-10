@@ -769,3 +769,12 @@ body[data-preview="yes"] .brand::after {
 body.prism-open .hintbar{opacity:0;pointer-events:none;}
 body.prism-open .topbar{z-index:2001;pointer-events:none;}
 
+body[data-accent]:not([data-accent="prism"]):not([data-contrast="high"]){--accent:var(--prism-cyan);}
+body[data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-glow{opacity:.09;}
+body[data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.35;}
+body[data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-glow{opacity:.29;}
+body[data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:1;}
+body[data-theme="light"][data-bgintensity="subtle"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.15;}
+body[data-theme="light"][data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.45;}
+body[data-artfit="fit"] .card .art img.cover{object-fit:contain;object-position:center;}
+

@@ -162,7 +162,7 @@
   // Settings are shown as grouped rows. The list is put in group order here, so the
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
-    ['Appearance', ['theme', 'dynamicbg', 'size', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -215,6 +215,10 @@
       document.body.dataset.size = data.tileSize || 'large';
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
+      document.body.dataset.accent = data.accent || 'prism';
+      document.body.dataset.glow = data.glow || 'balanced';
+      document.body.dataset.bgintensity = data.bgIntensity || 'normal';
+      document.body.dataset.artfit = data.artFit || 'fill';
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';

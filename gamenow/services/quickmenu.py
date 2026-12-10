@@ -203,7 +203,8 @@ class QuickMenuMixin:
         """The Control Centre follows the launcher's theme and accessibility settings."""
         return {"theme": self.settings["theme"], "textSize": self.settings["text_size"],
                 "highContrast": self.settings["high_contrast"], "reduceMotion": self.settings["reduce_motion"],
-                "swapAB": self.settings["swap_ab"]}
+                "swapAB": self.settings["swap_ab"], "accent": self.settings["accent"],
+                "glow": self.settings["glow"]}
 
     # --- display and sound hardware -------------------------------------------------------
 

@@ -45,6 +45,7 @@
     for (let i = seen; i < limit; i++) tiles.push({ id: 'sample-' + i, kind: 'steam', name: 'Sample game ' + (i + 1), target: String(5000 + i), favorite: i % 9 === 0 });
   }
   const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: query.get('theme') === 'light' ? 'light' : 'obsidian',
+    accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
     dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
     highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
   const cycle = (values, current) => values[(values.indexOf(current) + 1) % values.length];
@@ -154,6 +155,10 @@
     ];
     const lookRows = [
       ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
+      ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
+      ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
+      ['bgintensity', 'Background intensity', titleCase(look.bgIntensity), 'Adjust the strength of background artwork.'],
+      ['artfit', 'Artwork fit', titleCase(look.artFit), 'Fill the tile or show the whole cover without stretching.'],
       ['dynamicbg', 'Dynamic background', onoff(look.dynamicBg), 'Show selected artwork in the background.', look.dynamicBg],
       ['textsize', 'Text size', titleCase(look.textSize), 'Change the size of interface text.'],
       ['contrast', 'High contrast', onoff(look.highContrast), 'Use high contrast surfaces and focus.', look.highContrast],
@@ -193,6 +198,10 @@
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:accent') { look.accent = cycle(["prism","ocean","violet","ember","jade"], look.accent); return ok({ refresh: true }); }
+        if (id === 'action:glow') { look.glow = cycle(["balanced","soft","vivid","off"], look.glow); return ok({ refresh: true }); }
+        if (id === 'action:bgintensity') { look.bgIntensity = cycle(["normal","subtle","vivid"], look.bgIntensity); return ok({ refresh: true }); }
+        if (id === 'action:artfit') { look.artFit = cycle(["fill","fit"], look.artFit); return ok({ refresh: true }); }
         if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
         if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
         if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }

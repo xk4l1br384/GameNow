@@ -71,3 +71,14 @@ test('preview: ChatGPT build identity is enabled', async () => {
   const state = await preview('').api.state();
   assert.equal(state.preview, true);
 });
+
+test('preview: personalization cycles independently', async () => {
+  const api = preview('').api;
+  for (const id of ['accent','glow','bgintensity','artfit']) await api.activate('action:' + id);
+  const state = await api.state();
+  assert.equal(state.accent,'ocean');
+  assert.equal(state.glow,'soft');
+  assert.equal(state.bgIntensity,'subtle');
+  assert.equal(state.artFit,'fit');
+});
+

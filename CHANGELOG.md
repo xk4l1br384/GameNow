@@ -88,3 +88,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Prism: floating dock and anchored popovers in the dashboard, narrower external-game fallback, universal focus rim glow, volume gradient, capability-specific controls and primary focus, detached telemetry. Shared renderer and existing actions.
 
 - Graduate the ChatGPT distribution from restricted system-control preview: enable Network, Power, Display, desktop and application controls, Wi-Fi connection and Bluetooth pairing. Keep existing independent storage, startup/shell/updater/supervisor/remote protections and release channel.
+
+- Add controller-friendly Prism colour palettes, glow strength, background intensity and cover artwork fit settings.

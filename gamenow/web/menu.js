@@ -104,6 +104,8 @@
     b.text = look.textSize || 'normal';
     b.contrast = look.highContrast ? 'high' : 'normal';
     b.motion = look.reduceMotion ? 'reduce' : 'normal';
+    b.accent = look.accent || 'prism';
+    b.glow = look.glow || 'balanced';
     scheduleAnchor();
   }
 

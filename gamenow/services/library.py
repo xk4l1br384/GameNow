@@ -57,6 +57,8 @@ class LibraryMixin:
             "theme": self.settings["theme"],
             "preview": preview_mode.ENABLED,
             "dynamicBg": self.settings["dynamic_bg"],
+            "accent": self.settings["accent"], "glow": self.settings["glow"],
+            "bgIntensity": self.settings["bg_intensity"], "artFit": self.settings["art_fit"],
             "textSize": self.settings["text_size"],
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],

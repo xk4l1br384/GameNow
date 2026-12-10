@@ -155,6 +155,7 @@ DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
     "hidden_games": [], "game_scan_folder": "",
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
+    "accent": "prism", "glow": "balanced", "bg_intensity": "normal", "art_fit": "fill",
     "dynamic_bg": True,        # the background follows the selected item's art and colour
     "sounds": True,            # navigation sounds
     "dim_minutes": 10,         # dim the screen after this long without input; 0 = never
@@ -178,6 +179,7 @@ DEFAULT_SETTINGS = {
     "recent": {},              # tile id -> last launched from GameNow (Unix seconds)
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
+APPEARANCE_CHOICES = {"accent":["prism","ocean","violet","ember","jade"],"glow":["balanced","soft","vivid","off"],"bg_intensity":["normal","subtle","vivid"],"art_fit":["fill","fit"]}
 TILE_SIZES = ("small", "large")
 # Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
 THEMES = ("obsidian", "light")
@@ -201,6 +203,9 @@ def settings_from(data) -> dict:
         settings["tile_size"] = stored["tile_size"]
     if stored.get("theme") in THEMES:
         settings["theme"] = stored["theme"]
+    for key, choices in APPEARANCE_CHOICES.items():
+        if stored.get(key) in choices:
+            settings[key] = stored[key]
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]

@@ -48,6 +48,14 @@ class SettingsMixin:
             self._art_enabled = True
             count = self._queue_all_art(force=True)
             return {"message": f"Fetching artwork for {count} tile(s) from SteamGridDB..."}
+        appearance = {"accent": "accent", "glow": "glow", "bgintensity": "bg_intensity", "artfit": "art_fit"}
+        if action in appearance:
+            key = appearance[action]
+            choices = config.APPEARANCE_CHOICES[key]
+            with self._state_lock:
+                self.settings[key] = choices[(choices.index(self.settings[key]) + 1) % len(choices)]
+            self._save()
+            return {}
         if action == "size":
             self.settings["tile_size"] = "small" if self.settings["tile_size"] == "large" else "large"
             self._save()
