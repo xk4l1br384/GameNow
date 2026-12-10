@@ -4,19 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GameNow Menu</title>
+  <link rel="stylesheet" href="prism.css">
   <link rel="stylesheet" href="menu.css">
 </head>
-<body data-theme="obsidian">
-  <aside class="cc" aria-label="Control Centre">
-    <header class="cc-head">
-      <div class="clock" id="clock"></div>
-      <div class="perf" id="perf"></div>
-      <div class="status" id="status"></div>
-    </header>
-    <div class="note" id="note" role="status"></div>
-    <div class="cc-body" id="body"></div>
-    <nav class="cc-dock" id="dock" aria-label="Control Centre categories"></nav>
-    <footer class="cc-hint" id="hint"></footer>
+<body class="prism-native" data-theme="obsidian">
+  <aside id="prism-hud" data-inline="no" hidden aria-label="Control Centre">
+    <div class="prism-stack">
+      <div class="prism-panel" data-part="panel">
+        <div class="note" data-part="note" role="status"></div>
+        <div class="cc-body" data-part="body"></div>
+      </div>
+      <div class="prism-strip" data-part="strip">
+        <div class="perf" data-part="perf"></div>
+        <nav class="cc-dock" data-part="dock" aria-label="Control Centre categories"></nav>
+      </div>
+      <footer class="cc-hint" data-part="hint"></footer>
+    </div>
   </aside>
   <script src="ccgrid.js"></script>
   <script src="menu.js"></script>

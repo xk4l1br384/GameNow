@@ -4,22 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GameNow Menu (preview)</title>
+  <link rel="stylesheet" href="prism.css">
   <link rel="stylesheet" href="menu.css">
   <!-- Browser preview only: the Control Centre with sample data, as if a game were in front.
        The real window is menu.html, opened by GameNow. Add ?theme=light to the address. -->
-  <style>html { background: #202c3b; } body { width: min(100vw, max(640px, 66vw)); height: min(93vh, max(250px, 34vh)); margin: 0 auto; position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); } </style>
+  <style>body.prism-native { background: radial-gradient(ellipse at 80% 20%,#3b203b,#101923 65%); } #prism-hud[data-demo="yes"] { background:transparent; }</style>
 </head>
-<body data-theme="obsidian">
-  <aside class="cc" aria-label="Control Centre">
-    <header class="cc-head">
-      <div class="clock" id="clock"></div>
-      <div class="perf" id="perf"></div>
-      <div class="status" id="status"></div>
-    </header>
-    <div class="note" id="note" role="status"></div>
-    <div class="cc-body" id="body"></div>
-    <nav class="cc-dock" id="dock" aria-label="Control Centre categories"></nav>
-    <footer class="cc-hint" id="hint"></footer>
+<body class="prism-native" data-theme="obsidian">
+  <aside id="prism-hud" data-inline="no" data-demo="yes" hidden aria-label="Control Centre">
+    <div class="prism-stack">
+      <div class="prism-panel" data-part="panel">
+        <div class="note" data-part="note" role="status"></div>
+        <div class="cc-body" data-part="body"></div>
+      </div>
+      <div class="prism-strip" data-part="strip">
+        <div class="perf" data-part="perf"></div>
+        <nav class="cc-dock" data-part="dock" aria-label="Control Centre categories"></nav>
+      </div>
+      <footer class="cc-hint" data-part="hint"></footer>
+    </div>
   </aside>
   <script>
     (function () {
@@ -28,13 +31,14 @@
       let volume = { level: 72, muted: false };
       const items = () => [
         { id: 'home', label: 'Back to GameNow', icon: '' },
+        { id: 'output', label: 'Sound output', cycle: true, value: 'Desktop Speakers (Sound Blaster Z)' },
         { id: 'volume', label: 'Volume', slider: true, ...volume },
         { id: 'media', label: 'Media', children: [
           { id: 'media', arg: 'playpause', label: 'Play / pause' },
           { id: 'media', arg: 'next', label: 'Next' },
           { id: 'media', arg: 'prev', label: 'Previous' }] },
         { id: 'mode', label: 'Controller as', value: 'Mouse' },
-        { id: 'screenshot', label: 'Screenshot' },
+        { id: 'screenshot', label: 'Screenshot' }, { id: 'captures', label: 'Captures' },
         { id: 'osk', label: 'On-screen keyboard' },
         { id: 'switcher', label: 'Switch to', children: [{ id: 'switch', arg: '1', label: 'Spotify' }, { id: 'switch', arg: '2', label: 'Steam' }] },
         { id: 'close', label: 'Close Aether Drift', confirm: 'Close Aether Drift? Unsaved progress may be lost.' },
@@ -50,10 +54,11 @@
           { id: 'shutdown', label: 'Shut down', confirm: 'Shut down the PC?' }, { id: 'lock', label: 'Lock', hint: 'Show the Windows sign-in screen' }] },
         { id: 'dismiss', label: 'Close menu' },
       ];
-      const status = { pads: [{ slot: 1, battery: 'medium' }], network: 'wifi', signal: 80, perf: { cpu: 18, gpu: 34, ram: 42 } };
+      const status = { pads: [{ slot: 1, battery: 'medium' }], network: 'ethernet', signal: 80, perf: { cpu: 18, gpu: 34, ram: 42 } };
       window.pywebview = { api: {
         state: () => Promise.resolve({ items: items(), status, look: { theme, swapAB: params.get('swap') === 'on', reduceMotion: params.get('motion') === 'reduce', highContrast: params.get('contrast') === 'high', textSize: params.get('text') || 'normal' } }),
         action: (id, arg) => {
+          if (id === 'dismiss') { window.ov.close(); return Promise.resolve({}); }
           if (id === 'volume') {
             if (arg === 'mute') volume = { ...volume, muted: !volume.muted };
             else volume = { ...volume, level: Math.max(0, Math.min(100, volume.level + (arg === 'up' ? 5 : -5))) };

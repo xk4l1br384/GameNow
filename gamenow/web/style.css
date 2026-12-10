@@ -759,3 +759,13 @@ body[data-preview="yes"] .brand::after {
 /* Six sections still fit at television scaling. Use less tab padding, not smaller text. */
 .tabs .tab { padding-inline: var(--s-2); }
 
+/* Shared Prism rim: keep existing controller focus semantics and scaling. */
+.card.focus .art{outline-color:var(--prism-focus);box-shadow:var(--prism-halo),0 18px 44px var(--shadow);}
+.tab.focus,.set-row.focus,.options .option.focus,.modal-card .field.focus,.picker-item.focus,
+.modal-actions button.focus,.osk-key.focus,.osk-key.primary.focus,.library-tool.focus{
+ outline:var(--ring) solid var(--prism-focus);outline-offset:1px;box-shadow:var(--prism-halo);
+}
+.library-tool:focus-visible,.hero-alt:focus-visible,.play:focus-visible{outline-color:var(--prism-focus);box-shadow:var(--prism-halo);}
+body.prism-open .hintbar{opacity:0;pointer-events:none;}
+body.prism-open .topbar{z-index:2001;pointer-events:none;}
+

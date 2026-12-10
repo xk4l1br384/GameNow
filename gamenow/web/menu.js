@@ -3,10 +3,18 @@
 // movement are in ccgrid.js (tested); this file draws them and carries out the actions.
 (function () {
   const CC = window.GN_CC;
-  const $ = (id) => document.getElementById(id);
+  const host = document.getElementById('prism-hud');
+  if (!host) return;
+  const inline = host.dataset.inline === 'yes';
+  const $ = id => host.querySelector('[data-part="' + id + '"]');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const api = () => window.pywebview.api;
+  const api = () => {
+    const bridge = window.pywebview && window.pywebview.api;
+    if (!bridge) return null;
+    return inline ? {state:()=>bridge.menu_state(),action:(id,arg)=>bridge.menu_action(id,arg)} : bridge;
+  };
+  let active = false, poll = null, frame = null, status = {};
 
   let top = [];          // the items from Python
   let rows = [];         // the active group's layout (ccgrid.js)
@@ -58,34 +66,45 @@
     reskeep: 'Keep resolution', hdr: 'HDR', home: 'Back to GameNow',
   };
 
-  function clock() {
-    $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  }
-
-  const BATTERY = { full: 4, medium: 3, low: 2, empty: 1 };
-  function renderStatus(status) {
-    const pads = status.pads || [];
-    const parts = pads.map((p) => {
-      const warn = p.battery === 'low' || p.battery === 'empty';
-      const level = p.battery === 'wired' ? '⚡' : BATTERY[p.battery] ? `<i class="bat b${BATTERY[p.battery]}"></i>` : '';
-      return `<span class="${warn ? 'warn' : ''}" aria-label="Controller ${p.slot}: ${esc(p.battery)}">${icon('mode')}` +
-        `${pads.length > 1 ? `<sub>${p.slot}</sub>` : ''}${level}</span>`;
-    });
-    if (status.network === 'wifi') parts.push(`<span aria-label="Wi-Fi${status.signal != null ? ` ${Number(status.signal)}%` : ''}">${icon('wifi')}</span>`);
-    else if (status.network === 'offline') parts.push('<span class="warn">Offline</span>');
-    $('status').innerHTML = parts.join('');
+  function renderStatus(next) {
+    status = next || {};
     const perf = status.perf || {};
-    $('perf').innerHTML = [['CPU', perf.cpu], ['GPU', perf.gpu], ['RAM', perf.ram]]
-      .filter(([, v]) => v != null)
-      .map(([k, v]) => `<span class="${v >= 90 ? 'hot' : ''}">${k} <b>${Number(v)}%</b></span>`).join('');
+    const html = [['CPU',perf.cpu],['GPU',perf.gpu],['RAM',perf.ram]]
+      .filter(([,v]) => v != null && Number.isFinite(Number(v)))
+      .map(([k,v]) => '<span class="' + k.toLowerCase() + '">' + k + ' <b>' + Number(v) + '%</b></span>').join('');
+    if ($('perf').innerHTML !== html) $('perf').innerHTML = html;
+    const network = host.querySelector('.network-readout');
+    if (network) network.textContent = networkText();
+    scheduleAnchor();
+  }
+  function networkText() {
+    return status.network === 'ethernet' ? 'Ethernet · Connected' : status.network === 'wifi' ? 'Wi-Fi · ' + (status.ssid || 'Connected') : status.network === 'offline' ? 'Offline' : 'Network status unavailable';
+  }
+  function scheduleAnchor() {
+    if (!active || frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      const box = host.getBoundingClientRect(), dock = $('dock'), panel = $('panel');
+      const selected = dock.children[groupIndex];
+      if (!selected || !box.width) return;
+      const d = dock.getBoundingClientRect(), b = selected.getBoundingClientRect();
+      const center = b.left+b.width/2-box.left;
+      const margin = Math.max(12,box.width*.015);
+      const a = CC.anchor(center,panel.getBoundingClientRect().width,box.width,margin);
+      panel.style.marginLeft = a.left+'px';
+      panel.style.setProperty('--caret-x',a.caret+'px');
+      const perf = $('perf');
+      $('strip').classList.toggle('stacked',perf.children.length>0 && perf.getBoundingClientRect().width+14>d.left-box.left-margin);
+    });
   }
 
   function applyLook() {
-    const b = document.body.dataset;
+    const b = host.dataset;
     b.theme = look.theme === 'light' ? 'light' : 'obsidian';
     b.text = look.textSize || 'normal';
     b.contrast = look.highContrast ? 'high' : 'normal';
     b.motion = look.reduceMotion ? 'reduce' : 'normal';
+    scheduleAnchor();
   }
 
   // --- drawing ---------------------------------------------------------------------------
@@ -118,26 +137,29 @@
     // Tiles: the value where there is one ("60 Hz"), with what it is underneath.
     const name = TILE_TEXT[id] || it.label;
     const main = isArmed ? `Press ${physicalKey('A')} again` : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
-    const cap = isArmed ? it.confirm : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'reskeep' ? it.hint : '';
-    return `<div class="${cls}" ${data}>${icon(id)}<div class="t"><span class="main">${esc(main)}</span>` +
-      `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
+    const cap = isArmed ? it.confirm + ' · ' + physicalKey('A') + ' again' : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'screenshot' ? 'Save now' : id === 'captures' ? 'Open gallery' : id === 'open-page' ? (it.arg === 'wifi' ? 'Scan & connect' : 'Manage devices') : id === 'reskeep' ? it.hint : '';
+    const glyphName = id === 'open-page' ? it.arg : id === 'captures' ? 'screenshot' : id;
+    return `<div class="${cls}" ${data}>${icon(glyphName)}<div class="t"><span class="main">${esc(main)}</span>` +
+      `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div>${it.cycle ? '<span class="step-arrows" aria-hidden="true">‹ ›</span>' : ''}</div>`;
   }
 
   function renderDock() {
     const dock = $('dock');
     const html = groups.map((group, i) =>
       '<button type="button" data-group="' + i + '" class="dock-item' +
-      (i === groupIndex ? ' active' : '') + (i === groupIndex && !inPanel ? ' focus' : '') + '">' +
+      (i === groupIndex ? ' active' : '') + (i === groupIndex && !inPanel ? ' focus' : '') + (group.id === 'power' ? ' power' : '') + '" aria-pressed="' + (i === groupIndex) + '">' +
       icon(group.icon) + '<span>' + esc(group.label) + '</span></button>').join('');
     if (dock.innerHTML !== html) dock.innerHTML = html;
     const selected = dock.children[groupIndex];
     if (selected) selected.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+    host.dataset.category = groups[groupIndex] ? groups[groupIndex].id : '';
+    scheduleAnchor();
   }
 
   function selectGroup(index, enter = false) {
     groupIndex = CC.clamp(index, groups.length);
     rows = groups[groupIndex] ? groups[groupIndex].rows : [];
-    pos = { r: 0, c: 0 };
+    pos = CC.primaryPosition(groups[groupIndex]);
     sub = null;
     armed = null;
     inPanel = enter && rows.length > 0;
@@ -155,7 +177,9 @@
     const app = rows.find((row) => row.some((c) => ['switcher', 'close', 'kill'].includes(c.id)));
     const closeItem = top.find((it) => it.id === 'close');
     const appName = closeItem ? closeItem.label.replace(/^Close /, '') : '';
-    $('body').innerHTML = rows.map((row, r) => {
+    const category = groups[groupIndex] && groups[groupIndex].id;
+    const info = category === 'media' ? '<div class="readout">' + icon('playpause') + '<div><b>Media controls</b><small>Track information not connected</small></div></div>' : category === 'connections' ? '<div class="readout">' + icon('connections') + '<b class="network-readout">' + esc(networkText()) + '</b></div>' : '';
+    $('body').innerHTML = info + rows.map((row, r) => {
       const cells = row.map((cell, c) => cellHtml(cell, inPanel && r === pos.r && c === pos.c)).join('');
       const html = `<div class="cc-row n${row.length}">${cells}</div>`;
       if (row[0].kind === 'slider' || row[0].kind === 'media') return html;
@@ -208,8 +232,9 @@
   function renderHint() {
     const cell = !sub && rows[pos.r] && rows[pos.r][pos.c];
     const parts = [[glyph('A'), armed ? 'Confirm' : 'Select']];
-    if (cell && cell.kind === 'slider') parts.push([glyph('◀▶'), 'Adjust']);
-    parts.push([glyph('B'), armed ? 'Cancel' : sub ? 'Back' : 'Close']);
+    if (inPanel && cell && (cell.kind === 'slider' || cell.item.cycle)) parts.push([glyph('◀▶'), 'Adjust']);
+    parts.push([glyph('B'), armed ? 'Cancel' : inPanel ? 'Back' : 'Close']);
+    if (inPanel && cell && cell.kind === 'slider') parts.push([glyph('Y'), 'Mute']);
     if (!inPanel) {
       parts.length = 0;
       parts.push([glyph('◀▶'), 'Choose category'], [glyph('A'), 'Open'], [glyph('B'), 'Close']);
@@ -227,7 +252,7 @@
       if (sequence === loadSequence) { opening = false; flash('Could not load controls. Close and reopen the menu.'); }
       return;
     }
-    if (sequence !== loadSequence) return;
+    if (!active || sequence !== loadSequence) return;
     opening = false;
     armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
@@ -240,7 +265,7 @@
     groupIndex = nextGroup >= 0 ? nextGroup : 0;
     rows = groups[groupIndex] ? groups[groupIndex].rows : [];
     if (!keep || nextGroup < 0 || !rows.length) inPanel = false;
-    pos = (key && CC.find(rows, key)) || { r: 0, c: 0 };
+    pos = (key && CC.find(rows, key)) || CC.primaryPosition(groups[groupIndex]);
     if (sub) {
       const fresh = top.find((it) => it.id === sub.id);
       if (keep && fresh && fresh.children && fresh.children.length) sub = { ...sub, items: fresh.children, index: CC.submenuIndex(sub.items, sub.index, fresh.children) };
@@ -251,7 +276,10 @@
   }
 
   function act(id, arg) {
+    if (!active || !api()) return Promise.resolve();
+    const generation = loadSequence;
     return api().action(id, arg || '').then((r) => {
+      if (!active || generation !== loadSequence) return;
       if (r && r.volume) {   // update the bar in place, no reload
         const it = top.find((x) => x.id === 'volume');
         if (it) { Object.assign(it, r.volume); render(); }
@@ -296,13 +324,16 @@
   }
 
   function onInput(name) {
+    if (!active) return;
+    if (inline && window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    if (name === 'menu') return act('dismiss');
     if (opening) { if (name === 'b') act('dismiss'); return; }
     if (!inPanel) {
       if (name === 'left' || name === 'right') {
-        const next = CC.clamp(groupIndex + (name === 'left' ? -1 : 1), groups.length);
+        const next = groups.length ? (groupIndex + (name === 'left' ? -1 : 1) + groups.length) % groups.length : 0;
         if (next !== groupIndex) selectGroup(next);
       } else if ((name === 'up' || name === 'a') && rows.length) {
-        inPanel = true; render();
+        inPanel = true; pos = CC.primaryPosition(groups[groupIndex]); render();
       } else if (name === 'b') act('dismiss');
       return;
     }
@@ -317,6 +348,8 @@
       return;
     }
     const cell = rows[pos.r] && rows[pos.r][pos.c];
+    if (cell && cell.kind === 'slider' && name === 'y') return act('volume', 'mute');
+    if (cell && cell.item.cycle && (name === 'left' || name === 'right')) return act(cell.id, name === 'left' ? 'prev' : 'next');
     if (cell && cell.kind === 'slider' && (name === 'left' || name === 'right')) {
       return act('volume', name === 'left' ? 'down' : 'up');
     }
@@ -350,7 +383,7 @@
 
   $('body').addEventListener('click', (ev) => {
     if (opening) return;
-    if (!inPanel) { inPanel = true; render(); return; }
+    if (!inPanel) { const el = ev.target.closest('[data-key]'); if (!el) return; const found = CC.find(rows, el.dataset.key); if (!found) return; inPanel = true; pos = found; render(); return; }
     if (ev.target.closest('.sub-head')) return closeSub();
     const subEl = ev.target.closest('[data-sub]');
     if (subEl && sub) {
@@ -381,10 +414,13 @@
     if (el) selectGroup(Number(el.dataset.group), true);
   });
   document.addEventListener('keydown', (ev) => {
+    if (!active) return;
     const name = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-      Enter: 'a', Escape: 'b', Backspace: 'b' }[ev.key];
-    if (name) { ev.preventDefault(); if (!(ev.repeat && name === 'a')) onInput(name); }
-  });
+      Enter: 'a', Escape: 'b', Backspace: 'b', y: 'y', Y: 'y' }[ev.key];
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (name && !(ev.repeat && ['a','b','y'].includes(name))) onInput(name);
+  }, true);
+  window.addEventListener('resize', scheduleAnchor);
 
   // A short note under the header, e.g. when Windows refused a change.
   let flashTimer = null;
@@ -395,26 +431,33 @@
     flashTimer = setTimeout(() => $('note').classList.remove('show'), 4000);
   }
 
-  // CPU / GPU / RAM refresh while the menu is open.
-  setInterval(() => {
-    if (document.hidden || !window.pywebview || !api()) return;
-    api().action('status', '').then((r) => { if (r && r.status) renderStatus(r.status); }).catch(() => {});
-  }, 3000);
-
-  window.ov = {
-    onInput,
-    open: () => {
-      armed = null; sub = null; pos = { r: 0, c: 0 };
-      top = []; rows = []; groups = []; groupIndex = 0; inPanel = false; opening = true;
-      $('dock').innerHTML = '';
-      $('body').textContent = 'Loading controls…';
-      renderHint(); clock(); load(false);
-    },
-    reload: () => load(true),
-  };
-  clock();
-  setInterval(clock, 10000);
-  const start = () => load(false);
-  if (window.pywebview && window.pywebview.api) start();
-  else window.addEventListener('pywebviewready', start);
+  function close() {
+    active=false; opening=false; loadSequence++;
+    clearInterval(poll); poll=null; clearTimeout(flashTimer);
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame=null; host.hidden=true; host.dataset.category='';
+    if (inline) {
+      document.body.classList.remove('prism-open');
+      if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    }
+  }
+  function open() {
+    active=true; host.hidden=false;
+    if (inline) {
+      document.body.classList.add('prism-open');
+      if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
+    }
+    armed=null; sub=null; top=[]; rows=[]; groups=[]; groupIndex=0;
+    pos={r:0,c:0}; inPanel=false; opening=true;
+    $('dock').innerHTML=''; $('perf').innerHTML=''; $('note').classList.remove('show');
+    $('body').textContent='Loading controls…'; renderHint();
+    clearInterval(poll);
+    poll=setInterval(()=>{
+      if (!active || !api()) return;
+      api().action('status','').then(r=>{if(active && r && r.status)renderStatus(r.status);}).catch(()=>{});
+    },3000);
+    load(false);
+  }
+  window.ov={onInput,open,close,isOpen:()=>active,reload:()=>{if(active)load(true);}};
+  if (!inline && host.dataset.demo==='yes') open();
 })();
