@@ -101,13 +101,12 @@ jobs:
           $tag = "build-$env:GITHUB_RUN_NUMBER-$($sha.Substring(0,7))"
           # Title: "GameNow <tag>", or the name from a "Release-Name: ..." line in the pushed
           # commit's message (letters, digits, spaces and . - _ ( ) only, up to 80 characters).
+          # One .NET regex does the finding and the checking: no $Matches, which a second
+          # -match would overwrite (that left build 78 without a title).
           $title = "GameNow $tag"
-          foreach ($line in ($env:COMMIT_MESSAGE -split "`n")) {
-            if ($line -match '^Release-Name:\s*(.+?)\s*$') {
-              if ($Matches[1] -match '^[A-Za-z0-9 ._()-]{1,80}$') { $title = $Matches[1] }
-              else { Write-Host "Release-Name ignored: only letters, digits, spaces and . - _ ( ) are allowed" }
-            }
-          }
+          $m = [regex]::Match([string]$env:COMMIT_MESSAGE, '(?m)^Release-Name:[ \t]*([A-Za-z0-9 ._()-]{1,80}?)[ \t]*\r?$')
+          if ($m.Success) { $title = $m.Groups[1].Value }
+          if ([string]::IsNullOrWhiteSpace($title)) { $title = "GameNow $tag" }
           Write-Host "Release title: $title"
           $hash = (Get-FileHash dist\GameNow.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path notes.md -Value "Automated build from $sha`n`nSHA256: $hash"

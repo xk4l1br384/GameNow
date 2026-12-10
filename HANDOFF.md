@@ -7,7 +7,11 @@ _Last updated: 2026-12-10, after merging and releasing the Obsidian redesign._
 ## Latest: the Obsidian redesign is released
 
 - **What:** the owner's interface glow-up ("GameNow Obsidian"; DECISIONS D-44 to D-52) was built on branch `ui-obsidian` (stages A–F) and approved by the owner from before/after screenshots.
-- **Release:** it was merged into `ccr-116640f8-8ttxpi` as a fast-forward and published by CI as the release named "GameNow Obsidian - Claude". The name comes from a `Release-Name:` line in the tip commit's message; see ARCHITECTURE "Build, CI and release".
+- **Release:** it was merged into `ccr-116640f8-8ttxpi` as a fast-forward.
+  - Build 78 published without a name, because of a bug in the new naming step.
+  - Build 79 (the fix commit, same app) is the release named "GameNow Obsidian - Claude".
+  - The name comes from a `Release-Name:` line in the tip commit's message; see ARCHITECTURE "Build, CI and release".
+  - This session type cannot create, edit or delete releases through the API. Only CI publishes.
 - **Branches:**
   - `ui-obsidian` is kept (now equal to the release branch).
   - `ui-obsidian-chatgpt` on the remote is a separate redesign attempt by another tool. It was **not** merged; don't merge it without the owner asking.
