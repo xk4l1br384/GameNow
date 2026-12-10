@@ -49,6 +49,7 @@ MENU_BUTTONS = (
     ("up", win.BUTTON["up"]), ("down", win.BUTTON["down"]),
     ("left", win.BUTTON["left"]), ("right", win.BUTTON["right"]),
     ("a", win.BUTTON["a"]), ("b", win.BUTTON["b"]), ("b", win.BUTTON["back"]),
+    ("y", win.BUTTON["y"]),
 )
 
 BUTTON_NAMES = {

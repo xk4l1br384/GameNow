@@ -10,7 +10,7 @@ from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY
 from .facades import MenuApi
 
 
-PAGE_SCREENS = ("wifi", "bluetooth")   # GameNow screens the quick menu can open
+PAGE_SCREENS = ("wifi", "bluetooth", "captures")   # GameNow screens the quick menu can open
 MEDIA_KEYS = {"playpause": "media_playpause", "next": "media_next", "prev": "media_prev"}
 
 
@@ -20,6 +20,9 @@ class QuickMenuMixin:
     # --- quick menu -------------------------------------------------------------------------
 
     def _menu_js(self, script: str) -> None:
+        if self._inline_menu:
+            self._run_js(script)
+            return
         menu = self.menu
         if menu is None:
             return
@@ -40,6 +43,13 @@ class QuickMenuMixin:
         try:
             if self._shutdown.is_set():
                 return
+            launcher = self._hwnd(LAUNCHER_TITLE)
+            if not self.hidden and not self.web_mode and launcher and self._menu_target[0] == launcher:
+                self._inline_menu = True
+                self.menu_open = True
+                self._menu_js("window.ov && window.ov.open()")
+                return
+            self._inline_menu = False
             if self.menu is None:
                 import webview
 
@@ -77,6 +87,7 @@ class QuickMenuMixin:
         except Exception as exc:
             log.write(f"menu: could not open: {exc}")
             self.menu_open = False
+            self._inline_menu = False
             system.set_taskbar_visible(True)
         finally:
             self._menu_busy = False
@@ -85,6 +96,11 @@ class QuickMenuMixin:
         if not self.menu_open:
             return
         self.menu_open = False
+        if self._inline_menu:
+            self._menu_js("window.ov && window.ov.close()")
+            self._inline_menu = False
+            return
+        self._menu_js("window.ov && window.ov.close()")
         try:
             self.menu.hide()
         except Exception as exc:
@@ -99,6 +115,8 @@ class QuickMenuMixin:
 
     def _on_menu_closed(self) -> None:
         self.menu = None
+        if self._inline_menu:
+            return
         self.menu_open = False
         system.set_taskbar_visible(True)
 
@@ -154,6 +172,7 @@ class QuickMenuMixin:
             items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
+        items.append({"id": "captures", "label": "Captures", "hint": "Open capture gallery"})
         items += self._hardware_items()
         items.append({"id": "connections", "label": "Wi-Fi and Bluetooth", "icon": "\U0001F4F6",
                       "hint": "Opens GameNow's Wi-Fi or Bluetooth screen",
@@ -319,6 +338,9 @@ class QuickMenuMixin:
             if arg not in PAGE_SCREENS:
                 return {}
             threading.Timer(0.05, self._open_page_screen, args=(arg,)).start()
+            return {}
+        if action == "captures":
+            threading.Timer(0.05, self._open_page_screen, args=("captures",)).start()
             return {}
         if action == "screenshot":
             threading.Timer(0.05, self._take_screenshot).start()

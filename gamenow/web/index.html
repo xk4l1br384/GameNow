@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GameNow</title>
+  <link rel="stylesheet" href="prism.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="menu.css">
 </head>
 <body data-size="large" data-theme="obsidian">
   <!-- Background: base colour, a soft glow in the selected item's colour, and its artwork
@@ -84,6 +86,21 @@
       sub.textContent = (e.message || 'Script error') + (where ? ' (' + where + ')' : '');
     }, true);
   </script>
+  <aside id="prism-hud" data-inline="yes" hidden aria-label="Control Centre">
+    <div class="prism-stack">
+      <div class="prism-panel" data-part="panel">
+        <div class="note" data-part="note" role="status"></div>
+        <div class="cc-body" data-part="body"></div>
+      </div>
+      <div class="prism-strip" data-part="strip">
+        <div class="perf" data-part="perf"></div>
+        <nav class="cc-dock" data-part="dock" aria-label="Control Centre categories"></nav>
+      </div>
+      <footer class="cc-hint" data-part="hint"></footer>
+    </div>
+  </aside>
+  <script src="ccgrid.js"></script>
+  <script src="menu.js"></script>
   <script src="nav.js"></script>
   <script src="osk.js"></script>
   <script src="search.js"></script>

@@ -89,7 +89,7 @@ jobs:
           tag="chatgpt-${GITHUB_RUN_ID}-${GITHUB_SHA:0:7}"
           title="GameNow Obsidian - ChatGPT"
           printf 'Independent ChatGPT test build. Commit: %s\n\n' "$GITHUB_SHA" > notes.md
-          printf 'Bottom Control Centre and isolated preview mode. Automated Python/JavaScript tests and packaged self-test passed. Real TV and controller validation pending. Manual updates only. Close other GameNow builds before launching.\n\n' >> notes.md
+          printf 'Prism Control Centre, shared rim glow and isolated preview mode. Automated Python/JavaScript tests and packaged self-test passed. Real TV and controller validation pending. Manual updates only. Close other GameNow builds before launching.\n\n' >> notes.md
           printf 'SHA256: %s\n' "$(cut -d ' ' -f 1 SHA256.txt)" >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" GameNow-Obsidian-ChatGPT.exe SHA256.txt self-test.json --clobber

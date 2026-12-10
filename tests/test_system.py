@@ -104,3 +104,7 @@ class DockBottomTests(unittest.TestCase):
             self.assertLessEqual(w, int(width * 0.67))
             self.assertLessEqual(h, int(height * 0.35))
 
+    def test_prism_native_fallback_width(self):
+        self.assertEqual(system.dock_bottom(1920,1080)[2],921)
+        self.assertEqual(system.dock_bottom(3840,2160)[2],1843)
+

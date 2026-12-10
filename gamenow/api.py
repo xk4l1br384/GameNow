@@ -98,6 +98,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False
+        self._inline_menu = False
         self._menu_busy = False
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._own_pids: tuple[float, set[int]] = (0.0, set())
@@ -126,7 +127,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             menu, self.menu = self.menu, None
             web, self._web = self._web, None
             jobs, self._web_jobs = self._web_jobs, None
-            self.menu_open = self.web_mode = False
+            self.menu_open = self.web_mode = self._inline_menu = False
             self.watch = None
         if jobs is not None:
             try:

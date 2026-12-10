@@ -84,3 +84,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Automatic installed-store library sync, metadata retention, manual refresh and local drive/folder candidate scanning. Local games appear in Games; Steam portrait artwork fallback.
 
 - Fix likely lingering process after Exit by closing cached auxiliary WebViews and stopping input. Compact bottom Control Centre, inline telemetry, persistent Hide from library and Remove shortcut from X options; restore hidden items in Utilities.
+
+- Prism: floating dock and anchored popovers in the dashboard, narrower external-game fallback, universal focus rim glow, volume gradient, capability-specific controls and primary focus, detached telemetry. Shared renderer and existing actions.

@@ -251,6 +251,7 @@
 
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
+    if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     handle(name);
   }
 
@@ -377,6 +378,7 @@
     $('hudClock').textContent = clockText();
     $('dimClock').textContent = clockText();
     const minutes = data && data.dimMinutes;
+    if (window.ov && window.ov.isOpen()) return;
     const idle = Date.now() - lastInput;
     if (minutes && !splashName && !modal && idle > minutes * 60000 && $('dim').classList.contains('hidden')) {
       // An hour of screensaver, then the plain dark screen (less power, nothing to burn in).
@@ -2375,9 +2377,10 @@
     remoteText,
     remoteLaunch,
     padPresence,
+    menuActivity: () => { wake(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
-      if (name !== 'wifi' && name !== 'bluetooth') return;
+      if (!['wifi','bluetooth','captures'].includes(name)) return;
       if (modal) closeModal();
       runEffect({ type: 'activate', id: `action:${name}` });
     },

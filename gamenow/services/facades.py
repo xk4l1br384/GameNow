@@ -19,6 +19,14 @@ class PageApi:
     def state(self) -> dict:
         return self._api.state()
 
+    def menu_state(self) -> dict:
+        return self._api.menu_state() if self._api.menu_open and self._api._inline_menu else {}
+
+    def menu_action(self, action: str, arg: str = "") -> dict:
+        if not self._api.menu_open or not self._api._inline_menu:
+            return {}
+        return self._api.menu_action(str(action), str(arg or ""))
+
     def activate(self, item_id: str) -> dict:
         return self._api.activate(item_id)
 

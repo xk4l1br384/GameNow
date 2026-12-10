@@ -581,8 +581,8 @@ def dock_bottom(width: int, height: int) -> tuple[int, int, int, int]:
     """Centered lower-screen panel with a gap for the taskbar; pure geometry."""
     width, height = max(1, width), max(1, height)
     margin = min(int(height * 0.07), 100)
-    w = min(width, max(640, int(width * 0.66)))
-    h = min(height - margin, max(250, int(height * 0.34)))
+    w = min(width, max(600, int(width * 0.48)))
+    h = min(height - margin, max(260, int(height * 0.32)))
     return (width - w) // 2, height - margin - h, w, h
 
 
