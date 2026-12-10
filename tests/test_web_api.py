@@ -34,7 +34,7 @@ class ApiTests(unittest.TestCase):
         # pywebview exposes every public attribute of the js_api object to the page, recursively.
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
-        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "import_games", "remove", "move", "item_action",
+        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "scan_folder", "import_folder_games", "import_games", "remove", "move", "item_action",
                                   "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)
@@ -53,7 +53,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(games[0]["name"], "Steam Big Picture")
         self.assertEqual(games[0]["kind"], "tile")
         self.assertEqual({a["id"] for a in state["items"]["utilities"]},
-                         {"action:import", "action:add", "action:pick", "action:stats", "action:captures", "action:storage", "action:art"})
+                         {"action:import", "action:syncgames", "action:scanfolder", "action:add", "action:pick", "action:stats", "action:captures", "action:storage", "action:art"})
         self.assertEqual(state["tileSize"], "large")
 
     def test_add_steam_and_program_go_to_right_sections(self):

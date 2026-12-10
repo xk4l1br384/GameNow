@@ -29,7 +29,7 @@
   // Last played (Unix seconds) per tile, for Home's ordering.
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
-  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic)-/.test(t.id) ? 'apps' : 'games');
+  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic|local)-/.test(t.id) ? 'apps' : 'games');
   const query = new URLSearchParams(location.search);
   const count = query.get('games');
   const limit = count !== null && /^\d+$/.test(count) ? Math.min(1000, Number(count)) : null;
@@ -130,6 +130,8 @@
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
+      { id: 'action:syncgames', kind: 'action', name: 'Refresh installed games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
+      { id: 'action:scanfolder', kind: 'action', name: 'Scan game folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
@@ -201,6 +203,7 @@
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id === 'action:scanfolder') return ok({ open: 'scanfolder', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
         if (id === 'action:pick') return ok({ open: 'pick', refresh: false });
         if (id === 'action:remote' || id === 'action:remote-on') return ok({ open: 'remote', on: true, refresh: false, address: '192.168.1.23:47800', url: 'http://192.168.1.23:47800/#k=sample', qr: REMOTE_QR });
@@ -274,6 +277,8 @@
         return ok({ ok: true, message: 'Added ' + (name || 'New game') + '.' });
       },
       pick_exe: () => ok('C:\\Games\\Example\\Example.exe'),
+      scan_folder: () => ok({ok: true, token:'sample', games: [{key:'local-example', name:'Example Game', source:'D:\\Games\\Example\\Game.exe', added: false}]}),
+      import_folder_games: keys => { if (keys.includes('local-example') && !tiles.some(t => t.id === 'local-example')) tiles.push({id:'local-example', kind:'program', name:'Example Game', target:'D:\\Games\\Example\\Game.exe', category:'game'}); return ok({ok: true, message:'Local game added.'}); },
       scan_games: () => new Promise((resolve) => setTimeout(() => resolve({ games: [
         { key: 'steam-1001', name: 'Neon Drift', source: 'Steam', added: true },
         { key: 'steam-2040', name: 'Starfall Tactics', source: 'Steam', added: false },

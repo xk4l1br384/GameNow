@@ -38,7 +38,7 @@ class CardsMixin:
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
-            return [self._tile_item(t) for t in sections.tiles_in(section, self.tiles)]
+            return [self._tile_item(t) for t in sections.tiles_in(section, self._visible_tiles())]
         if section == sections.UTILITIES:
             return [
                 {"id": "action:import", "kind": "action", "name": "Import games",
@@ -46,6 +46,14 @@ class CardsMixin:
                  "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
                                 "and games in your RetroArch playlists, and lets you pick which to add.",
                  "color": "#1a9fff"},
+                {"id": "action:syncgames", "kind": "action", "name": "Refresh installed games",
+                 "subtitle": "Steam, Epic, GOG", "kicker": "Utility", "glyph": "\u21BA",
+                 "description": "Find newly installed store games and hide unavailable ones without deleting settings.",
+                 "color": "#1a9fff"},
+                {"id": "action:scanfolder", "kind": "action", "name": "Scan game folder",
+                 "subtitle": "Local drive or folder", "kicker": "Utility", "glyph": "+",
+                 "description": "Find standalone game executables in a folder you choose. Review candidates before adding.",
+                 "color": "#2de2a6"},
                 {"id": "action:add", "kind": "action", "name": "Add game",
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",

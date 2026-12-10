@@ -6,6 +6,7 @@ import time
 
 from .. import (
     config,
+    discovery,
     griddb,
     hotkey,
     icons,
@@ -52,6 +53,7 @@ class LibraryMixin:
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
             "shelves": self._compact_shelves(self._home_shelves()),
             "tileSize": self.settings["tile_size"],
+            "gameScanFolder": self.settings["game_scan_folder"],
             "theme": self.settings["theme"],
             "preview": preview_mode.ENABLED,
             "dynamicBg": self.settings["dynamic_bg"],
@@ -100,7 +102,7 @@ class LibraryMixin:
         """Home's shelves (see sections.home_shelves)."""
         steam_played = self._steam_played
         cards = []
-        for tile in self.tiles:
+        for tile in self._visible_tiles():
             played = self.item_state.get(tile.id).last_played
             if tile.kind == config.STEAM:
                 played = max(played, int(steam_played.get(tile.target, 0)))
@@ -113,7 +115,7 @@ class LibraryMixin:
                                         watching=self.plex_shelf(), coop=self._pad_count() >= 2,
                                         watchlist=self.plex_watchlist(), plex_recent=self.plex_recent())
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
-        if shelves and sum(1 for t in self.tiles if sections.section_of(t) == sections.GAMES) >= 2:
+        if shelves and sum(1 for t in self._visible_tiles() if sections.section_of(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
                                         "subtitle": "What should I play?", "kicker": "Utility",
                                         "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
@@ -137,6 +139,8 @@ class LibraryMixin:
             subtitle, description, kicker = "Epic Games", "Starts through the Epic Games Launcher.", "Epic Games"
         elif tile.id.startswith("gog-"):
             subtitle, description, kicker = "GOG game", tile.target, "GOG"
+        elif tile.id.startswith("local-"):
+            subtitle, description, kicker = "Local game", tile.target, "Local game"
         elif tile.id.startswith("ra-"):
             subtitle = retroarch.system_of(tile) or "RetroArch"
             description, kicker = f"Runs in RetroArch ({subtitle}).", "RetroArch"
@@ -144,14 +148,15 @@ class LibraryMixin:
             subtitle, description, kicker = "Program", tile.target, "Program"
         if tile.id == "stock-plex":
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
+        portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
         return {
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             # A line about the service for stock apps; other tiles show their facts instead.
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
-            "icon": self._tile_icon(tile),
+            "icon": portrait or self._tile_icon(tile),
             # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
-            "fullArt": stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
+            "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
             "hero": self._art_uri(tile, "hero") or self._steam_art(tile, "hero"),
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
@@ -223,12 +228,17 @@ class LibraryMixin:
         """(time, tile) for the most recently played games and apps, newest first: launches
         from GameNow plus Steam's own history (installed games only)."""
         played: dict[str, tuple[int, config.Tile]] = {}
+        visible = {t.id: t for t in self._visible_tiles()}
         for tile_id, stamp in self.item_state.recent().items():
-            tile = self._tile(tile_id)
+            tile = visible.get(tile_id)
             if tile is not None:
                 played[tile.id] = (stamp, tile)
-        steam_tiles = {t.target: t for t in self.tiles if t.kind == config.STEAM}
+        steam_tiles = {t.target: t for t in visible.values() if t.kind == config.STEAM}
         for appid, stamp in self._steam_played.items():
+            if "steam:" + appid in self.settings["hidden_games"]:
+                continue
+            if "steam" in self._installed_sources and appid not in self._installed_sources["steam"]:
+                continue
             tile = steam_tiles.get(appid)
             if tile is None:
                 name = self._steam_names.get(appid)
@@ -288,6 +298,14 @@ class LibraryMixin:
         tile = self._tile(tile_id)
         if tile is None:
             return {"ok": False}
+        pair = discovery.identity(tile)
+        if pair and pair[0] in discovery.STORE_SOURCES and pair[0] in self._installed_sources:
+            key = discovery.identity_key(tile)
+            with self._state_lock:
+                if key not in self.settings["hidden_games"]:
+                    self.settings["hidden_games"].append(key)
+            self._save()
+            return {"ok": True, "message": "Hidden from library. Use Import games to restore."}
         self.tiles.remove(tile)
         if stock.is_stock(tile.id):
             if tile.id not in self.settings["hidden_stock"]:

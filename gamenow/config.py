@@ -153,6 +153,7 @@ def tiles_from(data) -> list[Tile]:
 
 DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
+    "hidden_games": [], "game_scan_folder": "",
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
     "dynamic_bg": True,        # the background follows the selected item's art and colour
     "sounds": True,            # navigation sounds
@@ -203,6 +204,11 @@ def settings_from(data) -> dict:
     hidden = stored.get("hidden_stock")
     if isinstance(hidden, list):
         settings["hidden_stock"] = [str(h) for h in hidden]
+    hidden_games = stored.get("hidden_games")
+    if isinstance(hidden_games, list):
+        settings["hidden_games"] = [h for h in hidden_games if isinstance(h, str)]
+    if isinstance(stored.get("game_scan_folder"), str):
+        settings["game_scan_folder"] = stored["game_scan_folder"]
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons

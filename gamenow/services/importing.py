@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import ntpath
 import threading
+import uuid
+from pathlib import Path
+from .. import discovery
 from urllib.parse import urlparse
 
 from .. import (
@@ -15,6 +18,113 @@ from .. import (
 
 class ImportMixin:
     """Adding things: Import games (Steam, Epic, GOG, RetroArch), Add game, the program picker."""
+
+    def _visible_tiles(self) -> list[config.Tile]:
+        """Keep stored metadata; filter unavailable store and scanned local games."""
+        hidden = set(self.settings["hidden_games"])
+        snapshot = self._installed_sources
+        visible = []
+        for tile in self.tiles:
+            pair = discovery.identity(tile)
+            if pair:
+                source, key = pair
+                if discovery.identity_key(tile) in hidden:
+                    continue
+                if source in snapshot and key not in snapshot[source]:
+                    continue
+            visible.append(tile)
+        return visible
+
+    def _sync_installed_games(self) -> None:
+        """Background store discovery. Never delete saved records or artwork."""
+        if self.safe_mode or not self._discovery_lock.acquire(blocking=False):
+            return
+        try:
+            found = []
+            updates = {}
+            for source in discovery.STORE_SOURCES:
+                try:
+                    tiles = self.registry.get(source).discover()
+                    if source == "epic":
+                        tiles = [t for t in tiles if t.folder and Path(t.folder).is_dir()]
+                    elif source == "gog":
+                        tiles = [t for t in tiles if discovery.is_file(t.target)]
+                    updates[source] = {discovery.identity(t)[1] for t in tiles}
+                    found.extend(tiles)
+                except Exception as exc:
+                    log.write(f"library sync: {source} scan failed: {exc}")
+            local = {t.id for t in list(self.tiles)
+                     if t.id.startswith("local-") and discovery.is_file(t.target)}
+            added = []
+            with self._state_lock:
+                hidden = set(self.settings["hidden_games"])
+                have = {discovery.identity_key(t) for t in self.tiles}
+                for tile in found:
+                    key = discovery.identity_key(tile)
+                    if key and key not in hidden and key not in have:
+                        self.tiles.append(tile)
+                        have.add(key)
+                        added.append(tile)
+                snapshot = dict(self._installed_sources)
+                snapshot.update(updates)
+                snapshot["local"] = local | {t.id for t in self.tiles if t.id.startswith("local-") and t.id not in self._installed_sources.get("local", set()) and discovery.is_file(t.target)}
+                changed = snapshot != self._installed_sources
+                self._installed_sources = snapshot
+            if added:
+                self._save()
+                for tile in added:
+                    self._queue_icon(tile)
+                    self._queue_art(tile)
+            if changed or added:
+                self._run_js("window.gn && window.gn.refresh()")
+            log.write(f"library sync: {len(added)} new installed game(s)")
+        finally:
+            self._discovery_lock.release()
+
+    def scan_folder(self, folder: str) -> dict:
+        if self.safe_mode or not isinstance(folder, str) or len(folder) > 1024 or not folder.strip():
+            return {"ok": False, "message": "Enter a local drive or folder outside safe mode."}
+        try:
+            root = Path(folder.strip())
+            candidates, partial = discovery.scan_folder(root)
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "message": str(exc)}
+        token = uuid.uuid4().hex
+        with self._state_lock:
+            self._folder_candidates = {t.id: t for t in candidates}
+            self._folder_token = token
+            self.settings["game_scan_folder"] = str(root)
+            have = {discovery.path_key(t.target) for t in self.tiles if t.kind == config.PROGRAM}
+        self._save()
+        return {"ok": True, "partial": partial, "token": token,
+                "games": [{"key": t.id, "name": t.name, "source": t.target,
+                           "added": discovery.path_key(t.target) in have} for t in candidates]}
+
+    def import_folder_games(self, keys: list, token: str) -> dict:
+        wanted = set(keys)
+        added = []
+        with self._state_lock:
+            if not token or token != self._folder_token or self.safe_mode:
+                return {"ok": False, "count": 0, "message": "Scan the folder again."}
+            have = {discovery.path_key(t.target) for t in self.tiles if t.kind == config.PROGRAM}
+            for key, tile in self._folder_candidates.items():
+                path = discovery.path_key(tile.target)
+                if key in wanted and path not in have and discovery.is_file(tile.target):
+                    self.tiles.append(tile)
+                    added.append(tile)
+                    have.add(path)
+            self._folder_candidates = {}
+            self._folder_token = ""
+            if added and "local" in self._installed_sources:
+                snapshot = dict(self._installed_sources)
+                snapshot["local"] = set(snapshot["local"]) | {t.id for t in added}
+                self._installed_sources = snapshot
+        if added:
+            self._save()
+            for tile in added:
+                self._queue_icon(tile)
+                self._queue_art(tile)
+        return {"ok": True, "count": len(added), "message": f"Added {len(added)} local game(s)."}
 
     def _discovered(self) -> list[tuple[str, config.Tile]]:
         """(source label, tile) for every game the stores report as installed."""
@@ -29,6 +139,8 @@ class ImportMixin:
         return found
 
     def _already_added(self, tile: config.Tile) -> bool:
+        if discovery.identity_key(tile) in self.settings["hidden_games"]:
+            return False
         if tile.kind == config.STEAM:   # older imports gave Steam tiles random ids
             return any(t.kind == config.STEAM and t.target == tile.target for t in self.tiles)
         return any(t.id == tile.id for t in self.tiles)
@@ -44,19 +156,34 @@ class ImportMixin:
     def import_games(self, keys: list) -> dict:
         wanted = {str(k) for k in (keys or [])}
         added = []
+        restored = 0
         for _, tile in self._discovered():
-            if tile.id in wanted and not self._already_added(tile):
-                tile.color = self._next_color()
-                self.tiles.append(tile)
-                added.append(tile)
-        if added:
+            if tile.id not in wanted:
+                continue
+            with self._state_lock:
+                key = discovery.identity_key(tile)
+                was_hidden = key and key in self.settings["hidden_games"]
+                if was_hidden:
+                    self.settings["hidden_games"].remove(key)
+                if not self._already_added(tile):
+                    tile.color = self._next_color()
+                    self.tiles.append(tile)
+                    added.append(tile)
+                elif was_hidden:
+                    restored += 1
+                pair = discovery.identity(tile)
+                if pair and pair[0] in self._installed_sources:
+                    snapshot = dict(self._installed_sources)
+                    snapshot[pair[0]] = set(snapshot[pair[0]]) | {pair[1]}
+                    self._installed_sources = snapshot
+        if added or restored:
             self._save()
             for tile in added:
                 self._queue_icon(tile)
                 self._queue_art(tile)
             if self._start_threads and any(t.kind == config.STEAM for t in added):
                 threading.Thread(target=self._check_coop, daemon=True).start()
-        count = len(added)
+        count = len(added) + restored
         return {"ok": True, "count": count,
                 "message": f"Added {count} game{'' if count == 1 else 's'}." if count else "Nothing new to add."}
 

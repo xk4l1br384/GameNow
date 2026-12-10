@@ -347,7 +347,11 @@ class SessionMixin:
             # Reload, then select the tile the app was started from.
             self._run_js("window.gn && window.gn.splash(null); "
                          f"window.gn && window.gn.restored({json.dumps(focus)})")
-        threading.Thread(target=self._load_steam_history, daemon=True).start()
+        def refresh_library():
+            self._load_steam_history()
+            if self._start_threads:
+                self._sync_installed_games()
+        threading.Thread(target=refresh_library, daemon=True).start()
 
     def _hwnd(self, title: str) -> int:
         """Native handle of one of GameNow's own windows, by title."""

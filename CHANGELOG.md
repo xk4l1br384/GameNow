@@ -80,3 +80,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 
 - Reworked Control Centre as a horizontal bottom dock with category panels, retaining existing volume, media and safe action handling. Added geometry and dock grouping tests.
 - ChatGPT builds publish tested executables to GitHub Releases as isolated prereleases, not the production latest release.
+
+- Automatic installed-store library sync, metadata retention, manual refresh and local drive/folder candidate scanning. Local games appear in Games; Steam portrait artwork fallback.

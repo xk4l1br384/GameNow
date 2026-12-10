@@ -105,6 +105,10 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Recently played (Steam's history, read in the background)
         self._steam_played: dict[str, int] = {}
         self._steam_names: dict[str, str] = {}
+        self._installed_sources: dict[str, set[str]] = {}
+        self._discovery_lock = threading.Lock()
+        self._folder_candidates: dict[str, config.Tile] = {}
+        self._folder_token = ""
         self._plex_init()
         self._remote_init()
         for tile in self.tiles:
@@ -182,6 +186,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         on screen, so they do not compete with the web view while it starts."""
         self._page_ready.wait(timeout=60)
         self._load_steam_history()   # fills the Recent shelf; a fraction of a second
+        self._sync_installed_games()
         time.sleep(3)
         threading.Thread(target=self._icon_worker, daemon=True).start()
         threading.Thread(target=self._art_worker, daemon=True).start()

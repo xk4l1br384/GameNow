@@ -108,3 +108,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 
 - [ ] Bottom Control Centre: open on launcher and while a game/app is active; check correct monitor, taskbar clearance, DPI, 720p/4K, larger text, high contrast and reduced motion. Left/Right changes category; A/Up enters panel; Down at bottom or B returns to dock; B dismisses. Confirm volume, media, submenu and confirmation controls remain correct. Test no-input/empty controls and returning focus. Exclusive fullscreen may not show the overlay; do not inject into game processes.
 - [ ] ChatGPT release assets include renamed exe, hash and packaged self-test. Verify prerelease flag, unique `chatgpt-` tag, and existing production latest release unchanged.
+
+- [ ] Start with installed Steam/Epic/GOG games; compare Games and Jump Back In, hide/restore utilities, uninstall/reinstall and refresh. Verify favourites/artwork retained. Scan local games folder/drive, select actual game EXEs, verify duplicate same-executable prevention and launch/return. Test inaccessible/partial scans and cancellation. No execution during scan.

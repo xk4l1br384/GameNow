@@ -18,6 +18,11 @@ class SettingsMixin:
     def _run_action(self, action: str) -> dict:
         if preview_mode.blocked_setting(action):
             return {"message": "Unavailable in the isolated preview.", "refresh": False}
+        if action == "syncgames":
+            threading.Thread(target=self._sync_installed_games, daemon=True).start()
+            return {"message": "Refreshing installed games in the background.", "refresh": False}
+        if action == "scanfolder":
+            return {"open": "scanfolder", "refresh": False}
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":

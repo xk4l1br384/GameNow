@@ -37,6 +37,12 @@ class PageApi:
     def scan_games(self) -> dict:
         return self._api.scan_games()
 
+    def scan_folder(self, folder: str) -> dict:
+        return self._api.scan_folder(str(folder))
+
+    def import_folder_games(self, keys: list, token: str) -> dict:
+        return self._api.import_folder_games([str(k) for k in (keys or [])][:500], str(token))
+
     def import_games(self, keys: list) -> dict:
         return self._api.import_games([str(k) for k in (keys or [])][:2000])
 

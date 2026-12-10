@@ -503,6 +503,7 @@
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'import') return openImport();
+        if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
         if (r.open === 'stats') return openStats(r.stats);
         if (r.open === 'storage') return openStorage(r.storage);
@@ -1271,6 +1272,11 @@
   // --- forms: text boxes filled with the on-screen keyboard ----------------------------
   // Up/down moves between the boxes and the button row; A on a box opens the keyboard.
   const FORMS = {
+    scanfolder: {
+      title: 'Scan game folder', submit: 'Scan',
+      text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
+      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+    },
     web: {
       title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
       fields: [{ id: 'url', label: 'Web address', placeholder: 'https://example.com', prefill: 'https://' },
@@ -1379,6 +1385,7 @@
 
   function submitForm() {
     const f = modal.fields;
+    if (modal.step === 'scanfolder') return scanLocalFolder(f.path || '');
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
     if (modal.step === 'profilename') {
       return bridge().profile_add(f.name || '').then((r) => {
@@ -1942,6 +1949,31 @@
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
 
+  function openFolderScan(path = data.gameScanFolder || '') {
+    modal = { kind: 'add', fields: { path } };
+    startForm('scanfolder');
+  }
+
+  function scanLocalFolder(path) {
+    const pending = { kind: 'import', local: true, games: null, picked: new Set(), index: 0, onButtons: false, choice: 1 };
+    modal = pending;
+    renderModal();
+    bridge().scan_folder(path).then(r => {
+      if (modal !== pending) return;
+      if (!r || !r.ok) {
+        toast(r && r.message || 'Could not scan this folder.');
+        openFolderScan(path);
+        return;
+      }
+      data.gameScanFolder = path;
+      pending.token = r.token;
+      pending.partial = r.partial;
+      pending.games = (r.games || []).filter(g => !g.added).concat((r.games || []).filter(g => g.added));
+      pending.onButtons = !pending.games.some(g => !g.added);
+      renderModal();
+    }).catch(() => { if (modal === pending) { toast('Folder scan failed.'); openFolderScan(path); } });
+  }
+
   function openImport() {
     modal = { kind: 'import', games: null, picked: new Set(), index: 0, onButtons: false, choice: 1 };
     renderModal();
@@ -1993,7 +2025,10 @@
     const keys = Array.from(modal.picked);
     modal.busy = true;
     renderModal();
-    bridge().import_games(keys).then((r) => {
+    const pending = modal;
+    const result = modal.local ? bridge().import_folder_games(keys, modal.token) : bridge().import_games(keys);
+    result.then((r) => {
+      if (modal !== pending) return;
       closeModal();
       if (r && r.message) toast(r.message);
       load();
@@ -2001,12 +2036,15 @@
   }
 
   function renderImport() {
+    const title = modal.local ? 'Select local games' : 'Import games';
     if (modal.games === null) {
-      return `<h3>Import games</h3><p class="picker-empty">Looking for games from Steam, Epic Games and GOG…</p>`;
+      return `<h3>${title}</h3><p class="picker-empty">${modal.local ? 'Scanning the selected folder…' : 'Looking for installed games…'}</p>`;
     }
     const games = modal.games;
     const fresh = games.filter((g) => !g.added).length;
-    const text = !games.length ? 'No games from Steam, Epic Games or GOG were found on this PC.'
+    const text = modal.local ? (modal.partial ? 'Scan reached a limit or inaccessible folder. Try a smaller folder if a game is missing. ' : '') +
+      (games.length ? 'Select the game executables to add. Nothing is selected automatically.' : 'No suitable executables were found.')
+      : !games.length ? 'No games from Steam, Epic Games or GOG were found on this PC.'
       : !fresh ? 'Every game installed on this PC is already in GameNow.'
         : `Found ${fresh} new game${fresh === 1 ? '' : 's'}. Untick any you don't want, then add them.`;
     const rows = games.map((g, i) => {
@@ -2022,7 +2060,7 @@
     const buttons = `<div class="modal-actions${modal.onButtons ? ' active' : ''}">${button(fresh ? 'Cancel' : 'Close', 0)}` +
       (fresh ? button(modal.busy ? 'Adding…' : `Add ${count} game${count === 1 ? '' : 's'}`, 1, true) : '') + `</div>`;
     modal.choice = saved;
-    return `<h3>Import games</h3><p>${esc(text)}</p>` +
+    return `<h3>${title}</h3><p>${esc(text)}</p>` +
       (games.length ? `<div class="picker-list">${rows}</div>` : '') + buttons;
   }
 
