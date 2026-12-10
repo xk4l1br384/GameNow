@@ -61,7 +61,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Switch back: your original games, favourites and play time are all there.
 - [ ] Remove the extra profile: its folder stays in `%APPDATA%\GameNow\profiles`.
 
-## Obsidian redesign (after the `ui-obsidian` merge)
+## Obsidian redesign (release "GameNow Obsidian - Claude")
 - [ ] After the update, GameNow opens in the Obsidian look: tabs across the top, the selected game's art or colour behind the title, and cards with artwork. If you had chosen Light before, Light is kept.
 - [ ] LB/RB switch sections. From the first row, Up reaches the tabs, and left/right there also switch. Down or A goes back into the row.
 - [ ] The focus ring is easy to see from the sofa on every screen: cards, tabs, Settings rows, dialog options, keyboard keys and Control Centre tiles.

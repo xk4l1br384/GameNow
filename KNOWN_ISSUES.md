@@ -14,7 +14,7 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
   - `network.settings_window_probe`;
   - restarting after a profile switch when unsupervised (`web_app._restart_unsupervised`).
 
-## The Obsidian redesign (branch `ui-obsidian`, not merged)
+## The Obsidian redesign (released 2026-12-10 as "GameNow Obsidian - Claude", not yet validated on Windows)
 
 - **Checked only in a Linux headless Chromium** at 1280×720, 1920×1080, 2560×1440 and 3840×2160, in all three themes, high contrast, larger text, and with an empty, single-game and 150-game library. Not yet seen in WebView2 on the TV.
 - **Newer CSS features to watch on Windows:** `@property` (the glow colour fade), `mask-composite`, `color-mix()` and the "Segoe UI Variable Display" font. Current WebView2 supports all of them. If a font or effect looks wrong, these are the places to check.

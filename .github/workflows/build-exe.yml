@@ -92,10 +92,23 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          # Read as data, never pasted into the script: it is only searched for a Release-Name line.
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           $sha = $env:GITHUB_SHA
           # build-<run number>-<sha7>: the number only grows, so updates never go backwards.
+          # The updater reads only this tag (and the exe), never the title.
           $tag = "build-$env:GITHUB_RUN_NUMBER-$($sha.Substring(0,7))"
+          # Title: "GameNow <tag>", or the name from a "Release-Name: ..." line in the pushed
+          # commit's message (letters, digits, spaces and . - _ ( ) only, up to 80 characters).
+          $title = "GameNow $tag"
+          foreach ($line in ($env:COMMIT_MESSAGE -split "`n")) {
+            if ($line -match '^Release-Name:\s*(.+?)\s*$') {
+              if ($Matches[1] -match '^[A-Za-z0-9 ._()-]{1,80}$') { $title = $Matches[1] }
+              else { Write-Host "Release-Name ignored: only letters, digits, spaces and . - _ ( ) are allowed" }
+            }
+          }
+          Write-Host "Release title: $title"
           $hash = (Get-FileHash dist\GameNow.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path notes.md -Value "Automated build from $sha`n`nSHA256: $hash"
-          gh release create $tag dist\GameNow.exe --repo ${{ github.repository }} --target $sha --title "GameNow $tag" --notes-file notes.md
+          gh release create $tag dist\GameNow.exe --repo ${{ github.repository }} --target $sha --title "$title" --notes-file notes.md

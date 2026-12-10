@@ -195,7 +195,7 @@ The **build job** (windows-latest, Python 3.12) runs these steps:
 7. Build `GameNow.exe` with the supervisor, `SDL3.dll`, the SDL licence and `gamenow/web` bundled.
 8. Run `--self-test` on both built exes (imports, web files, bundled supervisor, SDL init, DPAPI, config round trip).
 
-The **release job** (`contents: write`, push only) publishes a release tagged `build-<run>-<sha7>` with `SHA256:` in the notes.
+The **release job** (`contents: write`, push only) publishes a release tagged `build-<run>-<sha7>` with `SHA256:` in the notes. Its title is "GameNow <tag>", unless the pushed commit's message has a `Release-Name: <name>` line (letters, digits, spaces and `. - _ ( )`, up to 80 characters). The updater reads only the tag.
 
 Workflow permissions default to `contents: read`, and actions are pinned by commit SHA.
 

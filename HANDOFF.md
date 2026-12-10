@@ -2,24 +2,25 @@
 
 A snapshot of where development stands, for the next session. Rewrite the **Current state** and **Next steps** sections whenever you stop. The history lives in `CHANGELOG.md`.
 
-_Last updated: 2026-12-09, during the Obsidian interface redesign._
+_Last updated: 2026-12-10, after merging and releasing the Obsidian redesign._
 
-## In flight: the Obsidian redesign (branch `ui-obsidian`)
+## Latest: the Obsidian redesign is released
 
-- **What:** the owner asked for a full interface glow-up ("GameNow Obsidian") with the same features. The brief is summarised in DECISIONS D-44 to D-52. Stages A–F are done and committed on `ui-obsidian`.
-- **Why a separate branch:** the owner chose it so half-finished looks never install on the TV. `ui-obsidian` doesn't trigger CI or releases (the workflow builds only `ccr-116640f8-8ttxpi` and `main`).
+- **What:** the owner's interface glow-up ("GameNow Obsidian"; DECISIONS D-44 to D-52) was built on branch `ui-obsidian` (stages A–F) and approved by the owner from before/after screenshots.
+- **Release:** it was merged into `ccr-116640f8-8ttxpi` as a fast-forward and published by CI as the release named "GameNow Obsidian - Claude". The name comes from a `Release-Name:` line in the tip commit's message; see ARCHITECTURE "Build, CI and release".
+- **Branches:**
+  - `ui-obsidian` is kept (now equal to the release branch).
+  - `ui-obsidian-chatgpt` on the remote is a separate redesign attempt by another tool. It was **not** merged; don't merge it without the owner asking.
 - **State:**
-  - all tests pass (Python and Node, including new `ccgrid` and navigation tests);
-  - checked in headless Chromium at four resolutions, three themes, high contrast and larger text, with empty, single-game and large libraries;
-  - not seen in WebView2 on the TV.
+  - all tests pass;
+  - checked only in headless Chromium (four resolutions, three themes, high contrast, larger text, empty, single and large libraries);
+  - not yet seen in WebView2 on the TV.
 - **Next:**
-  1. The owner reviews the before/after screenshots.
-  2. On approval, merge `ui-obsidian` into `ccr-116640f8-8ttxpi` (this publishes one release).
-  3. Watch CI.
-  4. The owner works through the "Obsidian redesign" section of `VALIDATION.md`.
-- **How screenshots were made:** a script serialises real `Api(...).state()` and `menu_state()` output with synthetic art, then a Playwright harness drives the page with `window.gn.onInput` and the menu with `window.ov.onInput`. It is described in CLAUDE.md, "Commands". The harness itself lived in the session scratchpad and is not in the repo.
+  1. The owner works through the "Obsidian redesign" section of `VALIDATION.md` and reports problems.
+  2. Fix those first.
+- **Screenshots:** a script serialises real `Api(...).state()` and `menu_state()` output with synthetic art, and a Playwright harness drives the page (`window.gn.onInput`) and the menu (`window.ov.onInput`). See CLAUDE.md, "Commands". The harness lived in the session scratchpad and is not in the repo.
 
-## Current state (release branch)
+## Earlier state (milestones 18–39)
 
 - **Branch:** `ccr-116640f8-8ttxpi`, which is also the repo's HEAD branch and the release branch. Working tree clean; everything is pushed.
 - **Last application commit:** `61f6588` (milestone 39). CI build and release passed. Then `fe6f6c5` and its follow-up add the documentation set (docs only; each push still publishes a release, by design).

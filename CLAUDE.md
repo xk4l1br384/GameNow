@@ -12,7 +12,7 @@ GameNow is a controller-first, full-screen Windows launcher meant to feel like a
 ## Hard rules
 
 - **Branch:** work on the branch the session designates (historically `ccr-116640f8-8ttxpi`, the repo's HEAD branch). Create a PR only when asked.
-- **Every push is a release:** each push to `ccr-116640f8-8ttxpi` or `main` builds and publishes a release that the owner's in-app updater installs. Push only work that's tested and whole.
+- **Every push is a release:** each push to `ccr-116640f8-8ttxpi` or `main` builds and publishes a release that the owner's in-app updater installs. Push only work that's tested and whole. To give a release a name (when the owner asks), put a `Release-Name: <name>` line in the message of the last commit pushed.
 - **Commits:** end each message with the attribution lines the session provides. Never put AI model version identifiers in commits, code, comments or docs. Naming the tool that wrote a review, as `docs/reviews/` does, is fine.
 - **Privacy:** never write the owner's personal details (name, email, network names, tokens) into the repo, logs or outside requests.
 - **Security:** never disable or bypass UAC, Defender, SmartScreen or DRM, and never edit undocumented registry keys (D-02).

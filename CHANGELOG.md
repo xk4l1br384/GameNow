@@ -2,8 +2,13 @@
 
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
-## Unreleased (branch `ui-obsidian`, not merged or released)
-- **GameNow Obsidian interface redesign** (`840e4fa`, `8f8cd9b` and the commit that adds this entry): the same features with a new look. See README "Look" and DECISIONS D-44 to D-52.
+## Unreleased
+- (nothing yet)
+
+## 2026-12-10: GameNow Obsidian (release "GameNow Obsidian - Claude")
+Merged from branch `ui-obsidian` into `ccr-116640f8-8ttxpi` as a fast-forward and published as the release named "GameNow Obsidian - Claude". Not yet validated on Windows.
+- CI: a `Release-Name:` line in the pushed commit's message sets the release title (this release uses it). Tags are unchanged.
+- **GameNow Obsidian interface redesign** (`840e4fa`, `8f8cd9b`, `438c3f0` and the release commit): the same features with a new look. See README "Look" and DECISIONS D-44 to D-52.
   - Design tokens in `style.css` that scale from 720p to 4K. Obsidian is the default theme (an existing "dark" setting moves to it once), and Classic and Light remain as variants.
   - Top section tabs replace the left rail. The hero shows facts we already have, with a Play/Launch/Resume button.
   - The background takes on the selected game's art and colour (Settings → Dynamic background turns it off).

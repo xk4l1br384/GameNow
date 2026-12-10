@@ -6,7 +6,7 @@ Where GameNow is going and what is left. Completed work is recorded in `CHANGELO
 
 - Milestones 1–39 are implemented, pushed, and pass CI. Their release builds are published.
 - Milestones 18–39 are **not yet validated on the owner's Windows PC/TV**. Validation, using `VALIDATION.md`, is the next step and blocks larger refactors.
-- **Interface redesign (GameNow Obsidian):** built on branch `ui-obsidian` (stages A–F of the owner's brief). It waits for the owner's review of the screenshots. It is not merged, so it is not released.
+- **Interface redesign (GameNow Obsidian):** approved by the owner from screenshots, merged into the release branch and released on 2026-12-10 as "GameNow Obsidian - Claude". Not yet seen on the TV.
 
 ## Completed milestones
 
@@ -22,7 +22,7 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 
 ## Next (in order)
 
-1. **Owner review of the Obsidian redesign**, from screenshots. On approval, merge `ui-obsidian` into the release branch, which publishes one build. Then try the "Obsidian redesign" section of `VALIDATION.md` on the TV.
+1. **The Obsidian release on the TV:** the owner updates in-app and works through the "Obsidian redesign" section of `VALIDATION.md`. Fix whatever it finds first.
 2. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 3. **Small fixes already known** (see `KNOWN_ISSUES.md`):
    - non-English Wi-Fi authentication values;
