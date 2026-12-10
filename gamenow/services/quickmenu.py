@@ -5,7 +5,7 @@ import json
 import threading
 import time
 
-from .. import audio, display, log, padmodes, preview_mode, system, telemetry
+from .. import audio, display, log, padmodes, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
@@ -198,8 +198,6 @@ class QuickMenuMixin:
              ]},
             {"id": "dismiss", "label": "Close menu", "icon": "\u2190"},
         ]
-        if preview_mode.ENABLED:
-            items = [it for it in items if it["id"] not in preview_mode.BLOCKED_MENU_ITEMS]
         return {"items": items, "status": self.status(), "look": self._menu_look()}
 
     def _menu_look(self) -> dict:
@@ -305,8 +303,6 @@ class QuickMenuMixin:
         return {"refresh": True}
 
     def menu_action(self, action: str, arg: str = "") -> dict:
-        if preview_mode.blocked_menu(action):
-            return {"message": "Unavailable in this independent build."}
         log.write(f"menu: {action} {arg}".rstrip())
         step = -1 if arg == "prev" else 1
         if action == "output":

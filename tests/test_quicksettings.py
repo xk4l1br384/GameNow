@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamenow import audio, system, preview_mode
+from gamenow import audio, system
 from gamenow.web_app import Api
 
 NETSH_EN = """
@@ -120,11 +120,10 @@ class QuickMenuTests(unittest.TestCase):
         self.assertTrue(all(c.get("confirm") for c in power["children"] if c["id"] != "lock"))
         self.assertNotIn("shutdown", self._items())
 
-    def test_independent_build_offers_system_categories_with_confirmations(self):
+    def test_system_categories_are_offered_with_confirmations(self):
         hardware = [{"id": "resolution", "cycle": True}, {"id": "refresh", "cycle": True},
                     {"id": "hdr", "value": "On"}]
-        with mock.patch.object(preview_mode, "ENABLED", True), \
-                mock.patch.object(self.api, "_hardware_items", return_value=hardware), \
+        with mock.patch.object(self.api, "_hardware_items", return_value=hardware), \
                 mock.patch.object(self.api, "_switch_items", return_value=[{"id": "switch", "arg": "123", "label": "Sample"}]):
             items = self._items()
         for key in ("power", "connections", "resolution", "refresh", "hdr", "desktop", "switcher"):

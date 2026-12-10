@@ -782,10 +782,6 @@ body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); 
   width: 94%; height: auto; transform: translate(-50%, -50%); }
 body[data-theme="light"] .hero-icon.stock-brand { background: #151d2a; border-radius: var(--r-3); }
 body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2px solid #fff; }
-body[data-preview="yes"] .brand::after {
-  content: "CHATGPT"; font-size: var(--fs-meta); color: var(--accent);
-  font-weight: 650; letter-spacing: .04em;
-}
 
 /* Six sections still fit at television scaling. Use less tab padding, not smaller text. */
 .tabs .tab { padding-inline: var(--s-2); }

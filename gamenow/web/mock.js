@@ -174,7 +174,6 @@
       ],
       items,
       ...look,
-      preview: true,
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,

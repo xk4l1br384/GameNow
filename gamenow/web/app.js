@@ -207,7 +207,6 @@
       const selectedShelf = data && NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
       const shelfId = selectedShelf && selectedShelf.id;
       data = fresh;
-      document.body.dataset.preview = data.preview ? 'yes' : 'no';
       syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
