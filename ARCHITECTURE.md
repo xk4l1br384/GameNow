@@ -22,7 +22,7 @@ It runs on Python 3.12 with pywebview 6 (WebView2) and is shipped as a single Py
 GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the Windows shell)
   └─ GameNow.exe        (PyInstaller one-file; Python + pywebview + psutil + bundled SDL3.dll)
        ├─ launcher window   web/index.html + app.js   js_api = PageApi
-       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (the Control Centre: separate, always-on-top, docked right)
+       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (the Control Centre over games: always-on-top, across the lower screen; over GameNow it is drawn inside index.html instead)
        └─ website windows   one per opened site, NO js_api; web/pad.js injected for controller nav
 ```
 
@@ -87,6 +87,7 @@ Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=Fal
 - **input loop:** controller polling; also drives the quick menu, websites and mouse mode;
 - **icon worker** and **art worker**;
 - **Plex loop**;
+- **library sync** (`_sync_installed_games`, `services/importing.py`): at start and after each game; notes which store games are installed (for "Not installed") and adds new ones only when asked or with `auto_add_games`;
 - **Pocket Casts loop** (`_pc_loop`): refreshes the lists every 10 minutes, or at once after signing in or finishing an episode; plus a short-lived thread that waits for a phone-code approval;
 - **co-op check** and **notice watcher** (every 30 s);
 - **startup update check**;
@@ -94,6 +95,8 @@ Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=Fal
 - **health timer**, frozen builds only.
 
 Shared state is guarded by one `Api._state_lock` (RLock), and `ItemStore` has its own RLock.
+
+**Shutdown** (`api.py`): the main window's `closing` and `closed` events and `request_exit()` (Settings → Exit) set `Api._shutdown`. From then on the input loop ends (releasing any mouse button the controller mode held), `_run_js`, `activate`, hide/restore and window creation do nothing, and `_close_auxiliary_windows()` destroys the Control Centre and website windows, so no process is left behind. `request_exit()` returns the bridge reply first and closes the window 50 ms later.
 
 Saves work like this:
 1. `_save` takes a snapshot under the lock and numbers it (`_save_seq`).
@@ -236,12 +239,13 @@ When supervised, the install exits with code 75.
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
+| `gamenow/discovery.py` | Pure: store identities for Hide, Steam tools never auto-added, the bounded folder scanner (no links, no network paths, time and entry limits) |
 | `gamenow/pocketcasts.py` | Pocket Casts API (pure, no Windows calls): sign-in, token renewal, lists, progress, card and play shaping |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
-| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,370 lines, including the podcast player), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
+| `gamenow/web/` | `index.html`, `prism.css` (Prism colour tokens: accent palettes and glow, set on the page root), `style.css` (design tokens + components), `app.js` (main page, about 2,370 lines, including the podcast player), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
 
@@ -251,4 +255,4 @@ Home and Settings retain DOM references to the focused item; Home updates only o
 
 Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
 
-Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no new overlay process, injection, or backend action. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.
+Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no new overlay process, injection, or backend action. The dock and panel are distinct focus zones. Over GameNow the same `menu.js` runs inside `index.html` (`#prism-hud`, `data-inline="yes"`) and talks to `PageApi.menu_state` / `menu_action`, which answer only while `Api._inline_menu` is set; `window.gn.onInput` hands input to `window.ov` while it is open. A loaded podcast is the first group (`podcast`).

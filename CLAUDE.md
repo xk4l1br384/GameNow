@@ -54,7 +54,7 @@ To check the page by eye in a headless browser (Chromium and Playwright are prei
   - `handleModal`;
   - `modalHints`;
   - and, if it's wide, the `card.classList.toggle('wide', ...)` list.
-- **Styling (GameNow Obsidian):** use the tokens at the top of `style.css` (colours, `--s-*` spacing, `--r-*` radii, `--fs-*` type, `--ring`, `--t-*` motion). Don't add one-off values; add a token. Sizes are multiples of `--px`, and type sizes include `var(--ts)`. Every focusable element needs a visible focus state that isn't colour alone (ring, scale or background). Check new screens in both palettes, with high contrast, and with Larger text at 1280×720.
+- **Styling (GameNow Obsidian):** use the tokens at the top of `style.css` (colours, `--s-*` spacing, `--r-*` radii, `--fs-*` type, `--ring`, `--t-*` motion). Don't add one-off values; add a token. Sizes are multiples of `--px`, and type sizes include `var(--ts)`. Every focusable element needs a visible focus state that isn't colour alone (ring, scale or background). Prism colours live in `prism.css`; the Control Centre (`menu.css`) scales by its own `--u` unit. Check new screens in both palettes (Obsidian, Light), with high contrast, an accent other than Prism, and with Larger text at 1280×720.
 - **Control Centre:** a new quick-menu item from `menu_state()` gets a place automatically (`ccgrid.js` puts unknown ids after the known tiles). Give it an icon in `menu.js` `ICONS`, and a slot in `TILE_ORDER` if it belongs elsewhere. Extend `tests/js/ccgrid.test.js`.
 - **Files:** every write goes through `safeio.write_json` / `safeio` helpers. Secrets go through `secret.protect` / `secret.reveal`.
 - **Logging:** use `log.write(...)`. Never log secrets, passwords or network names.

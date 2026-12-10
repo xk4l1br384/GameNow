@@ -21,7 +21,6 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
 - **Control Centre window size:** checked at 576×1080 (and with larger text). The real window is sized by `system.place_right` (30% of the screen width, at least 460 px), so on an unusual monitor the grid may need a scroll. It scrolls to keep focus visible.
 - **Settings rows can no longer be rearranged** (DECISIONS D-47). An old `action_order` for Settings is ignored; the one for Utilities still applies.
 - **PlayStation glyphs are ready but dormant:** the back end does not report the controller family yet (D-52).
-- **Bottom dock not built** (D-50).
 
 ## Pocket Casts (new, partly validated on Windows)
 
@@ -32,6 +31,15 @@ Open bugs, limitations, risks and technical debt. Remove an entry when it's fixe
 - **Windows media keys may reach the podcast.** The Control Centre's system media buttons send Windows media keys (D-42), and Windows sends those to whichever app it thinks is current, which may now be GameNow's podcast. The podcast's own controls always reach the podcast.
 - **Up to a minute of progress can be lost** if GameNow closes while playing (a restart, an update or a crash). Progress is saved every 60 s and on pause.
 - **Not included:** Pocket Casts Plus "Files" (your own uploads), Discover and search, downloads for offline listening, playback speed, chapters, and sleep timers.
+
+## Prism interface (merged from the ChatGPT build, not yet validated on Windows)
+
+- **Checked only in headless Chromium:** 1920×1080 and 1280×720, both palettes, high contrast, Larger text and the Ember accent; the Control Centre window at its 1080p size (921×486). The ChatGPT build's own notes say Windows performance wasn't measured either.
+- **The Control Centre over a game** is a window 45% of the screen tall, centred at the bottom. Exclusive-fullscreen games may hide it; GameNow doesn't inject into games.
+- **At 720p** the Podcast group in that window scrolls a little (the text has a 15 px minimum).
+- **Scan game folder** can take up to 12 seconds and can't be cancelled; on a whole drive it lists up to 500 programs, many of them not games. Pick a Games folder.
+- **Steam tools** are recognised from a fixed list of app IDs (`discovery.STEAM_TOOLS`); a tool not on it could still be added automatically. Hide it.
+- **The browser preview (`preview.html` / `mock.js`)** has no Pocket Casts data.
 
 ## Bugs and limitations
 

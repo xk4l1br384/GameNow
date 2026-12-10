@@ -2,9 +2,26 @@
 
 A snapshot of where development stands, for the next session. Rewrite the **Current state** and **Next steps** sections whenever you stop. The history lives in `CHANGELOG.md`.
 
-_Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and waiting for approval._
+_Last updated: 2026-12-10, with branch `prism` (Pocket Casts + the ChatGPT build's interface) waiting for approval._
 
-## Latest: Pocket Casts podcasts (branch `podcasts`, not merged)
+## Latest: branch `prism` = Pocket Casts + Prism interface (not merged)
+
+- **What the owner asked:** "I really like the styling of the ChatGPT build (the interface and prism colour theory) … take everything you learn from reviewing the ChatGPT build and implement it into your build plus all the fixes and any quality of life features."
+- **How it was done** (DECISIONS D-59 to D-64):
+  1. `prism` branched from `podcasts`.
+  2. `ui-obsidian-chatgpt` at `382b1e5` merged (`afc4c77`), keeping Pocket Casts.
+  3. The separate ChatGPT distribution removed (`dc0a396`).
+  4. The review's findings fixed: library visibility and opt-in adding, Control Centre size and style, icons.
+  5. Pocket Casts added to the dock and the Media tab.
+- **State:**
+  - all tests pass (Python and Node);
+  - checked in headless Chromium (both palettes, high contrast, Larger text, Ember accent, 1080p and 720p, and the Control Centre window at 921×486);
+  - nothing seen on Windows yet.
+- **Next:** push `prism`, run a manual CI build (no release) for the owner to try, then merge to the release branch on approval (ask about a `Release-Name:`).
+- **The review** of the ChatGPT build (scores, findings H1 to L7) was given to the owner in chat; its conclusions are in CHANGELOG (Unreleased) and DECISIONS D-63.
+- **`ui-obsidian-chatgpt`** on the remote stays as it is; ChatGPT may still be developing it. Later commits there are not in `prism`.
+
+## Before that: Pocket Casts (branch `podcasts`, now inside `prism`)
 
 - **What:** the owner asked for Pocket Casts inside GameNow: play podcasts during a game, controlled from the Control Centre with a podcast-only volume, and it "can't feel like a website tacked on". DECISIONS D-53 to D-58 cover the choices.
 - **Owner's choices:** use their own Pocket Casts account; offer email/password and Google; build on a separate branch and show screenshots before merging.
@@ -16,7 +33,7 @@ _Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and wait
   - still unconfirmed: the Control Centre podcast controls, progress sync, auto-advance (KNOWN_ISSUES "Pocket Casts").
 - **Next:**
   1. The owner reviews the screenshots and approves (or asks for changes).
-  2. Then fast-forward `ccr-116640f8-8ttxpi` to `podcasts` and push. That publishes a release; ask the owner whether they want a `Release-Name:`.
+  2. Superseded: Pocket Casts ships inside `prism`.
   3. The owner signs in and works through "Podcasts (Pocket Casts)" in `VALIDATION.md`.
 - **Test builds without a release:** run the workflow by hand on the branch (`gh api -X POST repos/xk4l1br384/GameNow/actions/workflows/build-exe.yml/dispatches -f ref=podcasts`). The release job runs only on push, so the build ends as a "GameNow" artifact on the run's page. The owner downloads it from there (signed in to GitHub).
 - **Screenshots:** the scratchpad harness (not in the repo) builds state from a real `Api` with a fake Pocket Casts server, then drives the page and the Control Centre with a silent audio clip so the player really plays.
@@ -29,7 +46,7 @@ _Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and wait
   - Build 79 (the fix commit, same app) is the release named "GameNow Obsidian - Claude".
   - The name comes from a `Release-Name:` line in the tip commit's message; see ARCHITECTURE "Build, CI and release".
   - This session type cannot create, edit or delete releases through the API. Only CI publishes.
-- **Branches:** `ui-obsidian` is kept. `ui-obsidian-chatgpt` on the remote is a separate redesign attempt by another tool; it was **not** merged, and shouldn't be unless the owner asks.
+- **Branches:** `ui-obsidian` is kept. `ui-obsidian-chatgpt` (another tool's redesign) was merged into `prism` at the owner's request, at commit `382b1e5`.
 - **Not yet seen in WebView2 on the TV.** The owner is to work through "Obsidian redesign" in `VALIDATION.md`.
 
 ## Earlier state (milestones 18–39)
@@ -49,7 +66,7 @@ _Last updated: 2026-12-10, with Pocket Casts built on branch `podcasts` and wait
 
 ## Next steps
 
-1. Pocket Casts: get the owner's approval of branch `podcasts`, then merge and release it (see "Latest" above).
+1. Get the owner's approval of branch `prism` (Pocket Casts + Prism), then merge and release it (see "Latest" above).
 2. Wait for, or ask for, the owner's `VALIDATION.md` results. Treat every failure as top priority.
 3. Small known fixes, listed in `KNOWN_ISSUES.md`:
    - non-English Wi-Fi authentication values;

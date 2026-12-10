@@ -3,7 +3,22 @@
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
 ## Unreleased
-On branch `podcasts`, waiting for the owner's approval.
+On branch `prism` (Pocket Casts plus the ChatGPT build's interface), waiting for the owner's approval. Not yet validated on Windows.
+- **Prism interface, merged from the ChatGPT build** (`ui-obsidian-chatgpt` at `382b1e5`, merge `afc4c77`), after an independent review (see DECISIONS D-59 to D-64):
+  - Prism colours: accent palettes, focus glow, background intensity and artwork fit (Settings → Appearance). Classic is retired; it becomes Obsidian.
+  - Games as a portrait grid with a controller toolbar (Search, Sort, Favourites only). A Media tab gathers video, music, podcasts and Plex.
+  - The Control Centre is a bottom dock of groups, drawn on the launcher's own screen when GameNow is in front, or as a window over games.
+  - Hide from library and Restore hidden items; Refresh installed games; Scan game folder.
+  - Engineering: a clean exit (every window closed, input stopped, held mouse buttons released), only changed cards redrawn (about half the time per button press), selection remembered per tab and kept by item rather than position, reduced motion respected for scrolling.
+- **Fixed from the review of that build:**
+  - A saved game that isn't installed no longer disappears: it's marked "Not installed" and starts (Steam offers to install it). A Steam game added by App ID used to be saved but never shown.
+  - Store games are no longer added in the background without asking: Refresh installed games, or the new Settings → Add new games automatically (off by default). Steam tools (SteamVR, runtimes) are never added. Remove removes again (it hides only while automatic adding is on).
+  - The Control Centre is 25% larger, with 13–15 px minimums (were 10–12 px), and has no background blur; its window over games is taller so nothing is cut off.
+  - `menu.css` and `prism.css` laid out readably; new Settings rows have icons; the stock-logo hero no longer depends on a list of file names.
+  - The separate "GameNow Obsidian - ChatGPT" build is removed (its own exe, settings folder, prerelease workflow and the 32 checks for it).
+- **Pocket Casts in the new interface:** the Control Centre opens on a Podcast group while one is loaded (what's playing, back 10 s, play/pause, forward 30 s, its own volume), and the Media tab includes Podcasts: Up Next.
+
+Earlier on branch `podcasts`:
 - Owner test of build 80 (a manual, unreleased CI build of `a5e515a`): signing in, the lists and listening during a game work on the TV PC. Podcast artwork was broken. Fixed in the next commit:
   - Artwork asked for 480 px JPEGs, a size Pocket Casts' image server doesn't have for any podcast (404). It now uses 400 px (`pocketcasts.ART_SIZE`), which every podcast tried has.
   - A picture that still fails shows the podcast's initials (cards), the podcast icon (hero, Control Centre) or nothing (top-bar pill), never a broken image.
@@ -81,31 +96,3 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Websites in their own window with controller support.
 - The quick menu, controller mouse/keyboard modes, the launch screen and the Recent shelf.
 - See `git log` before `514f551` for details.
-
-## Obsidian refinement (experimental)
-- Portrait Games grid, controller toolbar, session-only sorting and favourites, square Apps, favourite markers, stable section selection, cached row rendering, corrected shelf cache, clickable Options and reduced-motion scrolling. Existing backend contracts unchanged.
-- Retired Classic palette, retaining Light as a colour variant. Corrected hardcoded Control Centre confirmation wording, reset confirmation when mouse selection changes and ignored repeated Enter confirmation presses.
-- Clarified filtered empty-library state, avoided identical tab/hint HTML rewrites, and aligned preview defaults and project docs. Full preview fixtures still need updating.
-
-- Obsidian Home/Settings focus rendering, cinematic shelf proportions and Control Centre focus/confirmation refinement; added submenu identity test. No new dependencies.
-
-- Browser preview: deterministic local sample art, adjustable library size and appearance/accessibility settings. Coalesced resize rendering; Home card proportions remain 16:9.
-
-- Fix stock streaming-logo clipping reported during TV testing. Use explicitly centered image boxes and width-based sizing for wide wordmarks; soften tile brand glow. Browser preview now includes the actual bundled streaming logos.
-
-- Independent ChatGPT build identity; fixed vertical shelf rail with one set of nodes, restrained ambient glow and featured streaming logos. Existing preview data retained; no changes to Claude or production branches.
-
-- Added Media navigation tab as a projection of existing video, music and Plex shelves. Shares Home rendering, vertical indicator and controller navigation; no new APIs or duplicate backend state.
-
-- Reworked Control Centre as a horizontal bottom dock with category panels, retaining existing volume, media and safe action handling. Added geometry and dock grouping tests.
-- ChatGPT builds publish tested executables to GitHub Releases as isolated prereleases, not the production latest release.
-
-- Automatic installed-store library sync, metadata retention, manual refresh and local drive/folder candidate scanning. Local games appear in Games; Steam portrait artwork fallback.
-
-- Fix likely lingering process after Exit by closing cached auxiliary WebViews and stopping input. Compact bottom Control Centre, inline telemetry, persistent Hide from library and Remove shortcut from X options; restore hidden items in Utilities.
-
-- Prism: floating dock and anchored popovers in the dashboard, narrower external-game fallback, universal focus rim glow, volume gradient, capability-specific controls and primary focus, detached telemetry. Shared renderer and existing actions.
-
-- Graduate the ChatGPT distribution from restricted system-control preview: enable Network, Power, Display, desktop and application controls, Wi-Fi connection and Bluetooth pairing. Keep existing independent storage, startup/shell/updater/supervisor/remote protections and release channel.
-
-- Add controller-friendly Prism colour palettes, glow strength, background intensity and cover artwork fit settings.
