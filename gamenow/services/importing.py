@@ -20,20 +20,18 @@ class ImportMixin:
     """Adding things: Import games (Steam, Epic, GOG, RetroArch), Add game, the program picker."""
 
     def _visible_tiles(self) -> list[config.Tile]:
-        """Keep saved Steam shortcuts visible; filter unavailable other discovered games."""
+        """Saved library visibility depends on explicit Hide, not installation."""
         hidden = set(self.settings["hidden_games"])
-        snapshot = self._installed_sources
-        visible = []
-        for tile in self.tiles:
-            if discovery.hidden_key(tile) in hidden:
-                continue
-            pair = discovery.identity(tile)
-            if pair:
-                source, key = pair
-                if source != "steam" and source in snapshot and key not in snapshot[source]:
-                    continue
-            visible.append(tile)
-        return visible
+        return [tile for tile in self.tiles if discovery.hidden_key(tile) not in hidden]
+
+    def _installation_missing(self, tile: config.Tile) -> bool:
+        """A completed provider snapshot did not detect this saved shortcut."""
+        pair = discovery.identity(tile)
+        if pair is None:
+            return False
+        source, key = pair
+        snapshot = self._installed_sources.get(source)
+        return snapshot is not None and key not in snapshot
 
     def _sync_installed_games(self) -> None:
         """Background store discovery. Never delete saved records or artwork."""

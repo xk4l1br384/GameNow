@@ -7,7 +7,7 @@ import queue
 import threading
 import time
 
-from .. import config, items, launcher, log, padmodes, stock, system, win
+from .. import config, discovery, items, launcher, log, padmodes, stock, system, win
 from .common import (
     DEFAULT_PAD_MODES,
     DESKTOP,
@@ -62,6 +62,11 @@ class SessionMixin:
                                                   color=tile.color, id=tile.id))
         if self._switch_to_running(tile):
             return {"refresh": False}
+        # Saved direct-executable shortcuts can outlive a disconnected drive.
+        # Check the actual path here rather than trusting a possibly stale scan.
+        if tile.id.startswith(("local-", "gog-")) and not discovery.is_file(tile.target):
+            return {"failed": self._failure(item_id, tile, "Installation not found. Reconnect the drive or check the game path."),
+                    "refresh": True}
         # Let the app (or the game Steam starts) come to the front over GameNow.
         system.allow_any_foreground()
         try:

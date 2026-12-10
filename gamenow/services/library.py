@@ -129,8 +129,7 @@ class LibraryMixin:
             subtitle, description, kicker = "Steam", "Open Steam Big Picture mode.", "Steam"
         elif tile.kind == config.STEAM:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
-            installed = self._installed_sources.get("steam")
-            if installed is not None and tile.target not in installed:
+            if self._installation_missing(tile):
                 subtitle = "Not detected as installed"
                 description += " — open Steam to install or locate the game."
         elif tile.kind == config.WEB:
@@ -152,6 +151,9 @@ class LibraryMixin:
             description, kicker = f"Runs in RetroArch ({subtitle}).", "RetroArch"
         else:
             subtitle, description, kicker = "Program", tile.target, "Program"
+        if tile.id.startswith(("local-", "gog-", "epic-")) and self._installation_missing(tile):
+            subtitle = "Installation not detected"
+            description += " — reconnect the drive or check the installation."
         if tile.id == "stock-plex":
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
         portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None

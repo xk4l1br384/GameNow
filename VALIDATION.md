@@ -120,3 +120,7 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Appearance: cycle palettes/glow, check both HUD hosts, high contrast, static background, cover fit and persistence after relaunch.
 
 - [ ] Add a Steam App ID not detected as installed after background sync; confirm it remains visible, favourite/history survive restart and refresh, Steam handoff works as expected, install/reconnect updates the label, and explicit Hide still hides it. This does not yet change offline local/Epic/GOG visibility.
+
+
+## ChatGPT: offline game persistence
+- [ ] Favourite and play a scanned local game, disconnect its drive, refresh library; the card and history remain, with an installation warning. Attempt launch, confirm reconnect message. Reconnect and refresh; launch succeeds and metadata remains. Repeat for GOG and check Epic handoff. Hide remains independent of availability.

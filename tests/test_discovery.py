@@ -73,6 +73,39 @@ class DiscoveryTests(unittest.TestCase):
             self.assertNotIn(game.id, [t.id for t in api._visible_tiles()])
             self.assertNotIn(game.id, [t.id for _, t in api._recent_tiles()])
 
+    def test_unavailable_saved_games_remain_visible_and_keep_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = Api(config_path=root / "config.json", start_threads=False)
+            path = root / "Offline.exe"
+            path.write_bytes(b"fixture")
+            local = discovery.local_tile(path)
+            gog = config.Tile(config.PROGRAM, "GOG fixture", str(root / "GOG.exe"), id="gog-123")
+            epic = config.Tile(config.URI, "Epic fixture", "com.epicgames.launcher://apps/fixture", id="epic-fixture")
+            api.tiles.extend([local, gog, epic])
+            for tile in (local, gog, epic):
+                api.item_state.set_favorite(tile.id, True)
+                api.item_state.mark_played(tile.id, 123)
+            api._installed_sources = {"local": set(), "gog": set(), "epic": set()}
+            path.unlink()
+            for tile in (local, gog, epic):
+                self.assertIn(tile.id, [t.id for t in api._visible_tiles()])
+                self.assertIn(tile.id, [t.id for _, t in api._recent_tiles()])
+                self.assertTrue(api.item_state.get(tile.id).favorite)
+                self.assertEqual(api._tile_item(tile)["subtitle"], "Installation not detected")
+            with patch.object(api, "_switch_to_running", return_value=False), \
+                 patch("gamenow.services.session.launcher.launch") as launch:
+                result = api.activate(local.id)
+                self.assertIn("Reconnect the drive", result["failed"]["message"])
+                launch.assert_not_called()
+            path.write_bytes(b"fixture")
+            api._installed_sources["local"] = {local.id}
+            self.assertEqual(api._tile_item(local)["subtitle"], "Local game")
+            self.assertTrue(api.item_state.get(local.id).favorite)
+            api._hide_library_item(local)
+            self.assertNotIn(local.id, [t.id for t in api._visible_tiles()])
+            self.assertNotIn(local.id, [t.id for _, t in api._recent_tiles()])
+
     def test_folder_import_requires_scan_and_explicit_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -92,3 +92,7 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Add controller-friendly Prism colour palettes, glow strength, background intensity and cover artwork fit settings.
 
 - Fix saved Steam shortcuts disappearing after installed-game scans; retain saved Steam history and show an undetected-installation label while preserving Steam handoff and explicit Hide. Regression tests added; non-Steam offline states remain a follow-up.
+
+
+## ChatGPT: saved offline library shortcuts
+- Keep saved local, Epic and GOG games visible independently of installation detection; show a missing-installation label and fail cleanly for missing direct executables. Add regression coverage for favourites, recents, returning drives and explicit Hide. CI pending.

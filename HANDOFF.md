@@ -83,3 +83,7 @@ The existing topmost WebView2 window now docks on the lower portion of the activ
 - Obsidian Personalization: five curated Prism palettes, four glow strengths, three background intensities and cover fill/fit. Controller settings persist through validated configuration and reach both HUD hosts. Custom arbitrary colours, shelf customization and real TV checks remain follow-ups.
 
 - Claude review stability step 1: saved Steam shortcuts stay visible even when absent from the installed snapshot, with a truthful detection label and existing Steam launch handoff. Steam history keeps saved shortcuts; explicit Hide still wins. Local/Epic/GOG offline states, optional auto-import and TV readability remain next. Added regression tests; full CI and real Steam behavior pending.
+
+
+## ChatGPT increment: saved offline games
+Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. Next: optional auto-import/provider filters, Prism readability. CI and real Windows hardware verification pending.
