@@ -1695,7 +1695,7 @@
 
   // A game chosen in the phone's library: exactly like choosing its tile here.
   function remoteLaunch(id) {
-    if (!data || splashName) return;
+    if (!data || splashName || (window.ov && window.ov.isOpen())) return;
     wake();
     const it = SEARCH.collect(data.items).find((x) => x.id === id);
     if (!it) return;

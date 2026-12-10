@@ -68,6 +68,7 @@
         },
       } };
     })();
+    document.addEventListener('keydown', e => { if(e.key==='F2' && window.ov && !window.ov.isOpen())window.ov.open(); });
   </script>
   <script src="ccgrid.js"></script>
   <script src="menu.js"></script>

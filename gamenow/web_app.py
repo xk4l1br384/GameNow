@@ -74,7 +74,7 @@ def self_test(report: Path) -> int:
     check("import webview", lambda: importlib.import_module("webview") and True)
     check("import psutil", lambda: importlib.import_module("psutil") and True)
     for name in ("index.html", "app.js", "nav.js", "osk.js", "search.js", "pick.js", "style.css",
-                 "menu.html", "menu.js", "menu.css", "ccgrid.js", "remote.html", "pad.js"):
+                 "menu.html", "menu.js", "menu.css", "prism.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:

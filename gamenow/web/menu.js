@@ -14,7 +14,7 @@
     if (!bridge) return null;
     return inline ? {state:()=>bridge.menu_state(),action:(id,arg)=>bridge.menu_action(id,arg)} : bridge;
   };
-  let active = false, poll = null, frame = null, status = {};
+  let active = false, poll = null, frame = null, status = {}, previousFocus = null;
 
   let top = [];          // the items from Python
   let rows = [];         // the active group's layout (ccgrid.js)
@@ -137,7 +137,7 @@
     // Tiles: the value where there is one ("60 Hz"), with what it is underneath.
     const name = TILE_TEXT[id] || it.label;
     const main = isArmed ? `Press ${physicalKey('A')} again` : it.cycle || (id === 'mode' && it.value) || (id === 'hdr' && it.value) ? it.value || name : name;
-    const cap = isArmed ? it.confirm + ' · ' + physicalKey('A') + ' again' : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'screenshot' ? 'Save now' : id === 'captures' ? 'Open gallery' : id === 'open-page' ? (it.arg === 'wifi' ? 'Scan & connect' : 'Manage devices') : id === 'reskeep' ? it.hint : '';
+    const cap = isArmed ? it.confirm + ' · ' + physicalKey('A') + ' again / ' + physicalKey('B') + ' cancel' : it.cycle || id === 'mode' || (id === 'hdr' && it.value) ? it.label : id === 'screenshot' ? 'Save now' : id === 'captures' ? 'Open gallery' : id === 'open-page' ? (it.arg === 'wifi' ? 'Scan & connect' : 'Manage devices') : id === 'reskeep' ? it.hint : '';
     const glyphName = id === 'open-page' ? it.arg : id === 'captures' ? 'screenshot' : id;
     return `<div class="${cls}" ${data}>${icon(glyphName)}<div class="t"><span class="main">${esc(main)}</span>` +
       `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div>${it.cycle ? '<span class="step-arrows" aria-hidden="true">‹ ›</span>' : ''}</div>`;
@@ -146,7 +146,7 @@
   function renderDock() {
     const dock = $('dock');
     const html = groups.map((group, i) =>
-      '<button type="button" data-group="' + i + '" class="dock-item' +
+      '<button type="button" tabindex="-1" data-group="' + i + '" class="dock-item' +
       (i === groupIndex ? ' active' : '') + (i === groupIndex && !inPanel ? ' focus' : '') + (group.id === 'power' ? ' power' : '') + '" aria-pressed="' + (i === groupIndex) + '">' +
       icon(group.icon) + '<span>' + esc(group.label) + '</span></button>').join('');
     if (dock.innerHTML !== html) dock.innerHTML = html;
@@ -249,7 +249,7 @@
     const sequence = ++loadSequence;
     let state;
     try { state = await api().state(); } catch (err) {
-      if (sequence === loadSequence) { opening = false; flash('Could not load controls. Close and reopen the menu.'); }
+      if (active && sequence === loadSequence) { opening = false; flash('Could not load controls. Close and reopen the menu.'); }
       return;
     }
     if (!active || sequence !== loadSequence) return;
@@ -287,7 +287,7 @@
       if (r && r.status) renderStatus(r.status);
       if (r && r.message) flash(r.message);
       if (r && r.refresh) return load(true);
-    }).catch(() => flash('Control unavailable. Please try again.'));
+    }).catch(() => { if (active && generation === loadSequence) flash('Control unavailable. Please try again.'); });
   }
 
   function pressed() {
@@ -429,20 +429,27 @@
     $('note').classList.add('show');
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => $('note').classList.remove('show'), 4000);
+    scheduleAnchor();
   }
 
   function close() {
+    const wasActive = active;
     active=false; opening=false; loadSequence++;
     clearInterval(poll); poll=null; clearTimeout(flashTimer);
     if (frame !== null) cancelAnimationFrame(frame);
     frame=null; host.hidden=true; host.dataset.category='';
     if (inline) {
       document.body.classList.remove('prism-open');
+      if (wasActive && previousFocus && previousFocus.isConnected) previousFocus.focus({preventScroll:true});
+      previousFocus=null;
       if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
     }
   }
   function open() {
+    if (active) return;
+    previousFocus=inline ? document.activeElement : null;
     active=true; host.hidden=false;
+    host.tabIndex=-1; host.focus({preventScroll:true});
     if (inline) {
       document.body.classList.add('prism-open');
       if (window.gn && window.gn.menuActivity) window.gn.menuActivity();
@@ -454,7 +461,8 @@
     clearInterval(poll);
     poll=setInterval(()=>{
       if (!active || !api()) return;
-      api().action('status','').then(r=>{if(active && r && r.status)renderStatus(r.status);}).catch(()=>{});
+      const generation=loadSequence;
+      api().action('status','').then(r=>{if(active && generation===loadSequence && r && r.status)renderStatus(r.status);}).catch(()=>{});
     },3000);
     load(false);
   }

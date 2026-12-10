@@ -64,3 +64,23 @@ class ShutdownAndHideTests(unittest.TestCase):
         self.assertTrue(api.item_state.get(tile.id).favorite)
         api.activate("action:restorehidden-confirm")
         self.assertIn(tile.id, [t.id for t in api._visible_tiles()])
+
+    def test_inline_menu_closes_without_creating_or_destroying_native_window(self):
+        api = self.api
+        api.window = Mock()
+        api.window.evaluate_js.return_value = True
+        api._menu_target = (123, 456, "GameNow")
+        api.hidden = False
+        api.web_mode = False
+        with patch.object(api, "_hwnd", return_value=123), patch.object(system, "set_taskbar_visible") as taskbar:
+            api._show_menu()
+            self.assertTrue(api._inline_menu)
+            self.assertTrue(api.menu_open)
+            self.assertIsNone(api.menu)
+            api._close_menu()
+            self.assertFalse(api._inline_menu)
+            self.assertFalse(api.menu_open)
+            self.assertIsNone(api.menu)
+            taskbar.assert_not_called()
+        api.window.evaluate_js.assert_any_call("window.ov && window.ov.close()")
+

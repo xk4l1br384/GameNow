@@ -44,11 +44,15 @@ class QuickMenuMixin:
             if self._shutdown.is_set():
                 return
             launcher = self._hwnd(LAUNCHER_TITLE)
-            if not self.hidden and not self.web_mode and launcher and self._menu_target[0] == launcher:
+            if not self.hidden and not self.web_mode and launcher and self._menu_target[0] == launcher and self.window is not None:
                 self._inline_menu = True
                 self.menu_open = True
-                self._menu_js("window.ov && window.ov.open()")
-                return
+                try:
+                    if self.window.evaluate_js("window.ov ? (window.ov.open(), true) : false"):
+                        return
+                except Exception as exc:
+                    log.write(f"menu: inline unavailable, using native fallback: {exc}")
+                self.menu_open = False
             self._inline_menu = False
             if self.menu is None:
                 import webview

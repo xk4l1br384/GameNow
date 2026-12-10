@@ -152,3 +152,21 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Inline controls share the trusted launcher facade and are unavailable when it is closed.
+class PrismBridgeTests(unittest.TestCase):
+    def test_inline_bridge_rejects_closed_or_native_menu(self):
+        from unittest.mock import Mock
+        api = Mock()
+        api.menu_open = False
+        api._inline_menu = True
+        bridge = PageApi(api)
+        self.assertEqual(bridge.menu_state(), {})
+        self.assertEqual(bridge.menu_action("volume","up"), {})
+        api.menu_open = True
+        api._inline_menu = False
+        self.assertEqual(bridge.menu_action("volume","up"), {})
+        api._inline_menu = True
+        bridge.menu_action("volume","up")
+        api.menu_action.assert_called_once_with("volume","up")
+

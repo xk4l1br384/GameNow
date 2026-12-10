@@ -75,3 +75,14 @@ body.prism-native {margin:0;background:#0b1018;overflow:hidden;}
  #prism-hud{--prism-glass:#111722;}
  #prism-hud[data-theme="light"]{--prism-glass:#f0f4fa;}
 }
+
+/* Keep the selected tab distinct from an active control. Larger text and long
+   device names scroll within the card rather than forcing the HUD wider. */
+#prism-hud:focus{outline:none;}
+#prism-hud .dock-item:focus-visible:not(.focus){outline:none;box-shadow:none;}
+#prism-hud .cc-cell[data-key="sleep"],#prism-hud .cc-cell[data-key="restart"],#prism-hud .cc-cell[data-key="shutdown"],#prism-hud .cc-cell[data-key="desktop"]{flex-direction:column;justify-content:center;text-align:center;}
+#prism-hud .cc-cell[data-key="sleep"] .main,#prism-hud .cc-cell[data-key="restart"] .main,#prism-hud .cc-cell[data-key="shutdown"] .main,#prism-hud .cc-cell[data-key="desktop"] .main{white-space:normal;overflow-wrap:anywhere;}
+#prism-hud[data-contrast="high"]{--prism-focus:#ffd400;--prism-rim:linear-gradient(#fff,#fff);}
+#prism-hud[data-contrast="high"] .cc-cell,#prism-hud[data-contrast="high"] .dock-item{border-color:#fff;}
+#prism-hud[data-demo="yes"] .prism-stack{bottom:max(12px,3.7vh);}
+
