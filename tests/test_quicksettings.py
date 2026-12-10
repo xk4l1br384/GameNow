@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamenow import audio, system
+from gamenow import audio, system, preview_mode
 from gamenow.web_app import Api
 
 NETSH_EN = """
@@ -119,6 +119,18 @@ class QuickMenuTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in power["children"]], ["sleep", "restart", "shutdown", "lock"])
         self.assertTrue(all(c.get("confirm") for c in power["children"] if c["id"] != "lock"))
         self.assertNotIn("shutdown", self._items())
+
+    def test_independent_build_offers_system_categories_with_confirmations(self):
+        hardware = [{"id": "resolution", "cycle": True}, {"id": "refresh", "cycle": True},
+                    {"id": "hdr", "value": "On"}]
+        with mock.patch.object(preview_mode, "ENABLED", True), \
+                mock.patch.object(self.api, "_hardware_items", return_value=hardware), \
+                mock.patch.object(self.api, "_switch_items", return_value=[{"id": "switch", "arg": "123", "label": "Sample"}]):
+            items = self._items()
+        for key in ("power", "connections", "resolution", "refresh", "hdr", "desktop", "switcher"):
+            self.assertIn(key, items)
+        self.assertEqual([c["arg"] for c in items["connections"]["children"]], ["wifi", "bluetooth"])
+        self.assertTrue(all(c.get("confirm") for c in items["power"]["children"] if c["id"] != "lock"))
 
     def test_close_and_force_close_offered_for_a_safe_app(self):
         self.api._menu_target = (77, 900, "Neon Drift")

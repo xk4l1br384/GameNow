@@ -302,7 +302,7 @@ class QuickMenuMixin:
 
     def menu_action(self, action: str, arg: str = "") -> dict:
         if preview_mode.blocked_menu(action):
-            return {"message": "Unavailable in the isolated preview."}
+            return {"message": "Unavailable in this independent build."}
         log.write(f"menu: {action} {arg}".rstrip())
         step = -1 if arg == "prev" else 1
         if action == "output":

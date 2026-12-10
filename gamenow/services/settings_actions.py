@@ -17,7 +17,7 @@ class SettingsMixin:
 
     def _run_action(self, action: str) -> dict:
         if preview_mode.blocked_setting(action):
-            return {"message": "Unavailable in the isolated preview.", "refresh": False}
+            return {"message": "Unavailable in this independent build.", "refresh": False}
         if action == "restorehidden":
             if not self.settings["hidden_games"]:
                 return {"message": "No hidden items."}
@@ -226,7 +226,7 @@ class SettingsMixin:
 
     def _toggle_startup(self) -> str:
         if preview_mode.ENABLED:
-            return "Startup registration is disabled in the preview."
+            return "Startup registration is disabled in the independent ChatGPT build."
         new_state = not self.startup_on
         try:
             win.set_startup(new_state, (supervision.command("startup") or startup_command()) if new_state else "")

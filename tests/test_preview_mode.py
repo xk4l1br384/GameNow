@@ -42,13 +42,36 @@ for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER
         with patch.object(preview_mode, "ENABLED", True):
             for action in ("startup", "update", "shell", "shell-confirm", "remote-on", "safe-rollback", "profile-switch:x"):
                 self.assertIn("Unavailable", SettingsMixin()._run_action(action)["message"])
-            for action in ("shutdown", "restart", "kill", "close", "resolution", "switch", "open-page"):
-                self.assertIn("Unavailable", QuickMenuMixin().menu_action(action)["message"])
-            self.assertFalse(preview_mode.blocked_setting("theme"))
-            self.assertFalse(preview_mode.blocked_menu("volume"))
+            for action in ("shutdown", "restart", "sleep", "lock", "kill", "close", "resolution",
+                           "refresh", "reskeep", "hdr", "switch", "open-page", "desktop", "volume"):
+                self.assertFalse(preview_mode.blocked_menu(action), action)
+            for action in ("theme", "wifi", "bluetooth", "bt-pair"):
+                self.assertFalse(preview_mode.blocked_setting(action), action)
 
     def test_production_defaults_unchanged(self):
         with patch.object(preview_mode, "ENABLED", False):
             self.assertEqual(preview_mode.app_dir().name, "GameNow")
             self.assertFalse(preview_mode.blocked_setting("shell"))
             self.assertFalse(preview_mode.blocked_menu("shutdown"))
+
+    def test_wifi_bridge_is_enabled_without_real_network_changes(self):
+        from unittest.mock import Mock
+        from gamenow.services.facades import PageApi
+        api = Mock()
+        api.wifi_connect.return_value = {"ok": True}
+        with patch.object(preview_mode, "ENABLED", True):
+            self.assertEqual(PageApi(api).wifi_connect("Test", "WPA2", "fixture"), {"ok": True})
+        api.wifi_connect.assert_called_once_with("Test", "WPA2", "fixture")
+
+    def test_system_actions_use_existing_dispatch_without_executing(self):
+        with patch.object(preview_mode, "ENABLED", True), \
+             patch("gamenow.services.quickmenu.threading.Timer") as timer:
+            menu = QuickMenuMixin()
+            for action in ("sleep", "restart", "shutdown", "lock", "desktop", "close", "kill"):
+                self.assertEqual(menu.menu_action(action), {})
+                timer.assert_called_with(0.05, menu._menu_do, args=(action,))
+            self.assertEqual(menu.menu_action("open-page", "wifi"), {})
+            timer.assert_called_with(0.05, menu._open_page_screen, args=("wifi",))
+            self.assertEqual(menu.menu_action("open-page", "bluetooth"), {})
+            timer.assert_called_with(0.05, menu._open_page_screen, args=("bluetooth",))
+

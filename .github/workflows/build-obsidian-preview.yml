@@ -37,7 +37,7 @@ jobs:
       - name: Fetch SDL3
         shell: pwsh
         run: ./tools/fetch_sdl.ps1
-      - name: Package preview only (no supervisor)
+      - name: Package independent ChatGPT build (no supervisor)
         run: >
           python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
           --name GameNow-Obsidian-ChatGPT
@@ -52,7 +52,7 @@ jobs:
         run: |
           $app = Start-Process dist\GameNow-Obsidian-ChatGPT.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
           Get-Content dist\self-test.json
-          if ($app.ExitCode -ne 0) { throw "Preview self-test failed ($($app.ExitCode))" }
+          if ($app.ExitCode -ne 0) { throw "ChatGPT self-test failed ($($app.ExitCode))" }
           $hash = (Get-FileHash dist\GameNow-Obsidian-ChatGPT.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-ChatGPT.exe"
       - name: Upload tested build artifact
@@ -88,8 +88,8 @@ jobs:
           sha256sum --check SHA256.txt
           tag="chatgpt-${GITHUB_RUN_ID}-${GITHUB_SHA:0:7}"
           title="GameNow Obsidian - ChatGPT"
-          printf 'Independent ChatGPT test build. Commit: %s\n\n' "$GITHUB_SHA" > notes.md
-          printf 'Prism Control Centre, shared rim glow and isolated preview mode. Automated Python/JavaScript tests and packaged self-test passed. Real TV and controller validation pending. Manual updates only. Close other GameNow builds before launching.\n\n' >> notes.md
+          printf 'Independent GameNow Obsidian - ChatGPT build. Commit: %s\n\n' "$GITHUB_SHA" > notes.md
+          printf 'Prism Control Centre with enabled display, network, power and application controls. Independent data and installation protections retained. Automated Python/JavaScript tests and packaged self-test passed. Real TV and controller validation pending. Manual updates only. Close other GameNow builds before launching.\n\n' >> notes.md
           printf 'SHA256: %s\n' "$(cut -d ' ' -f 1 SHA256.txt)" >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" GameNow-Obsidian-ChatGPT.exe SHA256.txt self-test.json --clobber

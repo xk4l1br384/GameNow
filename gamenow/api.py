@@ -78,7 +78,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._web = None               # the separate website window, while one is open
         self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
-        self.update_status = "Preview: updates disabled" if preview_mode.ENABLED else "Not checked"
+        self.update_status = "ChatGPT: manual updates" if preview_mode.ENABLED else "Not checked"
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []

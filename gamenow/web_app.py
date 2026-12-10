@@ -78,9 +78,13 @@ def self_test(report: Path) -> int:
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
-            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("independent ChatGPT directory", lambda: config.APP_DIR.name == "GameNow-Preview")
             check("no bundled supervisor", lambda: supervision.bundled() is None)
-            check("preview protections", lambda: preview_mode.blocked_setting("shell-confirm") and preview_mode.blocked_setting("update") and preview_mode.blocked_menu("shutdown"))
+            check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
+                   ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
+            check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
+                   ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "desktop"))
+                   and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
         else:
             check("bundled supervisor", lambda: supervision.bundled() is not None)
         check("SDL3 controllers", _sdl_check)

@@ -1,4 +1,4 @@
-"""Separate preview executable: set mode BEFORE importing any launcher modules."""
+"""Independent ChatGPT executable: set distribution policy before launcher imports."""
 import sys
 from gamenow import preview_mode
 
@@ -8,7 +8,7 @@ if __name__ == "__main__":
         import ctypes
         try:
             mutex = preview_mode.acquire_mutex()
-            problem = ("The preview is already running." if mutex is None else preview_mode.check_running())
+            problem = ("GameNow Obsidian - ChatGPT is already running." if mutex is None else preview_mode.check_running())
         except Exception as exc:
             problem = f"Could not check for another launcher: {exc}"
         if problem:

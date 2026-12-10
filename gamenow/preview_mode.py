@@ -1,7 +1,9 @@
-"""Process-local preview mode, enabled only by the dedicated executable entry point.
+"""Independent ChatGPT distribution policy (legacy module name retained).
 
-Not a security sandbox: real games and apps can be launched. No production data migration,
-Windows sign-in changes, supervisor install, updater or phone remote.
+ENABLED means independent distribution, not restricted system-control preview.
+Keep data, sign-in integration, supervisor, updater and phone remote isolated from
+the other GameNow distribution. Interactive system controls are available.
+This is not a security sandbox or a simultaneous-launch guarantee.
 """
 from __future__ import annotations
 
@@ -10,10 +12,11 @@ from pathlib import Path
 
 ENABLED = False
 TITLE = "GameNow Obsidian - ChatGPT"
-BLOCKED_SETTINGS = frozenset({"startup", "update", "shell", "shell-confirm", "bt-pair", "wifi"})
-BLOCKED_MENU = frozenset({"desktop", "close", "kill", "sleep", "restart", "shutdown",
-                          "lock", "hdr", "refresh", "resolution", "reskeep", "switch", "open-page"})
-BLOCKED_MENU_ITEMS = BLOCKED_MENU | {"power", "connections", "switcher"}
+# Shared installation/lifecycle integrations remain disabled. Do not conflate
+# independent storage with permission to use existing interactive system controls.
+BLOCKED_SETTINGS = frozenset({"startup", "update", "shell", "shell-confirm"})
+BLOCKED_MENU = frozenset()
+BLOCKED_MENU_ITEMS = BLOCKED_MENU
 
 
 def app_dir() -> Path:
@@ -37,7 +40,7 @@ def check_running() -> str | None:
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             if proc.info["pid"] not in own and (proc.info["name"] or "").casefold() in names:
-                return "Close GameNow and its supervisor before starting the preview. Do not test while GameNow is your Windows shell."
+                return "Close other GameNow builds and their supervisors before starting GameNow Obsidian - ChatGPT. Do not run it while another GameNow is your Windows shell."
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     return None
