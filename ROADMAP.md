@@ -7,7 +7,7 @@ Where GameNow is going and what is left. Completed work is recorded in `CHANGELO
 - Milestones 1–39 are implemented, pushed, and pass CI. Their release builds are published.
 - Milestones 18–39 are **not yet validated on the owner's Windows PC/TV**. Validation, using `VALIDATION.md`, is the next step and blocks larger refactors.
 - **Interface redesign (GameNow Obsidian):** approved by the owner from screenshots, merged into the release branch and released on 2026-12-10 as "GameNow Obsidian - Claude". Not yet seen on the TV.
-- **Pocket Casts + Prism interface:** built on branch `prism` (Pocket Casts, D-53 to D-58; the ChatGPT build's interface merged and fixed, D-59 to D-64). Waiting for the owner's approval from screenshots before it's merged and released.
+- **Pocket Casts + Prism interface:** built on branch `prism` (Pocket Casts, D-53 to D-58; the ChatGPT build's interface merged and fixed, D-59 to D-64). Released on 2026-12-10 as "GameNow Obsidian-Claude". Not yet validated on the TV.
 
 ## Completed milestones
 
@@ -23,7 +23,7 @@ The numbering of milestones 18–39 follows the consolidated roadmap from the ex
 
 ## Next (in order)
 
-1. **Prism + Pocket Casts:** the owner reviews the screenshots and a test build of `prism`. Once approved, fast-forward the release branch to `prism` and release it; then the owner works through "Podcasts" and "Prism interface" in `VALIDATION.md`.
+1. **Prism + Pocket Casts:** released as "GameNow Obsidian-Claude"; the owner works through "Podcasts" and "Prism interface" in `VALIDATION.md`.
 2. **The Obsidian release on the TV:** the owner updates in-app and works through the "Obsidian redesign" section of `VALIDATION.md`. Fix whatever it finds first.
 3. **Owner validation on Windows.** Work through `VALIDATION.md` on the TV PC. Fix whatever it finds before anything else, and record the results in `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 4. **Small fixes already known** (see `KNOWN_ISSUES.md`):

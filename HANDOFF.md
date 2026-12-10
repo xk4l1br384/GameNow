@@ -2,9 +2,9 @@
 
 A snapshot of where development stands, for the next session. Rewrite the **Current state** and **Next steps** sections whenever you stop. The history lives in `CHANGELOG.md`.
 
-_Last updated: 2026-12-10, with branch `prism` (Pocket Casts + the ChatGPT build's interface) waiting for approval._
+_Last updated: 2026-12-10, after releasing branch `prism` as "GameNow Obsidian-Claude"._
 
-## Latest: branch `prism` = Pocket Casts + Prism interface (not merged)
+## Latest: "GameNow Obsidian-Claude" released (branch `prism` = Pocket Casts + Prism interface)
 
 - **What the owner asked:** "I really like the styling of the ChatGPT build (the interface and prism colour theory) … take everything you learn from reviewing the ChatGPT build and implement it into your build plus all the fixes and any quality of life features."
 - **How it was done** (DECISIONS D-59 to D-64):
@@ -17,7 +17,8 @@ _Last updated: 2026-12-10, with branch `prism` (Pocket Casts + the ChatGPT build
   - all tests pass (Python and Node);
   - checked in headless Chromium (both palettes, high contrast, Larger text, Ember accent, 1080p and 720p, and the Control Centre window at 921×486);
   - nothing seen on Windows yet.
-- **Next:** push `prism`, run a manual CI build (no release) for the owner to try, then merge to the release branch on approval (ask about a `Release-Name:`).
+- **Released:** the owner approved; `ccr-116640f8-8ttxpi` was fast-forwarded to `prism` with `Release-Name: GameNow Obsidian-Claude`.
+- **Next:** the owner works through "Podcasts" and "Prism interface" in `VALIDATION.md`; fix what they find first.
 - **The review** of the ChatGPT build (scores, findings H1 to L7) was given to the owner in chat; its conclusions are in CHANGELOG (Unreleased) and DECISIONS D-63.
 - **`ui-obsidian-chatgpt`** on the remote stays as it is; ChatGPT may still be developing it. Later commits there are not in `prism`.
 
@@ -66,7 +67,7 @@ _Last updated: 2026-12-10, with branch `prism` (Pocket Casts + the ChatGPT build
 
 ## Next steps
 
-1. Get the owner's approval of branch `prism` (Pocket Casts + Prism), then merge and release it (see "Latest" above).
+1. Ask for the owner's results on "Podcasts" and "Prism interface" in `VALIDATION.md`.
 2. Wait for, or ask for, the owner's `VALIDATION.md` results. Treat every failure as top priority.
 3. Small known fixes, listed in `KNOWN_ISSUES.md`:
    - non-English Wi-Fi authentication values;

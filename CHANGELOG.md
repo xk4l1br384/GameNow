@@ -3,7 +3,10 @@
 Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
 
 ## Unreleased
-On branch `prism` (Pocket Casts plus the ChatGPT build's interface), waiting for the owner's approval. Not yet validated on Windows.
+- (nothing yet)
+
+## 2026-12-10: GameNow Obsidian-Claude (release "GameNow Obsidian-Claude")
+Branch `prism` (Pocket Casts plus the ChatGPT build's interface), approved by the owner and fast-forwarded into `ccr-116640f8-8ttxpi`. Owner-tested before merging: Pocket Casts sign-in, the lists and listening during a game (test build 80), and the combined build (test build 82). Not yet validated on Windows: the items in VALIDATION "Prism interface".
 - **Prism interface, merged from the ChatGPT build** (`ui-obsidian-chatgpt` at `382b1e5`, merge `afc4c77`), after an independent review (see DECISIONS D-59 to D-64):
   - Prism colours: accent palettes, focus glow, background intensity and artwork fit (Settings → Appearance). Classic is retired; it becomes Obsidian.
   - Games as a portrait grid with a controller toolbar (Search, Sort, Favourites only). A Media tab gathers video, music, podcasts and Plex.
