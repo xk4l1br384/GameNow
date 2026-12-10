@@ -25,11 +25,11 @@ class ImportMixin:
         snapshot = self._installed_sources
         visible = []
         for tile in self.tiles:
+            if discovery.hidden_key(tile) in hidden:
+                continue
             pair = discovery.identity(tile)
             if pair:
                 source, key = pair
-                if discovery.identity_key(tile) in hidden:
-                    continue
                 if source in snapshot and key not in snapshot[source]:
                     continue
             visible.append(tile)
@@ -37,7 +37,7 @@ class ImportMixin:
 
     def _sync_installed_games(self) -> None:
         """Background store discovery. Never delete saved records or artwork."""
-        if self.safe_mode or not self._discovery_lock.acquire(blocking=False):
+        if self.safe_mode or self._shutdown.is_set() or not self._discovery_lock.acquire(blocking=False):
             return
         try:
             found = []
@@ -57,6 +57,8 @@ class ImportMixin:
                      if t.id.startswith("local-") and discovery.is_file(t.target)}
             added = []
             with self._state_lock:
+                if self._shutdown.is_set():
+                    return
                 hidden = set(self.settings["hidden_games"])
                 have = {discovery.identity_key(t) for t in self.tiles}
                 for tile in found:
@@ -139,7 +141,7 @@ class ImportMixin:
         return found
 
     def _already_added(self, tile: config.Tile) -> bool:
-        if discovery.identity_key(tile) in self.settings["hidden_games"]:
+        if discovery.hidden_key(tile) in self.settings["hidden_games"]:
             return False
         if tile.kind == config.STEAM:   # older imports gave Steam tiles random ids
             return any(t.kind == config.STEAM and t.target == tile.target for t in self.tiles)
@@ -161,7 +163,7 @@ class ImportMixin:
             if tile.id not in wanted:
                 continue
             with self._state_lock:
-                key = discovery.identity_key(tile)
+                key = discovery.hidden_key(tile)
                 was_hidden = key and key in self.settings["hidden_games"]
                 if was_hidden:
                     self.settings["hidden_games"].remove(key)

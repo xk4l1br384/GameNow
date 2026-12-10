@@ -98,3 +98,9 @@ class DockBottomTests(unittest.TestCase):
                 if height >= 300:
                     self.assertLess(y + h, height)
 
+    def test_dock_is_compact_at_tv_resolutions(self):
+        for width, height in ((1920, 1080), (3840, 2160)):
+            x, y, w, h = system.dock_bottom(width, height)
+            self.assertLessEqual(w, int(width * 0.67))
+            self.assertLessEqual(h, int(height * 0.35))
+

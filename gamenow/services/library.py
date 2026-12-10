@@ -165,7 +165,10 @@ class LibraryMixin:
     def _item_fields(self, tile: config.Tile) -> dict:
         """Registry fields the page can use (category shelves, favourites, controller hints)."""
         item = self.registry.item(tile, self.item_state.get(tile.id))
+        pair = discovery.identity(tile)
+        can_remove = self._tile(tile.id) is not None and not (pair and pair[0] in discovery.STORE_SOURCES)
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
+                "canRemove": can_remove,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
                 "playCount": item.play_count, "padMode": self._pad_mode(tile),
                 "playSeconds": self._total_seconds(tile),
@@ -192,6 +195,8 @@ class LibraryMixin:
         tile = self._tile(tile_id) or self._recent_tile(tile_id)
         if tile is None:
             return {"ok": False, "message": "That item no longer exists.", "refresh": True}
+        if action == "hide":
+            return self._hide_library_item(tile)
         state = self.item_state
         if action == "favorite":
             favorite = not state.get(tile.id).favorite
@@ -294,19 +299,28 @@ class LibraryMixin:
             self._run_js("window.gn && window.gn.refresh()")
 
 
+    def _hide_library_item(self, tile: config.Tile) -> dict:
+        key = discovery.hidden_key(tile)
+        with self._state_lock:
+            if key not in self.settings["hidden_games"]:
+                self.settings["hidden_games"].append(key)
+        self._save()
+        return {"ok": True, "refresh": True,
+                "message": f"{tile.name} hidden. Restore hidden items from Utilities."}
+
     def remove(self, tile_id: str) -> dict:
+        tile_id = tile_id.removeprefix("recent:")
         tile = self._tile(tile_id)
         if tile is None:
-            return {"ok": False}
+            return {"ok": False, "message": "That item is not a saved shortcut."}
         pair = discovery.identity(tile)
         if pair and pair[0] in discovery.STORE_SOURCES and pair[0] in self._installed_sources:
-            key = discovery.identity_key(tile)
-            with self._state_lock:
-                if key not in self.settings["hidden_games"]:
-                    self.settings["hidden_games"].append(key)
-            self._save()
-            return {"ok": True, "message": "Hidden from library. Use Import games to restore."}
-        self.tiles.remove(tile)
+            return self._hide_library_item(tile)
+        with self._state_lock:
+            self.tiles.remove(tile)
+            key = discovery.hidden_key(tile)
+            if key in self.settings["hidden_games"]:
+                self.settings["hidden_games"].remove(key)
         if stock.is_stock(tile.id):
             if tile.id not in self.settings["hidden_stock"]:
                 self.settings["hidden_stock"].append(tile.id)

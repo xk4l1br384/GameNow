@@ -33,6 +33,11 @@ def identity_key(tile: config.Tile) -> str:
     return ":".join(pair) if pair else ""
 
 
+def hidden_key(tile: config.Tile) -> str:
+    # Store identity survives discovery and older imports with random IDs.
+    return identity_key(tile) or "tile:" + tile.id
+
+
 def path_key(path: str) -> str:
     return ntpath.normcase(ntpath.normpath(path))
 

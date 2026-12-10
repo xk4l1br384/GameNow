@@ -22,7 +22,7 @@ class AmbientMixin:
         line about it. Plex's Continue Watching joins in when linked."""
         now = time.time()
         slides = []
-        ranked = sorted(self.tiles, key=lambda t: -self._last_played(t))
+        ranked = sorted(self._visible_tiles(), key=lambda t: -self._last_played(t))
         for tile in ranked:
             image = self._art_uri(tile, "hero") or self._steam_art(tile, "hero")
             if not image:

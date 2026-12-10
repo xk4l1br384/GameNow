@@ -18,6 +18,19 @@ class SettingsMixin:
     def _run_action(self, action: str) -> dict:
         if preview_mode.blocked_setting(action):
             return {"message": "Unavailable in the isolated preview.", "refresh": False}
+        if action == "restorehidden":
+            if not self.settings["hidden_games"]:
+                return {"message": "No hidden items."}
+            return {"refresh": False, "confirm": {"title": "Restore hidden items?",
+                    "text": "All hidden games and apps will be shown again when available.",
+                    "yes": "Restore", "then": "action:restorehidden-confirm"}}
+        if action == "restorehidden-confirm":
+            with self._state_lock:
+                self.settings["hidden_games"] = []
+            self._save()
+            if self._start_threads:
+                threading.Thread(target=self._sync_installed_games, daemon=True).start()
+            return {"message": "Hidden items restored.", "refresh": True}
         if action == "syncgames":
             threading.Thread(target=self._sync_installed_games, daemon=True).start()
             return {"message": "Refreshing installed games in the background.", "refresh": False}

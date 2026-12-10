@@ -89,7 +89,7 @@ class RemoteMixin:
     def remote_library(self) -> dict:
         out = []
         for section in (sections.GAMES, sections.APPS):
-            for tile in sections.tiles_in(section, self.tiles):
+            for tile in sections.tiles_in(section, self._visible_tiles()):
                 item = self._item_fields(tile)
                 out.append({"id": tile.id, "name": tile.name, "section": section,
                             "category": item["category"], "lastPlayed": item["lastPlayed"]})
@@ -130,7 +130,7 @@ class RemoteMixin:
         return {"ok": True}
 
     def remote_launch(self, item_id: str) -> dict:
-        if self._tile(item_id) is None:
+        if not any(t.id == item_id for t in self._visible_tiles()):
             return {"ok": False, "message": "That game is not in GameNow any more."}
         if self.hidden or self.web_mode or self.launching is not None:
             return {"ok": False, "message": "Something is already running. Close it first (Menu, then Close)."}

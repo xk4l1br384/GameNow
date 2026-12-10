@@ -69,7 +69,7 @@
     const color = t.color || colors[i % colors.length];
     const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
-      id: t.id, kind: 'tile', name: t.name,
+      id: t.id, kind: 'tile', name: t.name, canRemove: t.kind !== 'steam',
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
@@ -124,13 +124,14 @@
 
   function state() {
     const items = { home: [], recent: [], games: [], apps: [], utilities: [], settings: [] };
-    tiles.forEach((t, i) => items[sectionOf(t)].push(item(t, i)));
-    items.recent = ['t3', 't2', 't4'].map((id) => tiles.find((t) => t.id === id)).filter(Boolean).map((t, i) => ({
+    tiles.forEach((t, i) => { if (!t.hidden) items[sectionOf(t)].push(item(t, i)); });
+    items.recent = ['t3', 't2', 't4'].map((id) => tiles.find((t) => t.id === id && !t.hidden)).filter(Boolean).map((t, i) => ({
       ...item(t, i + 1), id: 'recent:' + t.id, fixed: true, kicker: 'Recently played',
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
       { id: 'action:syncgames', kind: 'action', name: 'Refresh installed games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
+      { id: 'action:restorehidden', kind: 'action', name: 'Restore hidden items', subtitle: tiles.filter(t => t.hidden).length + ' hidden', kicker: 'Utility', glyph: '↺', color: '#69aeff' },
       { id: 'action:scanfolder', kind: 'action', name: 'Scan game folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
@@ -203,6 +204,8 @@
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id === 'action:restorehidden') return ok({ refresh: false, confirm: { title: 'Restore hidden items?', text: 'Show all hidden games and apps again.', yes: 'Restore', then: 'action:restorehidden-confirm' } });
+        if (id === 'action:restorehidden-confirm') { tiles.forEach(t => { t.hidden = false; }); return ok({ message: 'Hidden items restored.' }); }
         if (id === 'action:scanfolder') return ok({ open: 'scanfolder', refresh: false });
         if (id === 'action:import') return ok({ open: 'import', refresh: false });
         if (id === 'action:pick') return ok({ open: 'pick', refresh: false });
@@ -256,13 +259,14 @@
         const t = tiles.find((x) => x.id === id.replace(/^recent:/, ''));
         if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });
         const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+        if (action === 'hide') { t.hidden = true; return ok({ ok: true, message: t.name + ' hidden.', refresh: true }); }
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
         if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
         if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
       },
-      remove: (id) => { const i = tiles.findIndex((t) => t.id === id); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
+      remove: (id) => { const i = tiles.findIndex((t) => t.id === id.replace(/^recent:/, '')); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
         const i = tiles.findIndex((t) => t.id === id);
         if (i < 0) return ok({ ok: false, message: 'That item no longer exists.' });

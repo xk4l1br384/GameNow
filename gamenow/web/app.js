@@ -523,9 +523,9 @@
         if (r.refresh !== false) return load();
       });
     } else if (e.type === 'remove') {
-      openConfirm({ title: 'Remove game', yes: 'Remove',
+      openConfirm({ title: 'Remove shortcut', yes: 'Remove',
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
-      () => bridge().remove(e.id).then(load));
+      () => bridge().remove(e.id).then(r => { if (r && r.message) toast(r.message); return load(); }));
     } else if (e.type === 'move') {
       bridge().move(e.id, e.delta).then(load);
     } else if (e.type === 'options') {
@@ -1170,7 +1170,12 @@
       }
     }
     if (modal.movable) entries.push({ act: 'move', label: 'Move' });
-    if (modal.removable) entries.push({ act: 'remove', label: 'Remove', danger: true });
+    if (it && it.kind === 'tile') {
+      entries.push({ act: 'hide', label: 'Hide from library' });
+      if (it.canRemove === true || (it.canRemove == null && modal.removable)) {
+        entries.push({ act: 'remove', label: 'Remove shortcut', danger: true });
+      }
+    }
     entries.push({ act: 'close', label: 'Close' });
     return entries;
   }
@@ -1194,6 +1199,13 @@
       closeModal();
       st = NAV.reduce(st, 'startmove', navCtx()).state;
       return render();
+    }
+    if (entry.act === 'hide') {
+      const id = modal.id;
+      const name = modal.name;
+      return openConfirm({ title: 'Hide from library?', yes: 'Hide',
+        text: `Hide "${name}" from GameNow? It stays installed and you can restore it from Utilities.` },
+      () => bridge().item_action(id, 'hide').then(r => { if (r && r.message) toast(r.message); return load(); }));
     }
     if (entry.act === 'remove') {
       const name = modal.name;

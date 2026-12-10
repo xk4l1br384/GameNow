@@ -82,3 +82,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - ChatGPT builds publish tested executables to GitHub Releases as isolated prereleases, not the production latest release.
 
 - Automatic installed-store library sync, metadata retention, manual refresh and local drive/folder candidate scanning. Local games appear in Games; Steam portrait artwork fallback.
+
+- Fix likely lingering process after Exit by closing cached auxiliary WebViews and stopping input. Compact bottom Control Centre, inline telemetry, persistent Hide from library and Remove shortcut from X options; restore hidden items in Utilities.

@@ -110,3 +110,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] ChatGPT release assets include renamed exe, hash and packaged self-test. Verify prerelease flag, unique `chatgpt-` tag, and existing production latest release unchanged.
 
 - [ ] Start with installed Steam/Epic/GOG games; compare Games and Jump Back In, hide/restore utilities, uninstall/reinstall and refresh. Verify favourites/artwork retained. Scan local games folder/drive, select actual game EXEs, verify duplicate same-executable prevention and launch/return. Test inaccessible/partial scans and cancellation. No execution during scan.
+
+- [ ] Open/dismiss Control Centre, then quit via Settings; verify both PyInstaller processes disappear and immediate relaunch succeeds. Repeat with Alt+F4 on main window and after opening/closing website. Ensure returning from a game still works and external apps aren't killed. Check compact dock at 720p/1080p/4K and larger text, volume/output row fully reachable. Hide Framepacer from Jump Back In; ensure absent from Games/Home after refresh/restart. Restore hidden items; remove manual app shortcut without deleting app.
