@@ -151,7 +151,11 @@ class LibraryMixin:
             subtitle, description, kicker = "Program", tile.target, "Program"
         if tile.id == "stock-plex":
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
-        portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
+        if self._installed(tile) is False:
+            # Kept with its history; Steam offers to install it when it's started.
+            subtitle, kicker = "Not installed", f"{kicker} · Not installed"
+        grid = self._art_uri(tile, "grid")
+        portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not grid else None
         return {
             "id": tile.id, "kind": "tile", "name": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
@@ -159,7 +163,7 @@ class LibraryMixin:
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
             "icon": portrait or self._tile_icon(tile),
             # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
-            "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
+            "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None or grid is not None,
             "hero": self._art_uri(tile, "hero") or self._steam_art(tile, "hero"),
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
@@ -169,8 +173,9 @@ class LibraryMixin:
         """Registry fields the page can use (category shelves, favourites, controller hints)."""
         item = self.registry.item(tile, self.item_state.get(tile.id))
         pair = discovery.identity(tile)
-        # Only Steam history can create an unsaved tile; all store entries use Hide.
-        can_remove = not (pair and pair[0] in discovery.STORE_SOURCES)
+        # While store games are added automatically, removing one would only bring it back:
+        # those offer Hide instead.
+        can_remove = not (pair and pair[0] in discovery.STORE_SOURCES and self.settings["auto_add_games"])
         return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
                 "canRemove": can_remove,
                 "controllerSupport": item.controller_support, "favorite": item.is_favorite,
@@ -246,10 +251,10 @@ class LibraryMixin:
         for appid, stamp in self._steam_played.items():
             if "steam:" + appid in self.settings["hidden_games"]:
                 continue
-            if "steam" in self._installed_sources and appid not in self._installed_sources["steam"]:
-                continue
             tile = steam_tiles.get(appid)
             if tile is None:
+                if "steam" in self._installed_sources and appid not in self._installed_sources["steam"]:
+                    continue
                 name = self._steam_names.get(appid)
                 if not name:
                     continue   # not installed, so it cannot start straight away
@@ -318,7 +323,7 @@ class LibraryMixin:
         if tile is None:
             return {"ok": False, "message": "That item is not a saved shortcut."}
         pair = discovery.identity(tile)
-        if pair and pair[0] in discovery.STORE_SOURCES and pair[0] in self._installed_sources:
+        if pair and pair[0] in discovery.STORE_SOURCES and self.settings["auto_add_games"]:
             return self._hide_library_item(tile)
         with self._state_lock:
             self.tiles.remove(tile)

@@ -20,23 +20,26 @@ class ImportMixin:
     """Adding things: Import games (Steam, Epic, GOG, RetroArch), Add game, the program picker."""
 
     def _visible_tiles(self) -> list[config.Tile]:
-        """Keep stored metadata; filter unavailable store and scanned local games."""
+        """Every saved tile except the ones the player hid. A store game that isn't installed
+        stays (its favourite, play time and shelf are kept) and is marked "Not installed"."""
         hidden = set(self.settings["hidden_games"])
-        snapshot = self._installed_sources
-        visible = []
-        for tile in self.tiles:
-            if discovery.hidden_key(tile) in hidden:
-                continue
-            pair = discovery.identity(tile)
-            if pair:
-                source, key = pair
-                if source in snapshot and key not in snapshot[source]:
-                    continue
-            visible.append(tile)
-        return visible
+        return [t for t in self.tiles if discovery.hidden_key(t) not in hidden]
 
-    def _sync_installed_games(self) -> None:
-        """Background store discovery. Never delete saved records or artwork."""
+    def _installed(self, tile: config.Tile) -> bool | None:
+        """True or False for a store or scanned game once a library sync has looked; None when
+        unknown (not a store game, or that store couldn't be read)."""
+        pair = discovery.identity(tile)
+        if not pair:
+            return None
+        known = self._installed_sources.get(pair[0])
+        return None if known is None else pair[1] in known
+
+    def _sync_installed_games(self, add_new: bool | None = None) -> None:
+        """Note which saved store games are installed. Adds newly installed ones only when the
+        player asks (Refresh installed games) or turned on Settings → Add new games automatically.
+        Never deletes saved records or artwork."""
+        if add_new is None:
+            add_new = bool(self.settings["auto_add_games"])
         if self.safe_mode or self._shutdown.is_set() or not self._discovery_lock.acquire(blocking=False):
             return
         try:
@@ -50,26 +53,26 @@ class ImportMixin:
                     elif source == "gog":
                         tiles = [t for t in tiles if discovery.is_file(t.target)]
                     updates[source] = {discovery.identity(t)[1] for t in tiles}
-                    found.extend(tiles)
+                    found.extend(t for t in tiles if not discovery.is_tool(t))
                 except Exception as exc:
                     log.write(f"library sync: {source} scan failed: {exc}")
-            local = {t.id for t in list(self.tiles)
-                     if t.id.startswith("local-") and discovery.is_file(t.target)}
+            updates["local"] = {t.id for t in list(self.tiles)
+                                if t.id.startswith("local-") and discovery.is_file(t.target)}
             added = []
             with self._state_lock:
                 if self._shutdown.is_set():
                     return
-                hidden = set(self.settings["hidden_games"])
-                have = {discovery.identity_key(t) for t in self.tiles}
-                for tile in found:
-                    key = discovery.identity_key(tile)
-                    if key and key not in hidden and key not in have:
-                        self.tiles.append(tile)
-                        have.add(key)
-                        added.append(tile)
-                snapshot = dict(self._installed_sources)
-                snapshot.update(updates)
-                snapshot["local"] = local | {t.id for t in self.tiles if t.id.startswith("local-") and t.id not in self._installed_sources.get("local", set()) and discovery.is_file(t.target)}
+                if add_new:
+                    hidden = set(self.settings["hidden_games"])
+                    have = {discovery.identity_key(t) for t in self.tiles}
+                    for tile in found:
+                        key = discovery.identity_key(tile)
+                        if key and key not in hidden and key not in have:
+                            tile.color = self._next_color()
+                            self.tiles.append(tile)
+                            have.add(key)
+                            added.append(tile)
+                snapshot = {**self._installed_sources, **updates}
                 changed = snapshot != self._installed_sources
                 self._installed_sources = snapshot
             if added:
@@ -77,6 +80,8 @@ class ImportMixin:
                 for tile in added:
                     self._queue_icon(tile)
                     self._queue_art(tile)
+                names = ", ".join(t.name for t in added[:3]) + (f" and {len(added) - 3} more" if len(added) > 3 else "")
+                self._toast(f"Added {names}.")
             if changed or added:
                 self._run_js("window.gn && window.gn.refresh()")
             log.write(f"library sync: {len(added)} new installed game(s)")
@@ -118,9 +123,8 @@ class ImportMixin:
             self._folder_candidates = {}
             self._folder_token = ""
             if added and "local" in self._installed_sources:
-                snapshot = dict(self._installed_sources)
-                snapshot["local"] = set(snapshot["local"]) | {t.id for t in added}
-                self._installed_sources = snapshot
+                self._installed_sources = {**self._installed_sources,
+                                           "local": self._installed_sources["local"] | {t.id for t in added}}
         if added:
             self._save()
             for tile in added:

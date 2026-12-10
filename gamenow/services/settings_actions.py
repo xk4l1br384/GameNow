@@ -30,8 +30,15 @@ class SettingsMixin:
                 threading.Thread(target=self._sync_installed_games, daemon=True).start()
             return {"message": "Hidden items restored.", "refresh": True}
         if action == "syncgames":
-            threading.Thread(target=self._sync_installed_games, daemon=True).start()
-            return {"message": "Refreshing installed games in the background.", "refresh": False}
+            threading.Thread(target=self._sync_installed_games, args=(True,), daemon=True).start()
+            return {"message": "Looking for newly installed games…", "refresh": False}
+        if action == "autoadd":
+            with self._state_lock:
+                self.settings["auto_add_games"] = not self.settings["auto_add_games"]
+            self._save()
+            if self.settings["auto_add_games"] and self._start_threads:
+                threading.Thread(target=self._sync_installed_games, daemon=True).start()
+            return {}
         if action == "scanfolder":
             return {"open": "scanfolder", "refresh": False}
         if action == "import":

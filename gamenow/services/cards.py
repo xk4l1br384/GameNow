@@ -19,7 +19,7 @@ class CardsMixin:
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
-               "action:dynamicbg": "dynamicbg"}
+               "action:dynamicbg": "dynamicbg", "action:autoadd": "autoadd"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -48,7 +48,8 @@ class CardsMixin:
                  "color": "#1a9fff"},
                 {"id": "action:syncgames", "kind": "action", "name": "Refresh installed games",
                  "subtitle": "Steam, Epic, GOG", "kicker": "Utility", "glyph": "\u21BA",
-                 "description": "Find newly installed store games and hide unavailable ones without deleting settings.",
+                 "description": "Adds games installed through Steam, Epic or GOG since you last looked. "
+                                "Games you hid stay hidden; uninstalled games are marked, not removed.",
                  "color": "#1a9fff"},
                 {"id": "action:restorehidden", "kind": "action", "name": "Restore hidden items",
                  "subtitle": f"{len(self.settings['hidden_games'])} hidden", "kicker": "Utility", "glyph": "↺",
@@ -217,6 +218,12 @@ class CardsMixin:
                             "(opens in Microsoft Edge). Website: the regular YouTube site inside "
                             "GameNow. GameNow uses the website by itself if Edge is missing.",
              "color": "#ff0000"},
+            {"id": "action:autoadd", "kind": "action", "name": "Add new games automatically",
+             "subtitle": "On" if self.settings["auto_add_games"] else "Off", "kicker": "Setting",
+             "glyph": "\u21BB",
+             "description": "Games you install through Steam, Epic or GOG are added when GameNow starts "
+                            "and after you play. Off: add them with Import games or Refresh installed games.",
+             "color": "#1a9fff"},
             {"id": "action:systems", "kind": "action", "name": "Emulator shelves",
              "subtitle": "On" if self.settings["system_shelves"] else "Off", "kicker": "Setting",
              "glyph": "\u25A4",

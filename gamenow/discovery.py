@@ -19,6 +19,16 @@ SKIP_EXES = re.compile(r"^(?:unins\d*|uninstall.*|setup.*|install.*|update.*|vcr
                        r"easyanticheat.*|battleye.*|beservice.*|helper.*|reporter.*)\.exe$", re.I)
 
 
+# Steam installs these alongside games; they are tools, never added automatically.
+STEAM_TOOLS = {"228980", "1007", "250820", "1070560", "1391110", "1628350", "1826330", "2180100",
+               "858280", "961940", "1054830", "1113280", "1245040", "1420170", "1493710", "1580130",
+               "1887720", "2348590", "2805730"}
+
+
+def is_tool(tile: config.Tile) -> bool:
+    return tile.kind == config.STEAM and tile.target in STEAM_TOOLS
+
+
 def identity(tile: config.Tile) -> tuple[str, str] | None:
     if tile.kind == config.STEAM:
         return "steam", tile.target

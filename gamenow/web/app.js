@@ -170,7 +170,7 @@
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
-    ['Apps and media', ['plex', 'pocketcasts', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
+    ['Apps and media', ['plex', 'pocketcasts', 'youtubetv', 'edgeweb', 'autoadd', 'systems', 'sgdb', 'restore']],
     ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'exit']],
   ];
   function groupSettings(list) {
