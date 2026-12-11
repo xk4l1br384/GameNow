@@ -1,14 +1,14 @@
 # GameNow - Obsidian development guide
 
-GameNow is the parent brand and repository name. GameNow - Obsidian is its controller-first Windows gaming and entertainment product. GameNow - Delta is a possible future mobile companion outside active development. Older model names identify historical builds and delivery infrastructure. These instructions govern the currently authorized isolated delivery line of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the current development operating guide.
+GameNow is the parent brand and repository name. GameNow - Obsidian is its controller-first Windows gaming and entertainment product. GameNow - Delta is a possible future mobile companion outside active development. Older model names identify historical builds and delivery infrastructure. These instructions govern the currently authorized isolated delivery line of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the current development operating guide. It is the authoritative repository instruction file for all coding agents.
 
 ## Recover context at the start of every session
 
-1. Verify the checkout is `xk4l1br384/GameNow`, check local changes, and verify the current commit and authorized remote tip of `ui-obsidian-chatgpt`.
-2. Read AGENTS.md and HANDOFF.md.
-3. Review KNOWN_ISSUES.md and ROADMAP.md.
-4. Inspect recent commits and relevant pull requests on the authorized delivery line.
-5. Identify unfinished work, validation gaps and approvals before starting implementation.
+1. Verify the checkout is `xk4l1br384/GameNow`. Record the local branch and commit, inspect tracked and untracked changes, and verify the current authorized remote tip of `ui-obsidian-chatgpt`.
+2. Read AGENTS.md and HANDOFF.md from the verified baseline.
+3. Review KNOWN_ISSUES.md and ROADMAP.md, then inspect recent commits, relevant PRs and validation evidence on the authorized delivery line.
+4. Identify unfinished work and the next owner-approved assignment before starting implementation. Roadmap priority alone grants no authorization. Recover context from the repository and current assignment.
+5. Use the [session-start template](docs/development/session-start.md) to capture the baseline and blockers when handing off or resuming work.
 
 ## Ownership and delivery
 
@@ -33,8 +33,9 @@ GameNow is the parent brand and repository name. GameNow - Obsidian is its contr
 ## Safety and implementation
 
 - Use `GameNowObsidianPreview.pyw` for the current isolated build. Preserve `%APPDATA%\GameNow-Preview`, its existing mutex and the co-running preflight. Never install this build as the Windows shell or run it alongside another launcher or supervisor.
-- Preserve current startup, shell, updater, supervisor and phone-remote isolation. Interactive system controls exist and require the existing safety checks. Never bypass Windows security, DRM, confirmations, or display reversion. Keep secrets and owner data out of logs, commits and test fixtures.
+- Preserve current startup, shell, updater, supervisor and phone-remote isolation. Interactive system controls exist and require the existing safety checks. Never bypass UAC, Defender, SmartScreen, DRM, confirmations, or display reversion. Avoid undocumented registry keys. Keep secrets and owner data out of logs, commits and test fixtures.
 - Reuse the service mixins, bounded discovery and atomic config writes. Preserve dependency hashes and avoid new dependencies. Keep the exact `PageApi` and `MenuApi` allow-lists tested. Website windows get no bridge. Actions should resolve and validate stable IDs server-side before acting.
+- Route persistent writes through `safeio` and secrets through `secret.protect` and `secret.reveal`. Use `log.write` and omit passwords and network names. Prefer existing `activate` actions to new bridge methods. When the bridge or Utilities action set changes, update the exact contract tests in `tests/test_web_api.py`.
 - Use existing CSS tokens, navigation reducers and UI components. Test focus and visibility across 720p and 1080p or larger, including larger text and high contrast when changing layouts.
 
 ## Assign, verify and document
@@ -56,3 +57,7 @@ python -m http.server 3000 --bind 127.0.0.1 --directory gamenow/web
 Use `/preview.html?boot=off` and `/menu-preview.html` for simulated UI. For real page contracts, serve `index.html` with a fake bridge backed by `Api(config_path=<temporary path>, start_threads=False)`. Isolate profile files in tests and mock Windows or destructive calls. Report Linux, browser, Windows CI and physical testing separately.
 
 Every completed development milestone must update HANDOFF.md and CHANGELOG.md before review. Update VALIDATION.md for changed behavior, ARCHITECTURE.md for changed contracts or components, DECISIONS.md for new or superseding decisions, KNOWN_ISSUES.md for remaining or closed issues, and ROADMAP.md when priorities or status change. Include exact revision, test results, pending work and release links when verified.
+
+## Complete a milestone
+
+Before requesting review, inspect the final diff for scope, security and regressions. Run the applicable tests and record commands, results, skips and unrun checks. Record the exact branch, commit and PR, changed files and components, CI and release status, security and regression risks, documentation changes, remaining blockers and exact next steps. Use the [session-handoff template](docs/development/session-handoff.md). A verified code change, passing CI, a published artifact and an owner playtest are separate outcomes.

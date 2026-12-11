@@ -76,7 +76,7 @@ Notes:
 
 ## Updating GameNow
 
-GameNow can update itself. Every push to the branch publishes a GitHub Release with the new `GameNow.exe`.
+For current GameNow - Obsidian builds, use the verified prerelease in [HANDOFF.md](HANDOFF.md) and the manual playtest procedure in [VALIDATION.md](VALIDATION.md). The automatic update and recovery details below describe the legacy `GameNow.exe` installation.
 
 - **Settings → Update GameNow** checks for a newer build, downloads it, checks its SHA-256, and restarts GameNow on the new version. A release without a checksum is refused.
 - Releases are numbered (`build-<number>-<commit>`): only a higher number is offered, so an update never goes backwards.
@@ -224,7 +224,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `CHANGELOG.md` | What changed, build by build |
 | `docs/reviews/` | The independent code reviews behind milestones 18–39 |
 | `VALIDATION.md` | Checklist for trying each feature on the PC and TV |
-| `HANDOFF.md`, `CLAUDE.md`, `AGENTS.md` | Notes for AI coding sessions working on GameNow |
+| `AGENTS.md`, `HANDOFF.md` | Authoritative development instructions and the current session handoff |
 
 **Games library:** Obsidian shows games in a portrait grid with a compact selection header. Up from the first row reaches Search, Sort and All games / Favourites only; Up again reaches the section tabs. Sort cycles My order, A–Z, Recently played and Most played. LT/RT skip two rows; X opens options. Move is available only in My order with All games. Apps use square artwork. Sorting and filtering are session-only.
 
