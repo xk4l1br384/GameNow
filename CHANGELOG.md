@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Added a test-only Windows pull request workflow for the authorized Obsidian delivery branch. It runs hash-locked Python and Node test suites under a read-only token and publishes no artifacts or releases.
+
 - Recorded the Phase C communication bridge feasibility findings, dispatch safeguards and remaining validation. Updated the handoff to reflect the merged session procedures and established issue queue.
 
 - Made AGENTS.md authoritative for all coding agents, archived the superseded instructions and added reusable session-start and milestone handoff templates.
