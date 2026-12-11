@@ -22,6 +22,22 @@ class DiscoveryTests(unittest.TestCase):
             self.assertTrue(all(sections.section_of(t) == sections.GAMES for t in candidates))
             self.assertTrue(discovery.scan_folder(root, max_entries=1)[1])
 
+    def test_games_shelf_reports_installation_missing_after_provider_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
+            game = config.Tile(config.STEAM, "Example", "620", id="steam-620")
+            api.tiles.append(game)
+
+            def missing():
+                games = api.state()["items"]["games"]
+                return next(item for item in games if item["id"] == game.id)["installationMissing"]
+
+            self.assertIs(missing(), False)
+            api._installed_sources["steam"] = set()
+            self.assertIs(missing(), True)
+            api._installed_sources["steam"].add("620")
+            self.assertIs(missing(), False)
+
     def test_sync_preserves_saved_steam_shortcuts_and_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
