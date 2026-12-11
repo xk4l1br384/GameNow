@@ -25,11 +25,15 @@ Step 5 is complete. PR #5 merged to `ui-obsidian-chatgpt` at `00c618afd14807ed15
 
 Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Application branding and branch migration remain future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
 
-## Step 15 — Pre-merge Windows validation
+## Delivery protection and owner approval
 
-Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obsidian-chatgpt`, with no bypass actors. It requires a PR and blocks force pushes and branch deletion. At verification it required zero approvals and listed no required status checks. Owner-only merge enforcement has not been established.
+The repository owner merged PR #15 to `ui-obsidian-chatgpt` at `0ebec350278196089a820fedf796a009d36d8067`. The final implementation run passed the hash-locked dependency install and both suites on Windows. The owner reported that this was a successful interactive, owner-approved merge. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853568010)
 
-Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. The first run on PR #15 passed dependency installation and both suites at head `0bc70d4d86f9741cf76c3fa1d185686631ef798b`. Check the PR for the latest revision’s result. The ruleset does not require this check yet. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [First Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853228992) The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
+Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active. It requires PRs and the **Obsidian Windows Validation** check from GitHub Actions (integration `15368`), with strict up-to-date validation, zero required approving reviews and no bypass actors. It also blocks force pushes and branch deletion. The owner retains final merge approval. GitHub enforcement that only the owner can merge is pending. [Ruleset](https://github.com/xk4l1br384/GameNow/rulesets/29310022) · [Validation](VALIDATION.md#pre-merge-windows-ci)
+
+## Step 18 — End-to-end infrastructure validation
+
+The owner reported a successful mobile test notification and that permanent approval monitoring was configured. Those prior setup results do not establish delivery or approval handling for a live PR. GN-INFRA-018 uses a docs-only PR to observe the mandatory check and GitHub merge eligibility. Capture the base and head SHAs and check transitions on the PR. Then leave the PR open for ChatGPT technical review, Dotto independent review and explicit owner approval through the mobile workflow. Live notification delivery, approval against the exact reviewed revision and owner-only merge enforcement remain outstanding. [Validation procedure](VALIDATION.md#live-owner-approval-validation)
 
 ## Resume in this order
 
