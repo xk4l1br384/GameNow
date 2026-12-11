@@ -1,6 +1,6 @@
-# ChatGPT Edition handoff
+# GameNow Obsidian handoff
 
-Start with [AGENTS.md](AGENTS.md). Use `ui-obsidian-chatgpt` as the delivery base and a feature branch for changes.
+Start with [AGENTS.md](AGENTS.md). GameNow is one product. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
 ## Current baseline
 

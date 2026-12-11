@@ -1,12 +1,16 @@
-# GameNow Obsidian — ChatGPT Edition
+# GameNow Obsidian — development guide
 
-These instructions apply to all agents working on the independent ChatGPT edition of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the edition's operating guide.
+GameNow Obsidian is one controller-first Windows gaming and entertainment product. These instructions govern the currently authorized isolated delivery line of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the edition's operating guide.
 
 ## Ownership and delivery
 
-- The owner sets direction, authorizes delivery, and performs physical Windows, TV, and controller playtesting. ChatGPT leads architecture and scope. Codex implements and tests. Dotto independently reviews the diff, risk, and evidence. Record review and owner results only when received.
+- The owner sets direction, approves major product and architecture changes, authorizes delivery and provides physical Windows, TV and controller playtesting.
+- ChatGPT leads development, design, architecture and roadmap planning. It investigates issues, prepares bounded implementation assignments, implements when appropriate, and reviews significant changes before release when practical.
+- Codex implements and tests milestones, resolves integration issues, prepares PRs and validated builds, and updates the durable record with results and exact blockers.
+- Claude independently reviews architecture, security and implementation. Gemini researches alternatives and reviews technical choices. Both may implement when authorized. Dotto independently reviews quality, security, architecture, performance and regressions. Evaluate findings on evidence and technical merit.
 - Fetch the current `ui-obsidian-chatgpt` tip, check for local edits, and create a feature branch from that tip. Use the existing cloud checkout. Open PRs only against `ui-obsidian-chatgpt`. Keep them unmerged until authorized and respect GitHub review and status requirements.
-- Keep `main`, Claude's branches, and production release operations outside this workflow. Never push to them, use them as merge sources, or run their release workflows.
+- Preserve legacy branches and releases. Keep `main`, Claude's branches and production release operations outside the current workflow. Never force-push, overwrite unrelated work, automatically merge legacy implementations or delete branches without explicit approval.
+- The target unified structure is `main` for stable releases, `develop` for active development and playtesting, and `feature/*`, `fix/*` and `docs/*` for scoped work. This is a proposal. Continue using `ui-obsidian-chatgpt` until the owner approves and validates migration.
 - The ChatGPT delivery workflow can publish a prerelease after a qualifying push to `ui-obsidian-chatgpt`. Keep documentation-only PRs on feature branches for review. When delivery is authorized, verify the exact merge SHA, Windows workflow, packaged self-test, independent prerelease and downloadable checksum.
 
 ## Product requirements
@@ -15,6 +19,7 @@ These instructions apply to all agents working on the independent ChatGPT editio
 - Group Utilities into Game library, Artwork & captures, and System & activity. Use at most five cards across, fewer on narrow layouts, and support vertical controller movement. Give refresh, restore and scan distinct icons.
 - Respect user-defined categories across library views and display aliases across refreshes and restarts. Keep stable shortcut identity, launch targets, artwork, favourites and history. Explicit Hide remains independent of installation availability.
 - Keep manual and offline entries visible. Availability detection is separate from persistence. Automatic importing is per-profile and opt-in. Manual import remains available.
+- Keep Surprise Me on Home. Preserve accepted layouts, artwork proportions and the distinctive Obsidian identity. Prioritize responsiveness and couch-distance readability.
 - Confirm Exit GameNow from Prism Power and reuse the complete launcher shutdown path. Close GameNow-owned windows and stop input handling while leaving unrelated apps and games running.
 
 ## Safety and implementation
@@ -24,7 +29,13 @@ These instructions apply to all agents working on the independent ChatGPT editio
 - Reuse the service mixins, bounded discovery and atomic config writes. Preserve dependency hashes and avoid new dependencies. Keep the exact `PageApi` and `MenuApi` allow-lists tested. Website windows get no bridge. Actions should resolve and validate stable IDs server-side before acting.
 - Use existing CSS tokens, navigation reducers and UI components. Test focus and visibility across 720p and 1080p or larger, including larger text and high contrast when changing layouts.
 
-## Verify and document
+## Assign, verify and document
+
+Before implementation, check the current branch, relevant PRs, existing behavior and regression risks. Write assignments with scope, authorized branch, affected components, acceptance tests, safety restrictions and deliverables. Use High reasoning effort for substantial coding when available. Where direct assignment is unavailable, provide a copy-ready assignment. Report submission, progress and completion only when verified.
+
+For releases, record the included changes, exact commit and PRs, test outcomes, CI link, verified download when available, and outstanding manual checks. Keep implementation, local tests, CI, packaging, publication and physical playtesting distinct. Tests must mock shutdown, restart, sleep, network disruption and other destructive effects. Address failing checks before integration.
+
+GitHub is the authoritative development record. Recover current repository state before relying on conversation history. Keep handoffs anchored to commits, PRs, decisions, unresolved issues and exact next actions.
 
 Use Python 3.12, Node and headless Chromium with Playwright for browser smoke tests. From the checkout:
 

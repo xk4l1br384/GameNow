@@ -16,6 +16,18 @@ The independent Obsidian prerelease includes Prism and Media, grouped Utilities,
 
 Dotto independently reviews each milestone. Update the documentation before seeking delivery approval.
 
+## Long-term product direction
+
+| Phase | Direction |
+|---|---|
+| Foundation and reliability | Stable shutdown, controller navigation, game discovery and categorization, persistent offline entries, optional importing and repeatable releases. |
+| Premium interface | TV-readable Prism, artwork and grid polish, accessibility, customization, custom shelves and measured responsiveness. |
+| Intelligent game library | Store and local integration, search, recommendations, Surprise Me, play time, history, favourites and storage management. |
+| Entertainment hub | Universal Now Playing, Windows media sessions, controller-friendly Plex and supported streaming. Use supported authentication and delegated playback, with DRM safeguards intact. |
+| Complete gaming environment | App switching, downloads, captures, notifications, controller management, profiles and owner-approved Windows integration and recovery. |
+
+The owner's latest approved priorities govern sequencing. Repository consolidation and any broader system integration require separate approval and validation.
+
 ## Deferred decisions
 
 - Code signing and key custody (D-43).

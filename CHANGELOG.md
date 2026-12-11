@@ -4,6 +4,8 @@ ChatGPT delivery entries are newest first. Record completed milestones under Unr
 
 ## Unreleased
 
+- Record the unified GameNow product direction, contributor roles and proposed branch structure while preserving the currently authorized delivery line.
+
 - Consolidated the ChatGPT Edition development guide, handoff, architecture and playtest checklist.
 
 ## 2026-12-11 — ChatGPT playtest prerelease
