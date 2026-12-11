@@ -16,6 +16,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 - Consolidated the development guide, handoff, architecture and playtest checklist.
 
+- Removed the model badge from the top-left header. The GameNow icon and wordmark, preview data isolation, executable name and release identifiers are unchanged.
+
 ## 2026-12-11 — GameNow Obsidian - ChatGPT (published prerelease)
 
 Commit `0e33e949c50d4eeb957d820758a4de40cd51feef`. Windows CI and packaged self-test passed. Physical validation is tracked in VALIDATION.md. [CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781) · [Prerelease](https://github.com/xk4l1br384/GameNow/releases/tag/chatgpt-48695911781-0e33e94)
