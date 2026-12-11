@@ -45,3 +45,7 @@ The owner reported that Power → Desktop hid the launcher and left its process 
 Earlier Obsidian design and foundation milestones are indexed in [CHANGELOG.md](CHANGELOG.md) and [DECISIONS.md](DECISIONS.md). Original reviews and finding IDs live in [docs/reviews/](docs/reviews/). Legacy branch instructions in older documents describe historical work.
 
 The [pre-consolidation documentation at the verified delivery commit](https://github.com/xk4l1br384/GameNow/tree/0e33e949c50d4eeb957d820758a4de40cd51feef) preserves the original session notes, legacy architecture details and historical checklists.
+
+## Header branding polish
+
+The top-left header displays the GameNow icon and wordmark without the model badge. This is a visual-only change; the internal preview flag, data isolation, executable filename and release workflow are unchanged. Verify the PR check and resulting executable before Windows playtesting.
