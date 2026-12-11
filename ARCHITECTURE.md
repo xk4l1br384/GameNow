@@ -141,7 +141,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
 
 `services/importing.py` refreshes Steam/Epic/GOG availability at startup, after return and on explicit refresh. It publishes detection snapshots independently of saved records. New store records are appended only with the auto-import setting on. Manual import uses a checklist. Local folder scanning is bounded and skips links and common support executables. User selection is required.
 
-`_visible_tiles` applies explicit Hide. Effective categories drive Games/Apps placement and reordering. The item store keeps aliases, categories, favourites and history keyed by stable ID. `PageApi.rename_item` resolves an existing shortcut and validates display text before saving an alias. Artwork and launch targets continue to derive from the original record. Availability labels do not affect saved visibility. The current Surprise Me projection still lacks an availability predicate.
+`_visible_tiles` applies explicit Hide. Effective categories drive Games/Apps placement and reordering. The item store keeps aliases, categories, favourites and history keyed by stable ID. `PageApi.rename_item` resolves an existing shortcut and validates display text before saving an alias. Artwork and launch targets continue to derive from the original record. Availability labels do not affect saved visibility. Surprise Me excludes Games tiles whose `installationMissing` field is explicitly true.
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
 

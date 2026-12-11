@@ -2,6 +2,12 @@
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
+## Issue #11 local pilot
+
+On GAMENOW-DEV, branch `pilot/issue-11-surprise-me` at base `3ae113ccbbb5b45fada5d4188a701be8363aa3bb` has a local change for review. The Games tile payload exposes `installationMissing`. Home's Surprise Me picker excludes a title while that flag is true and includes it again when detection recovers.
+
+Two picker regressions and one Python payload regression reproduced the defect before the fix. With temporary profile directories, `node --test (Get-ChildItem tests/js/*.test.js).FullName` passed 77/77. `.venv/Scripts/python.exe -m unittest discover -s tests` ran 498 tests, with 491 passes, six skips and the existing Windows Bluetooth failure in `test_bluetooth.KindTests.test_not_windows` (expected None, received an empty list). A headless Home shortcut check activated the production picker action and selected the detected game from two saved fixtures. Physical controller and WebView2 checks are pending. The patch is unstaged and unpublished.
+
 ## Verified delivery baseline
 
 Verified on 2026-12-11. The latest playable prerelease from the authorized delivery line points to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The published `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
@@ -39,7 +45,7 @@ The branding PR renames the preview window and menu and uses `GameNow-Obsidian-P
 
 1. Verify the live delivery SHA and the latest preview prerelease against its CI run (new `obsidian-preview-` tags, historical `chatgpt-` tags). Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
 2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
-3. Continue the library work in [ROADMAP.md](ROADMAP.md). Exclude known-unavailable games from Surprise Me without filtering saved library entries, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
+3. Continue the library work in [ROADMAP.md](ROADMAP.md). Review the local Surprise Me fix, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
 4. Have Dotto independently review each milestone. Record review, checks and next actions in the docs before seeking owner delivery authorization.
 
 ## Historical context
