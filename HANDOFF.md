@@ -29,7 +29,7 @@ Step 6 phases A and B are established. GitHub Issues is the durable development 
 
 Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obsidian-chatgpt`, with no bypass actors. It requires a PR and blocks force pushes and branch deletion. At verification it required zero approvals and listed no required status checks. Owner-only merge enforcement has not been established.
 
-Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. Check the implementation PR for its Windows run and result. A successful run and requiring that check in the ruleset are separate milestones. The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
+Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. The first run on PR #15 passed dependency installation and both suites at head `0bc70d4d86f9741cf76c3fa1d185686631ef798b`. Check the PR for the latest revision’s result. The ruleset does not require this check yet. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [First Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853228992) The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
 
 ## Resume in this order
 
