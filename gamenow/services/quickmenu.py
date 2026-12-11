@@ -186,7 +186,7 @@ class QuickMenuMixin:
                       ]})
         items += [
             ({"id": "exit", "label": "Exit GameNow", "icon": "\u21AA",
-              "confirm": "Exit GameNow? Running games and apps stay open."}
+              "confirm": "Exit GameNow and close its windows?"}
              if preview_mode.ENABLED else
              {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"}),
             {"id": "power", "label": "Power", "icon": "\u23FB", "hint": "Sleep, restart, shut down, lock",
