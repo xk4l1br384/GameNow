@@ -2,6 +2,20 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Pre-merge Windows CI
+
+`Validate Obsidian PR` runs on opening, reopening, updating or marking a PR ready for review against `ui-obsidian-chatgpt`. All file paths are covered, including docs-only changes. One GitHub-hosted `windows-latest` job installs Python 3.12 packages using `--require-hashes` and runs the existing Python and Node 24 LTS suites. Failed tests fail the job. New runs for the same PR cancel superseded runs. This job validates the source through tests. Executable packaging, release validation and physical playtesting have separate evidence.
+
+On the implementation PR, check **Obsidian Windows Validation** in the Checks tab. Confirm the run's event and base branch, current PR revision, completed dependency installation and result of both suites. Record the run URL and SHA. If GitHub requires approval before running the workflow, leave it pending and report the approval requirement.
+
+### Recommended ruleset configuration
+
+After a successful Windows run and owner review, add **Obsidian Windows Validation** to **Require status checks to pass** in **Obsidian - Delivery Protection** (ID `29310022`). Select **GitHub Actions** as the expected source where available. Keep the rule scoped to `ui-obsidian-chatgpt`, retain no bypass actors, and consider requiring the branch to be up to date so the result applies to the current merge base. Verify the rule and a docs-only PR after configuration. At Step 15 verification the ruleset required PRs, blocked force pushes and deletion, required zero approving reviews and had no required checks.
+
+A check name and app source identify the result but do not secure the workflow definition. A contributor who can change workflows, manifests, test discovery or tests could weaken what runs or report the same check name from another GitHub Actions job. Require trusted review of those paths and keep automated workers away from delivery writes, merge privileges and workflow administration. GitHub's separately managed required-workflow rules may provide stronger isolation where supported. PR enforcement and a required check alone do not establish owner-only merge authority. Verify repository roles and independent review gates before granting unattended write access.
+
+The validation workflow requests `contents: read`, disables checkout credential persistence and supplies no secrets to the tests. It uses the `pull_request` event and GitHub-hosted runners. Retain those limits for untrusted PR code.
+
 ## Verified automated baseline
 
 For commit `0e33e949c50d4eeb957d820758a4de40cd51feef`, Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium verified Utilities navigation, optional importing and X → Rename. Windows Actions passed both suites and the packaged executable self-test. The published artifact and checksum are recorded in [HANDOFF.md](HANDOFF.md). The physical checklist below remains open for this build. [Windows CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781)

@@ -178,6 +178,8 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 
 The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
 
+Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
+
 ### Compatibility identifiers
 
 | Identifier | Reason retained |

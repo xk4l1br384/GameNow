@@ -25,6 +25,12 @@ Step 5 is complete. PR #5 merged to `ui-obsidian-chatgpt` at `00c618afd14807ed15
 
 Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Application branding and branch migration remain future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
 
+## Step 15 — Pre-merge Windows validation
+
+Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obsidian-chatgpt`, with no bypass actors. It requires a PR and blocks force pushes and branch deletion. At verification it required zero approvals and listed no required status checks. Owner-only merge enforcement has not been established.
+
+Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. Check the implementation PR for its Windows run and result. A successful run and requiring that check in the ruleset are separate milestones. The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
+
 ## Resume in this order
 
 1. Verify the live delivery SHA and the latest `chatgpt-` prerelease against its CI run. Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
