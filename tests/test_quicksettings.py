@@ -127,8 +127,11 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(self.api, "_hardware_items", return_value=hardware), \
                 mock.patch.object(self.api, "_switch_items", return_value=[{"id": "switch", "arg": "123", "label": "Sample"}]):
             items = self._items()
-        for key in ("power", "connections", "resolution", "refresh", "hdr", "desktop", "switcher"):
+        for key in ("power", "connections", "resolution", "refresh", "hdr", "exit", "switcher"):
             self.assertIn(key, items)
+        self.assertNotIn("desktop", items)
+        self.assertEqual(items["exit"]["label"], "Exit GameNow")
+        self.assertTrue(items["exit"]["confirm"])
         self.assertEqual([c["arg"] for c in items["connections"]["children"]], ["wifi", "bluetooth"])
         self.assertTrue(all(c.get("confirm") for c in items["power"]["children"] if c["id"] != "lock"))
 

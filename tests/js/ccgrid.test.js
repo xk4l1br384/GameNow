@@ -114,3 +114,13 @@ test('Prism caret clamps to safe margins',()=>{
  assert.deepEqual(cc.anchor(980,400,1000,20),{left:580,caret:384});
  assert.deepEqual(cc.anchor(500,400,1000,20),{left:300,caret:200});
 });
+
+test('independent Power panel offers confirmed Exit GameNow, not Desktop', () => {
+  const exit = {id:'exit', label:'Exit GameNow', confirm:'Exit GameNow?'};
+  const groups = cc.dockGroups([{id:'power', children:[{id:'sleep'}, {id:'restart'}, {id:'shutdown'}, {id:'lock'}]}, exit]);
+  const power = groups.find(g => g.id === 'power');
+  assert.deepEqual(keys(power.rows), [['sleep','restart','shutdown','exit']]);
+  assert.equal(power.rows[0][3].item.confirm, 'Exit GameNow?');
+  assert.ok(!groups.some(g => cc.find(g.rows, 'desktop')));
+  assert.deepEqual(cc.move(power.rows, {r:0,c:2}, 'right'), {r:0,c:3});
+});

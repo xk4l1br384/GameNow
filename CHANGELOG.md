@@ -96,3 +96,8 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 
 ## ChatGPT: saved offline library shortcuts
 - Keep saved local, Epic and GOG games visible independently of installation detection; show a missing-installation label and fail cleanly for missing direct executables. Add regression coverage for favourites, recents, returning drives and explicit Hide. CI pending.
+
+
+## ChatGPT: owner playtest fixes
+- Replace Desktop with confirmed Exit GameNow in the independent Prism Power panel; reuse the established complete shutdown routine, retaining ordinary distribution's existing desktop escape. Keep game/app processes alive rather than explicitly closing them.
+- Route manually classified game shortcuts to Games, other categories to Apps; use effective categories consistently for reordering and remote grouping; retain identities, launch commands and history. Add Python and browser regression checks. Windows verification pending.

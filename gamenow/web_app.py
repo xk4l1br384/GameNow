@@ -83,7 +83,7 @@ def self_test(report: Path) -> int:
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
             check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
-                   ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "desktop"))
+                   ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "exit"))
                    and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
         else:
             check("bundled supervisor", lambda: supervision.bundled() is not None)

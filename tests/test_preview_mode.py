@@ -43,8 +43,9 @@ for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER
             for action in ("startup", "update", "shell", "shell-confirm", "remote-on", "safe-rollback", "profile-switch:x"):
                 self.assertIn("Unavailable", SettingsMixin()._run_action(action)["message"])
             for action in ("shutdown", "restart", "sleep", "lock", "kill", "close", "resolution",
-                           "refresh", "reskeep", "hdr", "switch", "open-page", "desktop", "volume"):
+                           "refresh", "reskeep", "hdr", "switch", "open-page", "exit", "volume"):
                 self.assertFalse(preview_mode.blocked_menu(action), action)
+            self.assertTrue(preview_mode.blocked_menu("desktop"))
             for action in ("theme", "wifi", "bluetooth", "bt-pair"):
                 self.assertFalse(preview_mode.blocked_setting(action), action)
 
@@ -67,7 +68,7 @@ for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER
         with patch.object(preview_mode, "ENABLED", True), \
              patch("gamenow.services.quickmenu.threading.Timer") as timer:
             menu = QuickMenuMixin()
-            for action in ("sleep", "restart", "shutdown", "lock", "desktop", "close", "kill"):
+            for action in ("sleep", "restart", "shutdown", "lock", "exit", "close", "kill"):
                 self.assertEqual(menu.menu_action(action), {})
                 timer.assert_called_with(0.05, menu._menu_do, args=(action,))
             self.assertEqual(menu.menu_action("open-page", "wifi"), {})

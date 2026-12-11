@@ -124,3 +124,8 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 
 ## ChatGPT: offline game persistence
 - [ ] Favourite and play a scanned local game, disconnect its drive, refresh library; the card and history remain, with an installation warning. Attempt launch, confirm reconnect message. Reconnect and refresh; launch succeeds and metadata remains. Repeat for GOG and check Epic handoff. Hide remains independent of availability.
+
+
+## ChatGPT: owner playtest regression checks
+- [ ] Power > Exit GameNow: cancel confirmation first, then confirm; check Task Manager for no GameNow process, relaunch successfully. Repeat from both inline and external menu; leave a harmless running app open to confirm it is not terminated. No Windows+D.
+- [ ] Existing manual executable shortcut with Shelf = Game appears in Games, not Apps; artwork, launch arguments, favourites and history persist. Cycle back to App and verify the reverse, then restore Game and restart. Reordering respects the chosen category.

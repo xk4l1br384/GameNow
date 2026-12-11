@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from gamenow.api import Api
-from gamenow import config, system
+from gamenow import config, preview_mode, system
 
 
 class ShutdownAndHideTests(unittest.TestCase):
@@ -36,6 +36,29 @@ class ShutdownAndHideTests(unittest.TestCase):
         with patch.object(self.api, "request_exit") as request:
             self.api.activate("action:exit")
         request.assert_called_once_with()
+
+    def test_prism_exit_uses_full_shutdown_instead_of_show_desktop(self):
+        api = self.api
+        api.window, api.menu, api._web = main, menu, web = Mock(), Mock(), Mock()
+        api.menu_open, api.web_mode, api._inline_menu = True, True, False
+        with patch.object(preview_mode, "ENABLED", True), \
+                patch.object(api, "_shell_on", return_value=False), \
+                patch.object(system, "repair_taskbar"), \
+                patch.object(system, "tap") as tap, \
+                patch.object(api, "_hide") as hide, \
+                patch.object(system, "kill_tree") as kill, \
+                patch("gamenow.api.threading.Timer", side_effect=lambda delay, fn: Mock(start=fn)):
+            self.assertIn("Unavailable", api.menu_action("desktop")["message"])
+            api._menu_do("exit")
+        self.assertTrue(api._shutdown.is_set())
+        self.assertFalse(api.menu_open)
+        self.assertFalse(api.web_mode)
+        main.destroy.assert_called_once()
+        menu.destroy.assert_called_once()
+        web.destroy.assert_called_once()
+        hide.assert_not_called()
+        tap.assert_not_called()
+        kill.assert_not_called()
 
     def test_hide_recent_only_steam_title_persists(self):
         api = self.api

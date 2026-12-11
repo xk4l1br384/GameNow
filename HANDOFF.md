@@ -87,3 +87,7 @@ The existing topmost WebView2 window now docks on the lower portion of the activ
 
 ## ChatGPT increment: saved offline games
 Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. Next: optional auto-import/provider filters, Prism readability. CI and real Windows hardware verification pending.
+
+
+## ChatGPT playtest fixes — 2026-12-10
+Owner tested build c3e6ff1 on Windows and reported two failures: Power > Desktop hid GameNow but left its process alive (relaunch refused), and a manually added Mario Kart World shortcut set to Game still appeared only in Apps. Fixes reuse Settings > Exit lifecycle with confirmation for the independent distribution; effective saved categories now determine library tabs, ordering, and remote library grouping. Existing shortcut identities and launch commands are retained. Regression tests added; full CI and repeat Windows validation pending. Codex's optional-import PR is independent; do not overwrite it.

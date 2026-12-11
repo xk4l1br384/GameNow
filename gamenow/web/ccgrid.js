@@ -9,7 +9,7 @@
 (function (root) {
   // Tile order: time-critical first, then the most used.
   const TILE_ORDER = ['reskeep', 'screenshot', 'refresh', 'resolution', 'connections', 'hdr', 'output',
-    'notices', 'mode', 'osk', 'power', 'desktop'];
+    'notices', 'mode', 'osk', 'power', 'desktop', 'exit'];
   const MEDIA_ORDER = ['prev', 'playpause', 'next'];
   const APP_ORDER = ['switcher', 'close', 'kill'];
 
@@ -72,7 +72,7 @@
     add('display','Display','resolution',[keep,res,display],keep.length ? 'reskeep' : 'refresh');
     add('connections','Network','connections',[children('connections')],'open-page:wifi');
     const power = children('power'), lock = power.filter(c => c.id === 'lock');
-    const desktop = row('desktop');
+    const desktop = row('desktop', 'exit');
     const rest = (items || []).filter(it => !used.has(it.id));
     // Lock and other existing secondary controls live in More, keeping Power a one-row ribbon.
     add('more','More','dot',layout(rest).concat(lock.length ? [lock] : []),null);
