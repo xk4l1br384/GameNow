@@ -31,10 +31,16 @@ Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obs
 
 Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. The first run on PR #15 passed dependency installation and both suites at head `0bc70d4d86f9741cf76c3fa1d185686631ef798b`. Check the PR for the latest revision’s result. The ruleset does not require this check yet. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [First Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853228992) The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
 
+## Games grid scroll fix ([#8](https://github.com/xk4l1br384/GameNow/issues/8))
+
+The feature branch starts at delivery commit `0ebec350278196089a820fedf796a009d36d8067`. Games navigation aligns a newly focused row to the top gutter when it needs to scroll, including the last row in a short, scrollable library. It does not change card dimensions, artwork fit, library data, or Utilities navigation.
+
+The optional Chromium regression fails on the baseline and passes with the fix at 720p and 1080p, with normal and larger text, using 8 and 150 mock games. Linux unit tests: 495 Python passed (one Windows-only skip) and 75 JavaScript passed. Review the PR for required Windows CI and exact revision. Packaging, publication, and a physical WebView2/TV/controller check are not part of this local validation.
+
 ## Resume in this order
 
 1. Verify the live delivery SHA and the latest `chatgpt-` prerelease against its CI run. Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
-2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
+2. Verify the Games clipping fix in real WebView2 with a controller on the owner's TV. Prism legibility remains a separate focused PR.
 3. Continue the library work in [ROADMAP.md](ROADMAP.md). Exclude known-unavailable games from Surprise Me without filtering saved library entries, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
 4. Have Dotto independently review each milestone. Record review, checks and next actions in the docs before seeking owner delivery authorization.
 
