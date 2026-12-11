@@ -4,7 +4,7 @@ Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository na
 
 ## Verified delivery baseline
 
-Verified on 2026-12-11. The delivery tip and latest prerelease from the authorized delivery line point to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The published `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
+Verified on 2026-12-11. The latest playable prerelease from the authorized delivery line points to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The published `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
 
 **Automated validation.** Windows CI passed the test suites, packaging and packaged self-test. The delivery session verified the downloaded executable against the published checksum. Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium exercised Utilities row limits and vertical movement, optional importing and X → Rename.
 
@@ -17,9 +17,11 @@ Verified on 2026-12-11. The delivery tip and latest prerelease from the authoriz
 - Manual Steam and non-Steam shortcuts, store discovery, bounded folder checklist, persistent offline entries and metadata, and optional automatic store import. Categories control library placement and aliases change only the displayed name.
 - Power → Exit GameNow uses complete launcher shutdown. Utilities groups have up to five cards per row, distinct refresh, restore and scan icons, and vertical controller navigation.
 
-## Open documentation work
+## Development process status
 
-PR #4 is the permanent development record for lead developer review. Branding implementation and any branch migration are separate future work. The currently published executable, app-data directory, release workflow and delivery ref still use their historical identifiers. [Documentation PR](https://github.com/xk4l1br384/GameNow/pull/4)
+Step 4 is complete. PR #4 merged to `ui-obsidian-chatgpt` at `65d327b93a8df508027544411f0def7f9c648ab3`. The merge changed only documentation and triggered no workflow runs. The published build above is still the playable baseline. [Documentation PR](https://github.com/xk4l1br384/GameNow/pull/4)
+
+Step 5 prepares the permanent session procedures in AGENTS.md and the [session-start](docs/development/session-start.md) and [session-handoff](docs/development/session-handoff.md) templates. It awaits lead developer review. Step 6 requires separate approval. Application branding and branch migration remain future work.
 
 ## Resume in this order
 

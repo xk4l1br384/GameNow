@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Made AGENTS.md authoritative for all coding agents, archived the superseded instructions and added reusable session-start and milestone handoff templates.
+
 - Record the approved GameNow parent brand and GameNow - Obsidian product identity, with application rebranding pending. Document the mandatory context recovery protocol for new sessions.
 
 - Record the unified GameNow product direction, contributor roles and proposed branch structure while preserving the currently authorized delivery line.
