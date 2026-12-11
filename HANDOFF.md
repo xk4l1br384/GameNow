@@ -1,17 +1,25 @@
-# GameNow Obsidian handoff
+# GameNow - Obsidian handoff
 
-Start with [AGENTS.md](AGENTS.md). GameNow is one product. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
+Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. Delta is a future mobile concept. Unified branding is approved and its application implementation is pending. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
-## Current baseline
+## Verified delivery baseline
 
-Verified on 2026-12-11. The delivery tip and latest ChatGPT prerelease point to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The independent `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached. Windows CI passed the test suites, packaging and packaged self-test. The delivery session verified the downloaded executable against the published checksum. Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium exercised Utilities row limits and vertical movement, optional importing and X → Rename. Physical validation of this exact build is pending. [Integration PR](https://github.com/xk4l1br384/GameNow/pull/3) · [CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781) · [Prerelease](https://github.com/xk4l1br384/GameNow/releases/tag/chatgpt-48695911781-0e33e94)
+Verified on 2026-12-11. The delivery tip and latest ChatGPT prerelease point to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The independent `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
 
-## Delivered milestones
+**Automated validation.** Windows CI passed the test suites, packaging and packaged self-test. The delivery session verified the downloaded executable against the published checksum. Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium exercised Utilities row limits and vertical movement, optional importing and X → Rename.
+
+**Physical validation.** The owner has tested an earlier build. Windows, TV and physical controller validation of this exact build are pending. [Integration PR](https://github.com/xk4l1br384/GameNow/pull/3) · [CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781) · [Prerelease](https://github.com/xk4l1br384/GameNow/releases/tag/chatgpt-48695911781-0e33e94)
+
+## Implemented in the published build
 
 - Controller-first Obsidian dashboard, separate Media tab, Prism appearance controls and an inline Control Centre with a bottom-docked external window.
 - Independent executable, isolated application data, protective startup preflight and manual prerelease delivery. [Architecture](ARCHITECTURE.md)
 - Manual Steam and non-Steam shortcuts, store discovery, bounded folder checklist, persistent offline entries and metadata, and optional automatic store import. Categories control library placement and aliases change only the displayed name.
 - Power → Exit GameNow uses complete launcher shutdown. Utilities groups have up to five cards per row, distinct refresh, restore and scan icons, and vertical controller navigation.
+
+## Open documentation work
+
+PR #4 is the permanent development record for lead developer review. Branding implementation and any branch migration are separate future work. The currently published executable, app-data directory, release workflow and delivery ref still use their historical identifiers. [Documentation PR](https://github.com/xk4l1br384/GameNow/pull/4)
 
 ## Resume in this order
 

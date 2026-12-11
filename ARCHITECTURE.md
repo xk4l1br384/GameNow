@@ -3,7 +3,9 @@
 How GameNow is built: processes, threads, data, the build pipeline, and where each piece lives.
 User-facing behaviour is described in `README.md`. Why things are built this way is in `DECISIONS.md`.
 
-## Product in one paragraph
+## Product and current release identifiers
+
+GameNow - Obsidian is the unified Windows product under the GameNow brand (D-60). The current published build retains the historical executable, entry point and workflow names described below. Application rebranding is pending. The data location, mutex, launch preflight and release isolation continue to apply.
 
 GameNow is a controller-first, 10-foot, full-screen launcher for a Windows PC on a TV. The goal is a console-like experience (think PS5) with as little direct contact with Windows as possible.
 
@@ -162,7 +164,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
 | `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
-| `steam_store.json` | Shared within the independent edition via `Api.data_dir`. |
+| `steam_store.json` | Shared within the current isolated build via `Api.data_dir`. |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
 
 **Writing and secrets:**
@@ -170,7 +172,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 - `read_json` reports OK / MISSING / UNREADABLE.
 - Secrets use `secret.protect/reveal` (DPAPI, `dpapi:` prefix; legacy plain values are still read).
 
-## ChatGPT build, CI and release
+## Current delivery build, CI and release
 
 `.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-ChatGPT.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
 

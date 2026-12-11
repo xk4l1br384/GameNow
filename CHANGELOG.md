@@ -1,12 +1,14 @@
 # Changelog
 
-ChatGPT delivery entries are newest first. Record completed milestones under Unreleased. When released, record the exact delivery commit, CI run and prerelease.
+Current delivery entries are newest first. Historical release names are retained for traceability. Record completed milestones under Unreleased. When released, record the exact delivery commit, CI run and prerelease.
 
 ## Unreleased
 
+- Record the approved GameNow parent brand and GameNow - Obsidian product identity, with application rebranding pending. Document the mandatory context recovery protocol for new sessions.
+
 - Record the unified GameNow product direction, contributor roles and proposed branch structure while preserving the currently authorized delivery line.
 
-- Consolidated the ChatGPT Edition development guide, handoff, architecture and playtest checklist.
+- Consolidated the development guide, handoff, architecture and playtest checklist.
 
 ## 2026-12-11 — ChatGPT playtest prerelease
 

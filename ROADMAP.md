@@ -1,4 +1,4 @@
-# ChatGPT Edition roadmap
+# GameNow - Obsidian roadmap
 
 ## Delivered baseline
 
@@ -27,6 +27,10 @@ Dotto independently reviews each milestone. Update the documentation before seek
 | Complete gaming environment | App switching, downloads, captures, notifications, controller management, profiles and owner-approved Windows integration and recovery. |
 
 The owner's latest approved priorities govern sequencing. Repository consolidation and any broader system integration require separate approval and validation.
+
+## Approved branding, implementation pending
+
+The Windows product name is GameNow - Obsidian under the GameNow parent brand (D-60). Scope application branding separately and preserve installations, saved data and release safeguards. GameNow - Delta remains a possible future mobile companion outside the active roadmap.
 
 ## Deferred decisions
 

@@ -74,7 +74,7 @@ Status: **Active** (in force), **Rejected** (considered and turned down), **Defe
 | D-52 | Controller glyphs are monochrome. A PlayStation glyph set exists and is chosen by `data.padStyle`, which the back end does not send yet. | Active | Brief: prepare PlayStation glyphs without building controller identification in this task. |
 | D-53 | Games uses a portrait grid and controller toolbar; sorting/filtering is a session-only projection of the saved library. Move is limited to unfiltered My order. Apps use square tiles. | Active | Fast browsing with no new backend or duplicated ordering state. |
 
-## Independent ChatGPT delivery and playtest decisions
+## Isolated delivery and playtest decisions
 
 | ID | Decision | Status | Reason |
 |---|---|---|---|
@@ -84,3 +84,4 @@ Status: **Active** (in force), **Rejected** (considered and turned down), **Defe
 | D-57 | Saved category and display alias are user choices keyed by stable item ID. Effective category controls tab placement. Alias changes leave launch and artwork identity intact. | Active | Organize and label shortcuts without losing metadata. |
 | D-58 | Installation detection annotates the saved library. Automatic store import is opt-in per profile and manual import stays available. Offline shortcuts retain their favourites and history. | Active | Preserve owner-curated entries and distinguish detection from deletion. |
 | D-59 | TV readability and predictable focus are acceptance requirements. Validate at actual couch distance with the owner and retain keyboard access, high contrast, larger text and reduced motion. | Active | Browser rendering alone cannot validate the living room experience. |
+| D-60 | GameNow remains the parent brand and repository name. GameNow - Obsidian is the unified Windows product. GameNow - Delta is a possible future mobile companion outside active development. Model names identify collaborators and historical builds. | Approved, implementation pending | Unify product identity while keeping the current executable, app data, safeguards and release identifiers intact until separately authorized work. Delivery remains on `ui-obsidian-chatgpt`. |

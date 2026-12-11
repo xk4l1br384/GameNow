@@ -1,4 +1,4 @@
-# ChatGPT Edition known issues
+# GameNow - Obsidian known issues
 
 ## Current playtest priorities
 
@@ -33,6 +33,10 @@ The old Desktop/relaunch and non-Steam classification defects have fixes in the 
 | Plex | The Watchlist uses two undocumented plex.tv addresses. The web-player token hand-over writes `myPlexAccessToken` into the page's storage. | Fragile if Plex changes them. |
 | Release | The exe is unsigned, so SmartScreen warns. | D-43. |
 
+
+## Pending branding work
+
+The current executable and workflow retain their historical model-based names. Product branding is approved in D-60. Changes to packaging, data paths or delivery infrastructure require separately authorized work.
 
 ## Technical debt and platform notes
 
