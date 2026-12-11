@@ -1,10 +1,10 @@
 # GameNow - Obsidian handoff
 
-Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. Delta is a future mobile concept. Unified branding is approved and its application implementation is pending. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
+Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. Unified branding is approved and its application implementation is pending. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
 ## Verified delivery baseline
 
-Verified on 2026-12-11. The delivery tip and latest ChatGPT prerelease point to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The independent `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
+Verified on 2026-12-11. The delivery tip and latest prerelease from the authorized delivery line point to `0e33e949c50d4eeb957d820758a4de40cd51feef`. The published `GameNow-Obsidian-ChatGPT.exe`, `SHA256.txt` and `self-test.json` are attached.
 
 **Automated validation.** Windows CI passed the test suites, packaging and packaged self-test. The delivery session verified the downloaded executable against the published checksum. Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium exercised Utilities row limits and vertical movement, optional importing and X → Rename.
 
@@ -13,7 +13,7 @@ Verified on 2026-12-11. The delivery tip and latest ChatGPT prerelease point to 
 ## Implemented in the published build
 
 - Controller-first Obsidian dashboard, separate Media tab, Prism appearance controls and an inline Control Centre with a bottom-docked external window.
-- Independent executable, isolated application data, protective startup preflight and manual prerelease delivery. [Architecture](ARCHITECTURE.md)
+- Isolated application data, protective startup preflight and manual prerelease delivery. [Architecture](ARCHITECTURE.md)
 - Manual Steam and non-Steam shortcuts, store discovery, bounded folder checklist, persistent offline entries and metadata, and optional automatic store import. Categories control library placement and aliases change only the displayed name.
 - Power → Exit GameNow uses complete launcher shutdown. Utilities groups have up to five cards per row, distinct refresh, restore and scan icons, and vertical controller navigation.
 

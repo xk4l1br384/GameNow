@@ -2,7 +2,7 @@
 
 ## Delivered baseline
 
-The independent Obsidian prerelease includes Prism and Media, grouped Utilities, safe exit, saved categories and display aliases, availability indicators, manual and offline shortcuts, and opt-in automatic importing. [Verified baseline](HANDOFF.md)
+The current GameNow - Obsidian prerelease includes Prism and Media, grouped Utilities, safe exit, saved categories and display aliases, availability indicators, manual and offline shortcuts, and opt-in automatic importing. [Verified baseline](HANDOFF.md)
 
 ## Next in order
 

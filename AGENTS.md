@@ -1,6 +1,6 @@
 # GameNow - Obsidian development guide
 
-GameNow is the parent brand and repository name. GameNow - Obsidian is its controller-first Windows gaming and entertainment product. GameNow - Delta is a possible future mobile companion outside active development. Older model names identify historical builds and delivery infrastructure. These instructions govern the currently authorized isolated delivery line of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the edition's operating guide.
+GameNow is the parent brand and repository name. GameNow - Obsidian is its controller-first Windows gaming and entertainment product. GameNow - Delta is a possible future mobile companion outside active development. Older model names identify historical builds and delivery infrastructure. These instructions govern the currently authorized isolated delivery line of `xk4l1br384/GameNow`. Start with [HANDOFF.md](HANDOFF.md), then read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and [ROADMAP.md](ROADMAP.md). [VALIDATION.md](VALIDATION.md) defines the playtest. This file is the current development operating guide.
 
 ## Recover context at the start of every session
 
@@ -19,7 +19,7 @@ GameNow is the parent brand and repository name. GameNow - Obsidian is its contr
 - Fetch the current `ui-obsidian-chatgpt` tip, check for local edits, and create a feature branch from that tip. Use the existing cloud checkout. Open PRs only against `ui-obsidian-chatgpt`. Keep them unmerged until authorized and respect GitHub review and status requirements.
 - Preserve legacy branches and releases. Keep `main`, Claude's branches and production release operations outside the current workflow. Never force-push, overwrite unrelated work or automatically merge legacy implementations. Deleting, renaming or merging existing branches requires separate authorization. Keep approved branding separate from executable naming, app-data migration and release infrastructure.
 - The target unified structure is `main` for stable releases, `develop` for active development and playtesting, and `feature/*`, `fix/*` and `docs/*` for scoped work. This is a proposal. Continue using `ui-obsidian-chatgpt` until the owner approves and validates migration.
-- The ChatGPT delivery workflow can publish a prerelease after a qualifying push to `ui-obsidian-chatgpt`. Keep documentation-only PRs on feature branches for review. When delivery is authorized, verify the exact merge SHA, Windows workflow, packaged self-test, independent prerelease and downloadable checksum.
+- The current delivery workflow can publish a prerelease after a qualifying push to `ui-obsidian-chatgpt`. Keep documentation-only PRs on feature branches for review. When delivery is authorized, verify the exact merge SHA, Windows workflow, packaged self-test, isolated prerelease and downloadable checksum.
 
 ## Product requirements
 
@@ -32,7 +32,7 @@ GameNow is the parent brand and repository name. GameNow - Obsidian is its contr
 
 ## Safety and implementation
 
-- Use `GameNowObsidianPreview.pyw` for the current isolated build. Preserve `%APPDATA%\GameNow-Preview`, its existing mutex and the co-running preflight. Never install this edition as the Windows shell or run it alongside another launcher or supervisor.
+- Use `GameNowObsidianPreview.pyw` for the current isolated build. Preserve `%APPDATA%\GameNow-Preview`, its existing mutex and the co-running preflight. Never install this build as the Windows shell or run it alongside another launcher or supervisor.
 - Preserve current startup, shell, updater, supervisor and phone-remote isolation. Interactive system controls exist and require the existing safety checks. Never bypass Windows security, DRM, confirmations, or display reversion. Keep secrets and owner data out of logs, commits and test fixtures.
 - Reuse the service mixins, bounded discovery and atomic config writes. Preserve dependency hashes and avoid new dependencies. Keep the exact `PageApi` and `MenuApi` allow-lists tested. Website windows get no bridge. Actions should resolve and validate stable IDs server-side before acting.
 - Use existing CSS tokens, navigation reducers and UI components. Test focus and visibility across 720p and 1080p or larger, including larger text and high contrast when changing layouts.

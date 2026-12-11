@@ -20,14 +20,14 @@ It runs on Python 3.12 with pywebview 6 (WebView2) and is shipped as a single Py
 
 ## Processes and windows
 
-`GameNowObsidianPreview.pyw` enables the independent policy before importing the launcher. It checks the session mutex and known launcher/supervisor processes before normal startup. `gamenow/web_app.py` hosts the launcher in WebView2. The independent PyInstaller executable ships without a supervisor.
+`GameNowObsidianPreview.pyw` enables the isolated launch policy before importing the launcher. It checks the session mutex and known launcher/supervisor processes before normal startup. `gamenow/web_app.py` hosts the launcher in WebView2. The current PyInstaller executable ships without a supervisor.
 
 - Launcher and inline Prism use the narrow `PageApi`. Inline menu state and actions are gated by an open inline menu.
 - The focused external-app path uses the bottom-docked Control Centre WebView with `MenuApi`.
 - Website windows receive controller commands through `evaluate_js` and have no Python bridge.
-- Prism Exit uses the same lifecycle as Settings Exit. It stops input and closes GameNow-owned windows. The independent policy also blocks Desktop dispatch.
+- Prism Exit uses the same lifecycle as Settings Exit. It stops input and closes GameNow-owned windows. The launch policy also blocks Desktop dispatch.
 
-Supervisor, safe mode, production update and rollback implementations remain in the source tree for historical context. The ChatGPT entry point does not use those lifecycle integrations.
+Supervisor, safe mode, production update and rollback implementations remain in the source tree for historical context. The current entry point does not use those lifecycle integrations.
 
 ## The back end: `Api` (`gamenow/api.py`)
 
@@ -176,7 +176,19 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 
 `.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-ChatGPT.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
 
-The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The independent build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
+The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
+
+### Compatibility identifiers
+
+| Identifier | Reason retained |
+|---|---|
+| `ui-obsidian-chatgpt` | Authorized delivery branch and existing workflow trigger. |
+| `.github/workflows/build-obsidian-preview.yml`, `GameNowObsidianPreview.pyw`, `gamenow/preview_mode.py` | Existing workflow, packaging entry point and isolated launch policy. |
+| `GameNow-Obsidian-ChatGPT.exe`, `GameNow Obsidian - ChatGPT` | Published asset name and existing window, release and artifact titles. |
+| `chatgpt-<run-id>-<sha7>` | Existing prerelease tags and published download links. |
+| `%APPDATA%\GameNow-Preview`, `Local\GameNow-Obsidian-Preview` | Existing app data location and single-instance protection. |
+
+Historical names and commit references in the changelog and decision log identify the original work and releases. Changes to live identifiers belong to the separately authorized rebranding milestone.
 
 ## Module map
 

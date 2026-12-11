@@ -7,7 +7,7 @@
 | Physical Windows and controllers | The current prerelease passed Windows CI and its packaged self-test. Real shutdown/relaunch, controller input, TV layout and library workflows still need owner confirmation on this build. | VALIDATION.md |
 | Games grid clipping | The owner observed a cropped upper row after moving down. PRs for the latest prerelease changed Utilities, while the Games grid clipping remains open. Capture focus, scroll position, resolution and text size before changing layout. | `web/app.js`, `web/style.css`, `web/nav.js` |
 | Prism legibility | The owner requested larger or clearer type and icons at couch distance. The inline and external hosts exist. Check both before treating typography as validated. | `web/menu.css`, `web/menu.js`, `web/ccgrid.js` |
-| Provider filters | Auto-import has one per-profile switch. The manual checklist carries source labels. Independent provider filters are pending. | `config.py`, `services/importing.py` |
+| Provider filters | Auto-import has one per-profile switch. The manual checklist carries source labels. Per-provider filters are pending. | `config.py`, `services/importing.py` |
 | Folder scanning | Bounded, read-only EXE discovery and explicit selection work. Only the last folder is remembered. Multi-root scanning and store/local cross-source deduplication remain open. The scan time budget cannot preempt a slow filesystem call. | `discovery.py`, `services/importing.py` |
 | Surprise Me | Candidate filtering does not use installation status, so saved offline games can still be suggested. Preserve them in the main library when fixing recommendations. | `web/pick.js`, `services/library.py` |
 
