@@ -91,3 +91,5 @@ Saved local, Epic and GOG shortcuts stay visible across missing-installation sna
 
 ## ChatGPT playtest fixes — 2026-12-10
 Owner tested build c3e6ff1 on Windows and reported two failures: Power > Desktop hid GameNow but left its process alive (relaunch refused), and a manually added Mario Kart World shortcut set to Game still appeared only in Apps. Fixes reuse Settings > Exit lifecycle with confirmation for the independent distribution; effective saved categories now determine library tabs, ordering, and remote library grouping. Existing shortcut identities and launch commands are retained. Regression tests added; full CI and repeat Windows validation pending. Codex's optional-import PR is independent; do not overwrite it.
+
+- Follow-up owner request: X Options > Rename opens the existing controller text-entry form, prefilled with the current name. Save stores a display alias by stable item ID; original provider title, executable, artwork identity, launch parameters and history remain unchanged. Enter original name to restore default. Full CI and physical controller verification pending.

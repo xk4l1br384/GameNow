@@ -101,3 +101,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 ## ChatGPT: owner playtest fixes
 - Replace Desktop with confirmed Exit GameNow in the independent Prism Power panel; reuse the established complete shutdown routine, retaining ordinary distribution's existing desktop escape. Keep game/app processes alive rather than explicitly closing them.
 - Route manually classified game shortcuts to Games, other categories to Apps; use effective categories consistently for reordering and remote grouping; retain identities, launch commands and history. Add Python and browser regression checks. Windows verification pending.
+
+- Add Rename to game/app X Options with persistent per-profile display aliases and existing controller keyboard; original name remains available in the form. Reject blank, multiline and oversized names.

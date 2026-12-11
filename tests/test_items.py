@@ -311,6 +311,36 @@ class ItemOptionsTests(unittest.TestCase):
         self.assertTrue(api.move(b.id, -1)["ok"])
         self.assertEqual([t.id for t in api.tiles[-3:]], [b.id, c.id, a.id])
 
+    def test_rename_is_display_only_persistent_and_shared_with_recent(self):
+        api = self.api
+        self.assertTrue(api.add_tile("program", r"C:\Games\Example.exe", "Original", "--fullscreen")["ok"])
+        tile = next(t for t in api.tiles if t.name == "Original")
+        api.item_state.set_favorite(tile.id, True)
+        api.item_state.mark_played(tile.id, 1700000000)
+        api.item_action(tile.id, "category")
+        self.assertTrue(api.rename_item("recent:" + tile.id, "  My Game  ")["ok"])
+        self.assertEqual(self.card(tile.id, "games")["name"], "My Game")
+        self.assertEqual(self.card("recent:" + tile.id, "recent")["name"], "My Game")
+        self.assertEqual(tile.name, "Original")
+        self.assertTrue(self.card(tile.id, "games")["favorite"])
+        for bad in ("", "  ", "x" * 121, "line\nbreak", None):
+            self.assertFalse(api.rename_item(tile.id, bad)["ok"])
+        reloaded = Api(config_path=self.path, start_threads=False)
+        self.assertEqual(reloaded._tile(tile.id).args, "--fullscreen")
+        self.assertEqual(reloaded._tile(tile.id).target, tile.target)
+        self.assertEqual(reloaded.item_state.get(tile.id).custom_name, "My Game")
+        self.assertEqual(reloaded.item_state.get(tile.id).last_played, 1700000000)
+        self.assertTrue(reloaded.rename_item(tile.id, "Original")["ok"])
+        self.assertEqual(reloaded.item_state.get(tile.id).custom_name, "")
+
+    def test_stock_rename_retains_original_identity(self):
+        from gamenow.services.facades import PageApi
+        self.assertTrue(PageApi(self.api).rename_item("stock-plex", "Movies")["ok"])
+        self.assertEqual(self.card("stock-plex")["name"], "Movies")
+        self.assertEqual(self.card("stock-plex")["originalName"], "Plex")
+        self.assertEqual(self.api._tile("stock-plex").name, "Plex")
+        self.assertTrue(config.load_items(self.path).get("stock-plex").chosen)
+
     def test_controller_mode_cycles_from_the_items_default(self):
         self.assertEqual(self.card("stock-netflix")["padMode"], padmodes.MOUSE)
         self.api.item_action("stock-netflix", "padmode")

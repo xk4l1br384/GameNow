@@ -1168,6 +1168,7 @@
     const entries = [];
     if (it && it.kind === 'tile') {
       entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
+      entries.push({ act: 'rename', label: 'Rename' });
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
       entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
       if (it.category === 'game') {
@@ -1201,6 +1202,14 @@
   function activateOption() {
     const entry = optionEntries()[modal.choice];
     if (!entry || entry.act === 'close') return closeModal();
+    if (entry.act === 'rename') {
+      const it = findItem(modal.id);
+      if (!it) return closeModal();
+      modal = { kind: 'rename', id: it.id, fields: { name: it.name }, originalName: it.originalName || it.name };
+      startForm('rename');
+      modal.row = 0;
+      return renderModal();
+    }
     if (entry.act === 'move') {
       closeModal();
       st = NAV.reduce(st, 'startmove', navCtx()).state;
@@ -1290,6 +1299,11 @@
   // --- forms: text boxes filled with the on-screen keyboard ----------------------------
   // Up/down moves between the boxes and the button row; A on a box opens the keyboard.
   const FORMS = {
+    rename: {
+      title: 'Rename shortcut', submit: 'Save',
+      text: () => 'Change the name shown in GameNow. Original: ' + modal.originalName,
+      fields: [{ id: 'name', label: 'Display name', placeholder: 'Shown on the tile' }],
+    },
     scanfolder: {
       title: 'Scan game folder', submit: 'Scan',
       text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
@@ -1403,6 +1417,18 @@
 
   function submitForm() {
     const f = modal.fields;
+    if (modal.step === 'rename') {
+      const current = modal;
+      if (current.saving) return;
+      current.saving = true;
+      return bridge().rename_item(current.id, f.name || '').then((r) => {
+        if (modal !== current) return;
+        if (r.message) toast(r.message);
+        if (r.ok) { closeModal(); return load(); }
+        if (r.refresh) return load();
+      }).catch(() => { if (modal === current) toast('Could not rename the shortcut. Try again.'); })
+        .finally(() => { current.saving = false; });
+    }
     if (modal.step === 'scanfolder') return scanLocalFolder(f.path || '');
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
     if (modal.step === 'profilename') {

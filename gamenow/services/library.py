@@ -164,7 +164,8 @@ class LibraryMixin:
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
         portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
         return {
-            "id": tile.id, "kind": "tile", "name": tile.name,
+            "id": tile.id, "kind": "tile", "name": self._display_name(tile),
+            "originalName": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             # A line about the service for stock apps; other tiles show their facts instead.
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
@@ -175,6 +176,24 @@ class LibraryMixin:
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
         }
+
+    def _display_name(self, tile: config.Tile) -> str:
+        return self.item_state.get(tile.id).custom_name or tile.name
+
+    def rename_item(self, item_id: str, name: str) -> dict:
+        """Rename the displayed shortcut, not the executable, store or artwork identity."""
+        tile_id = item_id.removeprefix("recent:")
+        tile = self._tile(tile_id) or self._recent_tile(tile_id)
+        if tile is None:
+            return {"ok": False, "message": "That item no longer exists.", "refresh": True}
+        if not items.valid_display_name(name):
+            return {"ok": False, "message": "Enter a name between 1 and 120 characters, without line breaks."}
+        name = name.strip()
+        self.item_state.set_custom_name(tile.id, "" if name == tile.name else name)
+        self._save()
+        if self.save_failed:
+            return {"ok": False, "message": "Name changed for this session, but settings could not be saved.", "refresh": True}
+        return {"ok": True, "message": "Name updated.", "refresh": True}
 
     def _item_fields(self, tile: config.Tile) -> dict:
         """Registry fields the page can use (category shelves, favourites, controller hints)."""

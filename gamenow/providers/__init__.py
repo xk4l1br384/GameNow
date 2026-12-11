@@ -44,7 +44,7 @@ class Registry:
         provider = self.provider_for(tile)
         state = state or items.ItemState()
         return items.Item(
-            id=tile.id, name=tile.name,
+            id=tile.id, name=state.custom_name or tile.name,
             category=state.category or provider.category(tile),
             provider=provider.name,
             launch_method=items.LAUNCH_METHODS[tile.kind],

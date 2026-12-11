@@ -71,7 +71,7 @@
     const color = t.color || colors[i % colors.length];
     const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
-      id: t.id, kind: 'tile', name: t.name, canRemove: t.kind !== 'steam',
+      id: t.id, kind: 'tile', name: t.customName || t.name, originalName: t.name, canRemove: t.kind !== 'steam',
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
@@ -278,6 +278,13 @@
         if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], categoryOf(t));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
+      },
+      rename_item: (id, name) => {
+        const t = tiles.find(x => x.id === id.replace(/^recent:/, ''));
+        if (!t) return ok({ok:false, message:'That item no longer exists.', refresh:true});
+        if (typeof name !== 'string' || !name.trim() || Array.from(name.trim()).length > 120 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return ok({ok:false, message:'Enter a name between 1 and 120 characters, without line breaks.'});
+        t.customName = name.trim() === t.name ? '' : name.trim();
+        return ok({ok:true, message:'Name updated.', refresh:true});
       },
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id.replace(/^recent:/, '')); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {
