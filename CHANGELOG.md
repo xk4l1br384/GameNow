@@ -1,8 +1,28 @@
 # Changelog
 
-Newest first. Every push to `ccr-116640f8-8ttxpi` publishes a release tagged `build-<run>-<sha7>`. The commit hashes here identify each change. Add an entry under **Unreleased** with every change, and move it to a dated heading when it is pushed.
+Current delivery entries are newest first. Historical release names are retained for traceability. Record completed milestones under Unreleased. When released, record the exact delivery commit, CI run and prerelease.
 
-## Unreleased (branch `ui-obsidian`, not merged or released)
+## Unreleased
+
+- Record the approved GameNow parent brand and GameNow - Obsidian product identity, with application rebranding pending. Document the mandatory context recovery protocol for new sessions.
+
+- Record the unified GameNow product direction, contributor roles and proposed branch structure while preserving the currently authorized delivery line.
+
+- Consolidated the development guide, handoff, architecture and playtest checklist.
+
+## 2026-12-11 — GameNow Obsidian - ChatGPT (published prerelease)
+
+Commit `0e33e949c50d4eeb957d820758a4de40cd51feef`. Windows CI and packaged self-test passed. Physical validation is tracked in VALIDATION.md. [CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781) · [Prerelease](https://github.com/xk4l1br384/GameNow/releases/tag/chatgpt-48695911781-0e33e94)
+
+- Confirmed Exit GameNow replaces Desktop in Prism Power and reuses full launcher shutdown.
+- Saved categories determine tab placement. X → Rename adds a persistent display alias while retaining the original shortcut identity.
+- Utilities uses labeled groups, at most five columns, vertical controller movement and distinct refresh, restore and scan icons.
+- Optional per-profile automatic store import defaults to Off. Manual and offline entries, favourites and history remain available.
+- The launcher bridge contract pins the intended rename method and the exact surface exposed to the launcher page.
+
+Historical entries below describe their state at the time and are retained for commit and decision references.
+
+## Historical Obsidian redesign notes
 - **GameNow Obsidian interface redesign** (`840e4fa`, `8f8cd9b` and the commit that adds this entry): the same features with a new look. See README "Look" and DECISIONS D-44 to D-52.
   - Design tokens in `style.css` that scale from 720p to 4K. Obsidian is the default theme (an existing "dark" setting moves to it once), and Classic and Light remain as variants.
   - Top section tabs replace the left rail. The hero shows facts we already have, with a Play/Launch/Resume button.
@@ -63,7 +83,7 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - The quick menu, controller mouse/keyboard modes, the launch screen and the Recent shelf.
 - See `git log` before `514f551` for details.
 
-## Obsidian refinement (experimental)
+## Historical ChatGPT development notes
 - Portrait Games grid, controller toolbar, session-only sorting and favourites, square Apps, favourite markers, stable section selection, cached row rendering, corrected shelf cache, clickable Options and reduced-motion scrolling. Existing backend contracts unchanged.
 - Retired Classic palette, retaining Light as a colour variant. Corrected hardcoded Control Centre confirmation wording, reset confirmation when mouse selection changes and ignored repeated Enter confirmation presses.
 - Clarified filtered empty-library state, avoided identical tab/hint HTML rewrites, and aligned preview defaults and project docs. Full preview fixtures still need updating.
