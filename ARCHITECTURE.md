@@ -18,28 +18,14 @@ It runs on Python 3.12 with pywebview 6 (WebView2) and is shipped as a single Py
 
 ## Processes and windows
 
-```
-GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the Windows shell)
-  └─ GameNow.exe        (PyInstaller one-file; Python + pywebview + psutil + bundled SDL3.dll)
-       ├─ launcher window   web/index.html + app.js   js_api = PageApi
-       ├─ quick menu window web/menu.html + menu.js   js_api = MenuApi (the Control Centre: separate, always-on-top, docked right)
-       └─ website windows   one per opened site, NO js_api; web/pad.js injected for controller nav
-```
+`GameNowObsidianPreview.pyw` enables the independent policy before importing the launcher. It checks the session mutex and known launcher/supervisor processes before normal startup. `gamenow/web_app.py` hosts the launcher in WebView2. The independent PyInstaller executable ships without a supervisor.
 
-**Supervisor** (`gamenow/supervisor.py`, entry `GameNowSupervisor.pyw`):
-- Restarts GameNow on a crash. Exit codes: `0` = chosen exit, `75` = restart me, anything else = crash.
-- `Policy`: 3 crashes in 120 s → roll back the update if possible, else safe mode. A crash in safe mode → hand over to the Windows desktop.
-- Hang detection via `IsHungAppWindow` (45 s).
-- Holding View+Menu during the first 5 s goes to the desktop.
-- `roll_back` swaps `GameNow.old.exe` back in, restores `config.pre-update.json`, and records the skipped build.
-- `--self-test` mode is used by CI.
+- Launcher and inline Prism use the narrow `PageApi`. Inline menu state and actions are gated by an open inline menu.
+- The focused external-app path uses the bottom-docked Control Centre WebView with `MenuApi`.
+- Website windows receive controller commands through `evaluate_js` and have no Python bridge.
+- Prism Exit uses the same lifecycle as Settings Exit. It stops input and closes GameNow-owned windows. The independent policy also blocks Desktop dispatch.
 
-**GameNow's side of supervision** (`gamenow/supervision.py`):
-- Installs the bundled supervisor to `%LOCALAPPDATA%\GameNow\`.
-- Writes `health.json`; a build counts as healthy after `HEALTHY_AFTER = 120` s.
-- Provides `command(mode)` for the startup and shell entries.
-
-**Website windows** have no bridge to Python. Their controller commands are pushed in with `evaluate_js` (`window.__gnPad`).
+Supervisor, safe mode, production update and rollback implementations remain in the source tree for historical context. The ChatGPT entry point does not use those lifecycle integrations.
 
 ## The back end: `Api` (`gamenow/api.py`)
 
@@ -69,7 +55,7 @@ GameNowSupervisor.exe   (stdlib only; started by "Start with Windows" or as the 
 
 **Page → Python conventions:**
 - Most UI actions go through `activate(id)`. Ids look like:
-  - `action:<name>`, sometimes with an argument: `action:capture-open:3`, `action:profile-switch:<id>`;
+  - `action:<name>`, sometimes with an argument: `action:capture-open:3`;
   - a tile id;
   - `plex:`, `plexw:` or `plexr:` items;
   - `recent:` items.
@@ -122,7 +108,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   size).
   - The tokens are declared on `:root, body`, because `body[data-text]` changes `--ts` on body.
   - Themes override the tokens: `body[data-theme]` is obsidian (default) or light; `body[data-contrast="high"]` and `body[data-motion="reduce"]` do the same.
-  - `menu.css` repeats the token set for the Control Centre window (a 560×1000 reference).
+  - `menu.css` repeats the token set for the Control Centre window (the dock scale).
 - **Page layout.** `index.html` is laid out as:
   - a background (`#bg`: a colour glow plus two crossfading art layers, with
     `body[data-bgmode]` from Dynamic background);
@@ -146,10 +132,14 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   - otherwise initials are shown.
 - **Glyphs.** `GLYPHS` in `app.js` holds Xbox and PlayStation button sets, chosen by
   `data.padStyle`. The back end does not send `padStyle` yet, so Xbox is always used.
-- **Control Centre.** `ccgrid.js` (pure, Node-tested) turns `menu_state()` items into rows (Back
-  to GameNow / volume / media / the app in front / two-column tiles) and does the 2D
-  movement. `menu.js` draws them and carries out the actions. `menu_state()` also returns
-  `look` (theme and accessibility), so the panel matches the launcher.
+- **Control Centre.** `ccgrid.js` projects backend capabilities into the Prism dock and panels. `menu.js` renders both hosts and handles focus and confirmations. The backend supplies appearance state.
+- **Utilities.** `nav.js` projects fixed groups and computes directional row movement. `app.js` renders at most five cards per row, or three at narrow aspect ratios. Surprise Me lives on Home.
+
+## Library data flow
+
+`services/importing.py` refreshes Steam/Epic/GOG availability at startup, after return and on explicit refresh. It publishes detection snapshots independently of saved records. New store records are appended only with the auto-import setting on. Manual import uses a checklist. Local folder scanning is bounded and skips links and common support executables. User selection is required.
+
+`_visible_tiles` applies explicit Hide. Effective categories drive Games/Apps placement and reordering. The item store keeps aliases, categories, favourites and history keyed by stable ID. `PageApi.rename_item` resolves an existing shortcut and validates display text before saving an alias. Artwork and launch targets continue to derive from the original record. Availability labels do not affect saved visibility. The current Surprise Me projection still lacks an availability predicate.
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
 
@@ -164,7 +154,7 @@ Tile kinds (`config.KINDS`):
 
 Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTube and Netflix.
 
-## Data on disk (`%APPDATA%\GameNow\`, `config.APP_DIR`)
+## Data on disk (`%APPDATA%\GameNow-Preview`)
 
 | File | Notes |
 |---|---|
@@ -172,7 +162,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
 | `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
-| `remote.json`, `steam_store.json`, `health.json`, `supervisor.json`, `config.pre-update.json` | Shared (`Api.data_dir`). |
+| `steam_store.json` | Shared within the independent edition via `Api.data_dir`. |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
 
 **Writing and secrets:**
@@ -180,39 +170,17 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 - `read_json` reports OK / MISSING / UNREADABLE.
 - Secrets use `secret.protect/reveal` (DPAPI, `dpapi:` prefix; legacy plain values are still read).
 
-## Build, CI and release (`.github/workflows/build-exe.yml`)
+## ChatGPT build, CI and release
 
-Trigger: every push to `ccr-116640f8-8ttxpi` or `main` (the repo's HEAD branch is `ccr-116640f8-8ttxpi`).
+`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-ChatGPT.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
 
-The **build job** (windows-latest, Python 3.12) runs these steps:
-1. `pip install --require-hashes -r requirements-lock.txt`.
-2. Python tests: `python -m unittest discover -s tests`.
-3. Node tests: `node --test tests/js/*.test.js`.
-4. Stamp `build_info.py` (`BUILD_ID` = SHA, `BUILD_NUMBER` = run number).
-5. Build `GameNowSupervisor.exe`.
-6. Run `tools/fetch_sdl.ps1` (SDL3 3.4.20 win32-x64, SHA-256 verified, into `vendor\`).
-7. Build `GameNow.exe` with the supervisor, `SDL3.dll`, the SDL licence and `gamenow/web` bundled.
-8. Run `--self-test` on both built exes (imports, web files, bundled supervisor, SDL init, DPAPI, config round trip).
-
-The **release job** (`contents: write`, push only) publishes a release tagged `build-<run>-<sha7>` with `SHA256:` in the notes.
-
-Workflow permissions default to `contents: read`, and actions are pinned by commit SHA.
-
-The in-app updater (`updater.py`, repo `xk4l1br384/GameNow`):
-- installs the latest release;
-- never downgrades (`is_newer` compares build numbers);
-- requires the checksum;
-- keeps `GameNow.old.exe` until the new build is healthy.
-
-When supervised, the install exits with code 75.
-
-`build.bat` mirrors CI for a local Windows build.
+The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The independent build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
 
 ## Module map
 
 | Path | Purpose |
 |---|---|
-| `GameNow.pyw`, `gamenow/web_app.py` | Entry point: `main()` (profile config path, window, `--self-test`, restart when unsupervised) |
+| `GameNowObsidianPreview.pyw`, `gamenow/web_app.py` | Entry point: `main()` (profile config path, window, `--self-test`, restart when unsupervised) |
 | `GameNowSupervisor.pyw`, `gamenow/supervisor.py`, `gamenow/supervision.py` | Watchdog, safe mode, rollback; GameNow's side of it |
 | `gamenow/api.py`, `gamenow/services/*` | Back end (see the table above); `services/common.py` holds shared constants |
 | `gamenow/config.py`, `items.py`, `safeio.py`, `secret.py`, `profiles.py` | Storage model, per-item state, crash-safe IO, DPAPI, profiles |
@@ -230,10 +198,10 @@ When supervised, the install exits with code 75.
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
 
-**Obsidian refinement:** `nav.js` owns the Games library projection, grid/toolbar navigation and card signatures. `app.js` recomputes the projection on data/filter changes, remembers selected IDs on section changes and refreshes, and retains section-card DOM when its rendering signature is unchanged. `zone: 'tools'` identifies the toolbar; saved game ordering remains backend-owned. No new bridge methods or dependencies.
+**Obsidian refinement:** `nav.js` owns the Games library projection, grid/toolbar navigation and card signatures. `app.js` recomputes the projection on data/filter changes, remembers selected IDs on section changes and refreshes, and retains section-card DOM when its rendering signature is unchanged. `zone: 'tools'` identifies the toolbar; saved game ordering remains backend-owned.
 
 Home and Settings retain DOM references to the focused item; Home updates only old/new focused cards and active shelf markers. Control Centre uses targeted focus updates on normal movement and rebuilds when data or confirmation state changes. Its load sequence rejects superseded snapshots and refreshes clear pending confirmations.
 
 Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
 
-Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no new overlay process, injection, or backend action. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.
+Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no separate overlay process or injection. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.
