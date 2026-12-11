@@ -21,7 +21,9 @@ Verified on 2026-12-11. The latest playable prerelease from the authorized deliv
 
 Step 4 is complete. PR #4 merged to `ui-obsidian-chatgpt` at `65d327b93a8df508027544411f0def7f9c648ab3`. The merge changed only documentation and triggered no workflow runs. The published build above is still the playable baseline. [Documentation PR](https://github.com/xk4l1br384/GameNow/pull/4)
 
-Step 5 prepares the permanent session procedures in AGENTS.md and the [session-start](docs/development/session-start.md) and [session-handoff](docs/development/session-handoff.md) templates. It awaits lead developer review. Step 6 requires separate approval. Application branding and branch migration remain future work.
+Step 5 is complete. PR #5 merged to `ui-obsidian-chatgpt` at `00c618afd14807ed157fc95d5fe3241f14cd28f7`. The permanent session procedures are in AGENTS.md and the [session-start](docs/development/session-start.md) and [session-handoff](docs/development/session-handoff.md) templates. [Session procedures PR](https://github.com/xk4l1br384/GameNow/pull/5)
+
+Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Application branding and branch migration remain future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
 
 ## Resume in this order
 
