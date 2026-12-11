@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Recorded the Phase C communication bridge feasibility findings, dispatch safeguards and remaining validation. Updated the handoff to reflect the merged session procedures and established issue queue.
+
 - Made AGENTS.md authoritative for all coding agents, archived the superseded instructions and added reusable session-start and milestone handoff templates.
 
 - Record the approved GameNow parent brand and GameNow - Obsidian product identity, with application rebranding pending. Document the mandatory context recovery protocol for new sessions.
