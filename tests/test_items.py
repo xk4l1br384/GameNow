@@ -268,9 +268,48 @@ class ItemOptionsTests(unittest.TestCase):
         seen = [self.card("stock-plex")["category"]]
         for _ in range(4):
             self.api.item_action("stock-plex", "category")
-            seen.append(self.card("stock-plex")["category"])
+            current = self.api.registry.item(self.api._tile("stock-plex"), self.api.item_state.get("stock-plex"))
+            seen.append(self.card("stock-plex", "games" if current.category == items.GAME else "apps")["category"])
         self.assertEqual(seen, ["video", "music", "app", "game", "video"])
         self.assertEqual(self.api.item_state.get("stock-plex").category, "")   # automatic again
+
+    def test_manual_program_category_moves_tabs_and_survives_restart(self):
+        api = self.api
+        target = r"C:\Games\Example\Example.exe"
+        self.assertTrue(api.add_tile("program", target, "Example Game", "--fullscreen")["ok"])
+        tile = next(t for t in api.tiles if t.name == "Example Game")
+        self.assertEqual(self.card(tile.id)["category"], items.APP)
+        api.item_state.set_favorite(tile.id, True)
+        api.item_state.mark_played(tile.id, 1700000000)
+        self.assertTrue(api.item_action(tile.id, "category")["ok"])  # App -> Game
+        game = self.card(tile.id, "games")
+        self.assertEqual(game["category"], items.GAME)
+        self.assertEqual(game["subtitle"], "Game shortcut")
+        self.assertTrue(game["favorite"])
+        self.assertNotIn(tile.id, [i["id"] for i in api.state()["items"]["apps"]])
+        remote = next(i for i in api.remote_library()["items"] if i["id"] == tile.id)
+        self.assertEqual(remote["section"], "games")
+        self.assertIn(tile.id, [i["id"] for s in api.expand_shelves(api.state()) if s["id"] == "game" for i in s["items"]])
+        reloaded = Api(config_path=self.path, start_threads=False)
+        self.assertEqual(reloaded._tile(tile.id).target, target)
+        self.assertEqual(reloaded._tile(tile.id).args, "--fullscreen")
+        self.assertEqual(reloaded.item_state.get(tile.id).last_played, 1700000000)
+        self.assertIn(tile.id, [i["id"] for i in reloaded.state()["items"]["games"]])
+        for _ in range(3):
+            reloaded.item_action(tile.id, "category")  # Game -> Video -> Music -> App
+        self.assertIn(tile.id, [i["id"] for i in reloaded.state()["items"]["apps"]])
+        self.assertNotIn(tile.id, [i["id"] for i in reloaded.state()["items"]["games"]])
+        self.assertTrue(reloaded.item_state.get(tile.id).favorite)
+
+    def test_reordering_uses_effective_category(self):
+        api = self.api
+        a = config.Tile(config.STEAM, "A", "123")
+        b = config.Tile(config.PROGRAM, "B", r"C:\B.exe")
+        c = config.Tile(config.PROGRAM, "C", r"C:\C.exe")
+        api.tiles.extend([a, c, b])
+        api.item_state.set_category(b.id, items.GAME)
+        self.assertTrue(api.move(b.id, -1)["ok"])
+        self.assertEqual([t.id for t in api.tiles[-3:]], [b.id, c.id, a.id])
 
     def test_controller_mode_cycles_from_the_items_default(self):
         self.assertEqual(self.card("stock-netflix")["padMode"], padmodes.MOUSE)

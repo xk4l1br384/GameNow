@@ -29,7 +29,8 @@
   // Last played (Unix seconds) per tile, for Home's ordering.
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
-  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic|local)-/.test(t.id) ? 'apps' : 'games');
+  const categoryOf = (t) => t.category || (['steam', 'bigpicture', 'uri'].includes(t.kind) || /^(gog|epic|ra|local)-/.test(t.id) ? 'game' : 'app');
+  const sectionOf = (t) => categoryOf(t) === 'game' ? 'games' : 'apps';
   const query = new URLSearchParams(location.search);
   const count = query.get('games');
   const limit = count !== null && /^\d+$/.test(count) ? Math.min(1000, Number(count)) : null;
@@ -78,7 +79,7 @@
       hero: !missing && !t.stockArt ? sampleArt(t.id, color, false) : null,
       fullArt: !missing && Boolean(t.stockArt || game), color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
-      category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
+      category: categoryOf(t), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
       favorite: t.favorite === undefined ? t.id === 't2' : t.favorite, playCount: [0, 4, 2, 7, 0, 1][i % 6],
       padMode: t.padMode || 'off',
@@ -274,7 +275,7 @@
         if (action === 'hide') { t.hidden = true; return ok({ ok: true, message: t.name + ' hidden.', refresh: true }); }
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
         if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
-        if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
+        if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], categoryOf(t));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
       },

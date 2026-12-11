@@ -82,3 +82,22 @@ test('preview: personalization cycles independently', async () => {
   assert.equal(state.artFit,'fit');
 });
 
+
+test('preview: manual program category moves between Games and Apps', async () => {
+  const api = preview('').api;
+  await api.add_tile('program', 'C:/Games/Example.exe', 'Example Game', '');
+  let state = await api.state();
+  const card = state.items.apps.find(it => it.name === 'Example Game');
+  assert.ok(card);
+  assert.equal(card.category, 'app');
+  await api.item_action(card.id, 'favorite');
+  await api.item_action(card.id, 'category');
+  state = await api.state();
+  assert.equal(state.items.games.find(it => it.id === card.id).category, 'game');
+  assert.equal(state.items.games.find(it => it.id === card.id).favorite, true);
+  assert.ok(!state.items.apps.some(it => it.id === card.id));
+  for (let i = 0; i < 3; i++) await api.item_action(card.id, 'category');
+  state = await api.state();
+  assert.ok(state.items.apps.some(it => it.id === card.id));
+  assert.ok(!state.items.games.some(it => it.id === card.id));
+});

@@ -38,7 +38,7 @@ class CardsMixin:
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
-            return [self._tile_item(t) for t in sections.tiles_in(section, self._visible_tiles())]
+            return [self._tile_item(t) for t in self._visible_tiles() if self._library_section(t) == section]
         if section == sections.UTILITIES:
             return [
                 {"id": "action:import", "kind": "action", "name": "Import games",

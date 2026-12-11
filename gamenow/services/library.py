@@ -100,6 +100,11 @@ class LibraryMixin:
                 self._decorate_action(item)
         return items
 
+    def _library_section(self, tile: config.Tile) -> str:
+        """Use the same saved category and provider default as the Home shelves."""
+        category = self.item_state.get(tile.id).category or self.registry.provider_for(tile).category(tile)
+        return sections.section_of(tile, category)
+
     def _home_shelves(self) -> list[dict]:
         """Home's shelves (see sections.home_shelves)."""
         steam_played = self._steam_played
@@ -117,7 +122,7 @@ class LibraryMixin:
                                         watching=self.plex_shelf(), coop=self._pad_count() >= 2,
                                         watchlist=self.plex_watchlist(), plex_recent=self.plex_recent())
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
-        if shelves and sum(1 for t in self._visible_tiles() if sections.section_of(t) == sections.GAMES) >= 2:
+        if shelves and sum(1 for t in self._visible_tiles() if self._library_section(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
                                         "subtitle": "What should I play?", "kicker": "Utility",
                                         "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
@@ -150,7 +155,8 @@ class LibraryMixin:
             subtitle = retroarch.system_of(tile) or "RetroArch"
             description, kicker = f"Runs in RetroArch ({subtitle}).", "RetroArch"
         else:
-            subtitle, description, kicker = "Program", tile.target, "Program"
+            label = "Game shortcut" if self._library_section(tile) == sections.GAMES else "Program"
+            subtitle, description, kicker = label, tile.target, label
         if tile.id.startswith(("local-", "gog-", "epic-")) and self._installation_missing(tile):
             subtitle = "Installation not detected"
             description += " — reconnect the drive or check the installation."
@@ -347,10 +353,10 @@ class LibraryMixin:
         idx = next((i for i, t in enumerate(self.tiles) if t.id == tile_id), None)
         if idx is None:
             return {"ok": False}
-        section = sections.section_of(self.tiles[idx])
+        section = self._library_section(self.tiles[idx])
         step = 1 if delta > 0 else -1
         j = idx + step
-        while 0 <= j < len(self.tiles) and sections.section_of(self.tiles[j]) != section:
+        while 0 <= j < len(self.tiles) and self._library_section(self.tiles[j]) != section:
             j += step
         if 0 <= j < len(self.tiles):
             self.tiles[idx], self.tiles[j] = self.tiles[j], self.tiles[idx]
