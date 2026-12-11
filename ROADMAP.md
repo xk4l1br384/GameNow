@@ -28,9 +28,9 @@ Dotto independently reviews each milestone. Update the documentation before seek
 
 The owner's latest approved priorities govern sequencing. Repository consolidation and any broader system integration require separate approval and validation.
 
-## Approved branding, implementation pending
+## GameNow Obsidian Preview branding
 
-The Windows product name is GameNow - Obsidian under the GameNow parent brand (D-60). Scope application branding separately and preserve installations, saved data and release safeguards. GameNow - Delta remains a possible future mobile companion outside the active roadmap.
+The Windows product name is GameNow - Obsidian under the GameNow parent brand (D-60). Apply preview branding in a dedicated PR while preserving installations, saved data and release safeguards. GameNow - Delta remains a possible future mobile companion outside the active roadmap.
 
 ## Deferred decisions
 

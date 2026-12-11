@@ -1,4 +1,4 @@
-name: Build Obsidian - ChatGPT
+name: Build GameNow Obsidian Preview
 
 on:
   workflow_dispatch:
@@ -37,10 +37,10 @@ jobs:
       - name: Fetch SDL3
         shell: pwsh
         run: ./tools/fetch_sdl.ps1
-      - name: Package independent ChatGPT build (no supervisor)
+      - name: Package Obsidian Preview (no supervisor)
         run: >
           python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
-          --name GameNow-Obsidian-ChatGPT
+          --name GameNow-Obsidian-Preview
           --exclude-module tkinter
           --add-data "gamenow\make_icon.ps1;gamenow"
           --add-data "gamenow\web;gamenow\web"
@@ -50,17 +50,17 @@ jobs:
       - name: Self-test packaged executable
         shell: pwsh
         run: |
-          $app = Start-Process dist\GameNow-Obsidian-ChatGPT.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
+          $app = Start-Process dist\GameNow-Obsidian-Preview.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
           Get-Content dist\self-test.json
-          if ($app.ExitCode -ne 0) { throw "ChatGPT self-test failed ($($app.ExitCode))" }
-          $hash = (Get-FileHash dist\GameNow-Obsidian-ChatGPT.exe -Algorithm SHA256).Hash.ToLower()
-          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-ChatGPT.exe"
+          if ($app.ExitCode -ne 0) { throw "Preview self-test failed ($($app.ExitCode))" }
+          $hash = (Get-FileHash dist\GameNow-Obsidian-Preview.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-Preview.exe"
       - name: Upload tested build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: GameNow Obsidian - ChatGPT
+          name: GameNow Obsidian Preview
           path: |
-            dist/GameNow-Obsidian-ChatGPT.exe
+            dist/GameNow-Obsidian-Preview.exe
             dist/self-test.json
             dist/SHA256.txt
           if-no-files-found: error
@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: GameNow Obsidian - ChatGPT
+          name: GameNow Obsidian Preview
           path: release
       - name: Verify and publish independent prerelease
         shell: bash
@@ -86,14 +86,14 @@ jobs:
           set -euo pipefail
           cd release
           sha256sum --check SHA256.txt
-          tag="chatgpt-${GITHUB_RUN_ID}-${GITHUB_SHA:0:7}"
-          title="GameNow Obsidian - ChatGPT"
-          printf 'Independent GameNow Obsidian - ChatGPT build. Commit: %s\n\n' "$GITHUB_SHA" > notes.md
+          tag="obsidian-preview-${GITHUB_RUN_ID}-${GITHUB_SHA:0:7}"
+          title="GameNow Obsidian Preview"
+          printf 'GameNow Obsidian Preview for Windows. Commit: %s\n\n' "$GITHUB_SHA" > notes.md
           printf 'Obsidian Personalization: Prism palettes, glow intensity, background intensity and artwork fit. Full system controls and independent installation protections retained. Automated Python/JavaScript tests and packaged self-test passed. Real TV and controller validation pending. Manual updates only. Close other GameNow builds before launching.\n\n' >> notes.md
           printf 'SHA256: %s\n' "$(cut -d ' ' -f 1 SHA256.txt)" >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" GameNow-Obsidian-ChatGPT.exe SHA256.txt self-test.json --clobber
+            gh release upload "$tag" GameNow-Obsidian-Preview.exe SHA256.txt self-test.json --clobber
           else
-            gh release create "$tag" GameNow-Obsidian-ChatGPT.exe SHA256.txt self-test.json --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --prerelease --latest=false
+            gh release create "$tag" GameNow-Obsidian-Preview.exe SHA256.txt self-test.json --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --prerelease --latest=false
           fi
 

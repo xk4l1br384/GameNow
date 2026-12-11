@@ -5,7 +5,7 @@ User-facing behaviour is described in `README.md`. Why things are built this way
 
 ## Product and current release identifiers
 
-GameNow - Obsidian is the unified Windows product under the GameNow brand (D-60). The current published build retains the historical executable, entry point and workflow names described below. Application rebranding is pending. The data location, mutex, launch preflight and release isolation continue to apply.
+GameNow - Obsidian is the unified Windows product under the GameNow brand (D-60). The preview distribution uses the GameNow Obsidian Preview name for new builds. Historical releases keep their original tags and files. The data location, mutex, launch preflight and release isolation continue to apply.
 
 GameNow is a controller-first, 10-foot, full-screen launcher for a Windows PC on a TV. The goal is a console-like experience (think PS5) with as little direct contact with Windows as possible.
 
@@ -174,9 +174,9 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 
 ## Current delivery build, CI and release
 
-`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-ChatGPT.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
+`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-Preview.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
 
-The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
+The dependent release job verifies the checksum and publishes `obsidian-preview-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
 
 Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
 
@@ -186,11 +186,11 @@ Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.ym
 |---|---|
 | `ui-obsidian-chatgpt` | Authorized delivery branch and existing workflow trigger. |
 | `.github/workflows/build-obsidian-preview.yml`, `GameNowObsidianPreview.pyw`, `gamenow/preview_mode.py` | Existing workflow, packaging entry point and isolated launch policy. |
-| `GameNow-Obsidian-ChatGPT.exe`, `GameNow Obsidian - ChatGPT` | Published asset name and existing window, release and artifact titles. |
+| `GameNow-Obsidian-ChatGPT.exe` | Earlier download asset and a recognized process name in the launch preflight. |
 | `chatgpt-<run-id>-<sha7>` | Existing prerelease tags and published download links. |
 | `%APPDATA%\GameNow-Preview`, `Local\GameNow-Obsidian-Preview` | Existing app data location and single-instance protection. |
 
-Historical names and commit references in the changelog and decision log identify the original work and releases. Changes to live identifiers belong to the separately authorized rebranding milestone.
+Historical names and commit references in the changelog and decision log identify the original work and releases. The preview packaging rename does not rename the delivery branch or migrate app data.
 
 ## Module map
 

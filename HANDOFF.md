@@ -1,6 +1,6 @@
 # GameNow - Obsidian handoff
 
-Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. Unified branding is approved and its application implementation is pending. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
+Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
 ## Verified delivery baseline
 
@@ -23,7 +23,7 @@ Step 4 is complete. PR #4 merged to `ui-obsidian-chatgpt` at `65d327b93a8df50802
 
 Step 5 is complete. PR #5 merged to `ui-obsidian-chatgpt` at `00c618afd14807ed157fc95d5fe3241f14cd28f7`. The permanent session procedures are in AGENTS.md and the [session-start](docs/development/session-start.md) and [session-handoff](docs/development/session-handoff.md) templates. [Session procedures PR](https://github.com/xk4l1br384/GameNow/pull/5)
 
-Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Application branding and branch migration remain future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
+Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Branch migration remains future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
 
 ## Step 15 — Pre-merge Windows validation
 
@@ -31,9 +31,13 @@ Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obs
 
 Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. The first run on PR #15 passed dependency installation and both suites at head `0bc70d4d86f9741cf76c3fa1d185686631ef798b`. Check the PR for the latest revision’s result. The ruleset does not require this check yet. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [First Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853228992) The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
 
+## Preview branding candidate
+
+The branding PR renames the preview window and menu and uses `GameNow-Obsidian-Preview.exe` and `obsidian-preview-` release tags for new packages. It does not change the delivery branch, preview profile, single-instance guard, or release permissions. Existing download URLs remain intact. [PR #18](https://github.com/xk4l1br384/GameNow/pull/18) delivered the earlier header cleanup at `0495a63` ([Windows packaging and self-test](https://github.com/xk4l1br384/GameNow/actions/runs/48875377095)). Candidate checks on Linux: 496 Python passes, one platform-only skip and 75 JavaScript passes. A local workflow fixture checked the new names, mocked release creation/upload, and verified checksum failure blocks publication. Windows CI, independent review, packaging and physical playtesting are tracked separately. The candidate has not been published.
+
 ## Resume in this order
 
-1. Verify the live delivery SHA and the latest `chatgpt-` prerelease against its CI run. Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
+1. Verify the live delivery SHA and the latest preview prerelease against its CI run (new `obsidian-preview-` tags, historical `chatgpt-` tags). Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
 2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
 3. Continue the library work in [ROADMAP.md](ROADMAP.md). Exclude known-unavailable games from Surprise Me without filtering saved library entries, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
 4. Have Dotto independently review each milestone. Record review, checks and next actions in the docs before seeking owner delivery authorization.

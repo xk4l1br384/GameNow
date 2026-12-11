@@ -22,7 +22,7 @@ For commit `0e33e949c50d4eeb957d820758a4de40cd51feef`, Linux had 495 Python pass
 
 ## Prepare the isolated playtest
 
-- [ ] Use the verified GameNow - Obsidian prerelease listed in [HANDOFF.md](HANDOFF.md). Confirm the build in `self-test.json` and compare `Get-FileHash .\GameNow-Obsidian-ChatGPT.exe -Algorithm SHA256` to `SHA256.txt`.
+- [ ] Use the verified GameNow - Obsidian prerelease listed in [HANDOFF.md](HANDOFF.md). Confirm the build in `self-test.json` and run `Get-FileHash -Algorithm SHA256` on the downloaded executable and compare the result to `SHA256.txt`. Use the exact filename listed there.
 - [ ] Close all GameNow builds and supervisors before starting. If another launcher is configured as the Windows shell, use a separate test environment. Launch the verified executable manually from an ordinary Windows desktop.
 - [ ] Use only the isolated playtest data at `%APPDATA%\GameNow-Preview`. Use test shortcuts and copies of non-sensitive fixtures. Keep credentials and identifying details out of screenshots and logs shared for diagnosis.
 
