@@ -86,12 +86,20 @@ The existing topmost WebView2 window now docks on the lower portion of the activ
 
 
 ## ChatGPT increment: saved offline games
-Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. Next: optional auto-import/provider filters, Prism readability. CI and real Windows hardware verification pending.
+Saved local, Epic and GOG shortcuts stay visible across missing-installation snapshots. Direct local/GOG executable launch checks the actual path and gives a reconnect message. Epic/Steam launcher handoff remains available. CI and real Windows hardware verification pending.
 
 
 ## ChatGPT playtest fixes — 2026-12-10
-Owner tested build c3e6ff1 on Windows and reported two failures: Power > Desktop hid GameNow but left its process alive (relaunch refused), and a manually added Mario Kart World shortcut set to Game still appeared only in Apps. Fixes reuse Settings > Exit lifecycle with confirmation for the independent distribution; effective saved categories now determine library tabs, ordering, and remote library grouping. Existing shortcut identities and launch commands are retained. Regression tests added; full CI and repeat Windows validation pending. Codex's optional-import PR is independent; do not overwrite it.
+Owner tested build c3e6ff1 on Windows and reported two failures: Power > Desktop hid GameNow but left its process alive (relaunch refused), and a manually added Mario Kart World shortcut set to Game still appeared only in Apps. Fixes reuse Settings > Exit lifecycle with confirmation for the independent distribution; effective saved categories now determine library tabs, ordering, and remote library grouping. Existing shortcut identities and launch commands are retained. Regression tests added; full CI and repeat Windows validation pending.
 
 - Follow-up owner request: X Options > Rename opens the existing controller text-entry form, prefilled with the current name. Save stores a display alias by stable item ID; original provider title, executable, artwork identity, launch parameters and history remain unchanged. Enter original name to restore default. Full CI and physical controller verification pending.
 
 - Utilities playtest: replace ten-wide scrolling strip with labelled Game library, Artwork & captures, System & activity groups, max five cards per row (three on narrow screens), geometry-based directional navigation, fixed group placement and distinct icons. Keep Surprise me on Home; underlying action retained. Compact hero, multiline labels. Existing manual utility order is intentionally superseded by group ordering. Browser mock shows all ten source actions. No application launch semantics changed. Full browser/Windows tests pending.
+
+## ChatGPT increment: optional automatic importing
+
+**Settings → Add new games automatically** defaults to Off. Refresh still checks availability, and manual imports remain available. See the Windows checklist in `VALIDATION.md`. Next, validate the setting with real store installations and assess whether separate provider switches are needed.
+
+## ChatGPT playtest integration
+
+The playtest candidate combines PR #1 and PR #2. The exact launcher bridge allow-list includes the validated display-alias method. Linux validation passed with 495 Python tests, one Windows-only skip and 75 JavaScript tests. Chromium checked Utilities grouping, row limits, vertical navigation and the import switch. Use the existing independent ChatGPT workflow for Windows packaging and the checklist in VALIDATION.md for the owner playtest.

@@ -133,3 +133,10 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] X > Rename for a manually added game and a store title; edit using controller keyboard, cancel once, save, verify Home/Games/Apps/search/recent names and unchanged launch target. Restart and refresh discovery; verify alias persists, then restore by entering original name. Check long/blank name errors.
 
 - [ ] Utilities: check five-wide group rows, all controls accessible by D-pad, up/down between short groups and LT/RT, mouse activation, no focus clipping at 720p/1080p/4K and large text; verify Add shortcut, refresh, restore, storage and captures invoke existing actions. Surprise me remains on Home for eligible libraries. Check SteamGridDB art unchanged.
+
+## ChatGPT: optional automatic importing
+
+- [ ] In the independent ChatGPT installation, confirm **Settings → Add new games automatically** starts Off for a profile with no saved choice. Refresh with a new Steam, Epic or GOG installation and verify only saved shortcuts appear. Check that availability labels update and manually import a game.
+- [ ] Turn the setting on and refresh. Verify newly detected store games are added once, and hidden games stay hidden. Turn it off and restart. Confirm the setting stays Off and previously saved shortcuts, favourites and play history are retained.
+
+- [ ] Playtest the ChatGPT prerelease in its separate profile directory after closing other GameNow builds. Confirm the prerelease commit matches the successful Windows workflow run and use the provided SHA256.txt to check the download.
