@@ -1,0 +1,66 @@
+name: Review-only Windows EXE for PR 18
+
+on:
+  push:
+    branches: [review-build-pr-18-ae041e6]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    timeout-minutes: 20
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ae041e6774b34ac8ff23e64eec3ce68ea9d20103
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-lock.txt
+      - name: Python tests
+        run: python -m unittest discover -s tests
+      - name: JavaScript tests
+        shell: pwsh
+        run: node --test (Get-ChildItem tests/js/*.test.js).FullName
+      - name: Stamp build
+        shell: pwsh
+        run: |
+          $source = git rev-parse HEAD
+          if ($source -ne 'ae041e6774b34ac8ff23e64eec3ce68ea9d20103') { throw 'Unexpected source revision' }
+          Set-Content -Path gamenow\build_info.py -Value "BUILD_ID = '$source'`nBUILD_NUMBER = 0" -Encoding ascii
+          Write-Host "Review source: $source"
+      - name: Fetch SDL3
+        shell: pwsh
+        run: ./tools/fetch_sdl.ps1
+      - name: Package independent ChatGPT build (no supervisor)
+        run: >
+          python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
+          --name GameNow-Obsidian-ChatGPT
+          --exclude-module tkinter
+          --add-data "gamenow\make_icon.ps1;gamenow"
+          --add-data "gamenow\web;gamenow\web"
+          --add-binary "vendor\SDL3.dll;."
+          --add-data "vendor\SDL3-LICENSE.txt;."
+          GameNowObsidianPreview.pyw
+      - name: Self-test packaged executable
+        shell: pwsh
+        run: |
+          $app = Start-Process dist\GameNow-Obsidian-ChatGPT.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
+          Get-Content dist\self-test.json
+          if ($app.ExitCode -ne 0) { throw "ChatGPT self-test failed ($($app.ExitCode))" }
+          $hash = (Get-FileHash dist\GameNow-Obsidian-ChatGPT.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-ChatGPT.exe"
+      - name: Upload tested build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GameNow-PR18-Review-ae041e6
+          path: |
+            dist/GameNow-Obsidian-ChatGPT.exe
+            dist/self-test.json
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 3
