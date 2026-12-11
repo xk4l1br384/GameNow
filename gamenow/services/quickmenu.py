@@ -185,7 +185,10 @@ class QuickMenuMixin:
                           {"id": "open-page", "arg": "bluetooth", "label": "Bluetooth devices", "icon": "\u16D2"},
                       ]})
         items += [
-            {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"},
+            ({"id": "exit", "label": "Exit GameNow", "icon": "\u21AA",
+              "confirm": "Exit GameNow and close its windows?"}
+             if preview_mode.ENABLED else
+             {"id": "desktop", "label": "Windows desktop", "icon": "\u229E"}),
             {"id": "power", "label": "Power", "icon": "\u23FB", "hint": "Sleep, restart, shut down, lock",
              "children": [
                  {"id": "sleep", "label": "Sleep", "icon": "\u263E", "confirm": "Put the PC to sleep?"},
@@ -365,7 +368,7 @@ class QuickMenuMixin:
         if action == "switch":
             threading.Timer(0.05, self._switch_to, args=(arg,)).start()
             return {}
-        if action in ("dismiss", "home", "hdr", "desktop", "close", "kill", "sleep", "restart", "shutdown",
+        if action in ("dismiss", "home", "hdr", "desktop", "exit", "close", "kill", "sleep", "restart", "shutdown",
                       "lock", "osk"):
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
@@ -387,6 +390,10 @@ class QuickMenuMixin:
         if action == "hdr":
             self._close_menu()
             system.toggle_hdr()
+            return
+        if action == "exit":
+            # Same lifecycle as Settings > Exit, including auxiliary window cleanup.
+            self._run_action("exit")
             return
         if action == "desktop":
             self._close_menu(refocus=False)

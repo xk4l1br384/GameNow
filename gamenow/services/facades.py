@@ -61,6 +61,9 @@ class PageApi:
     def item_action(self, item_id: str, action: str) -> dict:
         return self._api.item_action(str(item_id), str(action))
 
+    def rename_item(self, item_id: str, name: str) -> dict:
+        return self._api.rename_item(str(item_id), name if isinstance(name, str) else "")
+
     def set_griddb_key(self, key: str) -> dict:
         return self._api.set_griddb_key(key)
 

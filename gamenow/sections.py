@@ -29,7 +29,10 @@ SETTINGS_ACTIONS = (("size", "Tile size"), ("startup", "Start with Windows"), ("
 GAME_ID_PREFIXES = ("gog-", "epic-", "ra-", "local-")
 
 
-def section_of(tile: config.Tile) -> str:
+def section_of(tile: config.Tile, category: str = "") -> str:
+    """An explicit/effective category takes precedence over the shortcut's launch type."""
+    if category:
+        return GAMES if category == "game" else APPS
     if tile.kind in (config.BIG_PICTURE, config.STEAM, config.URI) or tile.id.startswith(GAME_ID_PREFIXES):
         return GAMES
     return APPS  # programs and websites

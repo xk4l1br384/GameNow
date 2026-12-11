@@ -34,7 +34,7 @@ class ApiTests(unittest.TestCase):
         # pywebview exposes every public attribute of the js_api object to the page, recursively.
         bridge = PageApi(self.api)
         public = {n for n in dir(bridge) if not n.startswith("_")}
-        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "scan_folder", "import_folder_games", "import_games", "remove", "move", "item_action",
+        self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "scan_folder", "import_folder_games", "import_games", "remove", "move", "item_action", "rename_item",
                                   "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add", "menu_state", "menu_action"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)

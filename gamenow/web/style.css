@@ -778,3 +778,23 @@ body[data-theme="light"][data-bgintensity="subtle"]:not([data-bgmode="static"]):
 body[data-theme="light"][data-bgintensity="vivid"]:not([data-bgmode="static"]):not([data-contrast="high"]) .bg-art.on{opacity:.45;}
 body[data-artfit="fit"] .card .art img.cover{object-fit:contain;object-position:center;}
 
+
+/* Utilities: compact hero and labelled groups, with no more than five cards per row. */
+.stage.utilities .hero { flex-basis: calc(190 * var(--px)); }
+.stage.utilities .hero-body { padding-top: 0; max-width: 82%; }
+.stage.utilities #heroTitle { font-size: var(--fs-page); margin: var(--s-1) 0; }
+.stage.utilities .hero-sub { margin-bottom: var(--s-1); -webkit-line-clamp: 2; }
+.stage.utilities .hero-actions > * { height: calc(42 * var(--px)); }
+.stage.utilities .hero-icon { width: calc(112 * var(--px)); height: calc(112 * var(--px)); transform: translateY(-50%); }
+#row.utility-grid { display: block; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  margin: 0 calc(-1 * var(--s-2)); padding: var(--s-2) var(--s-2) var(--s-4); scroll-padding: var(--s-2); }
+.row-panel.home > #row.utility-grid, .row-panel.settings > #row.utility-grid { display: none; }
+#row.utility-grid .utility-heading { font-size: var(--fs-card); font-weight: 650; color: var(--text-2); margin: var(--s-2) 0 var(--s-1); }
+#row.utility-grid .utility-heading:first-child { margin-top: 0; }
+#row.utility-grid .utility-line { display: grid; grid-template-columns: repeat(var(--columns, 5), minmax(0, 1fr)); gap: var(--s-3); margin-bottom: var(--s-2); }
+#row.utility-grid .card { width: 100%; min-width: 0; }
+#row.utility-grid .card .art { height: calc(112 * var(--px)); min-height: 58px; }
+#row.utility-grid .card .art.action .ico { width: calc(44 * var(--px)); height: calc(44 * var(--px)); min-width: 26px; min-height: 26px; }
+#row.utility-grid .card .label { white-space: normal; overflow-wrap: anywhere; margin-top: var(--s-1); }
+#row.utility-grid .card.focus { transform: none; }
+body[data-text="larger"] .stage.utilities .hero { flex-basis: calc(240 * var(--px)); }

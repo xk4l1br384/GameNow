@@ -29,7 +29,8 @@
   // Last played (Unix seconds) per tile, for Home's ordering.
   const played = { t3: 900, t2: 800, t4: 700, t7: 300 };
   const colors = ['#1a9fff', '#2de2a6', '#ff7a3d', '#e5a50a', '#c77dff', '#ff4d6d'];
-  const sectionOf = (t) => (t.kind === 'program' && !/^(gog|epic|local)-/.test(t.id) ? 'apps' : 'games');
+  const categoryOf = (t) => t.category || (['steam', 'bigpicture', 'uri'].includes(t.kind) || /^(gog|epic|ra|local)-/.test(t.id) ? 'game' : 'app');
+  const sectionOf = (t) => categoryOf(t) === 'game' ? 'games' : 'apps';
   const query = new URLSearchParams(location.search);
   const count = query.get('games');
   const limit = count !== null && /^\d+$/.test(count) ? Math.min(1000, Number(count)) : null;
@@ -70,7 +71,7 @@
     const color = t.color || colors[i % colors.length];
     const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
     return {
-      id: t.id, kind: 'tile', name: t.name, canRemove: t.kind !== 'steam',
+      id: t.id, kind: 'tile', name: t.customName || t.name, originalName: t.name, canRemove: t.kind !== 'steam',
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
@@ -78,7 +79,7 @@
       hero: !missing && !t.stockArt ? sampleArt(t.id, color, false) : null,
       fullArt: !missing && Boolean(t.stockArt || game), color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
-      category: t.category || (game ? 'game' : 'video'), provider: game ? 'steam' : 'custom',
+      category: categoryOf(t), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
       favorite: t.favorite === undefined ? t.id === 't2' : t.favorite, playCount: [0, 4, 2, 7, 0, 1][i % 6],
       padMode: t.padMode || 'off',
@@ -131,13 +132,16 @@
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
-      { id: 'action:syncgames', kind: 'action', name: 'Refresh installed games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
+      { id: 'action:syncgames', kind: 'action', name: 'Refresh games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
       { id: 'action:restorehidden', kind: 'action', name: 'Restore hidden items', subtitle: tiles.filter(t => t.hidden).length + ' hidden', kicker: 'Utility', glyph: '↺', color: '#69aeff' },
-      { id: 'action:scanfolder', kind: 'action', name: 'Scan game folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:scanfolder', kind: 'action', name: 'Scan folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
-      { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:add', kind: 'action', name: 'Add shortcut', subtitle: 'Steam, program or website', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:art', kind: 'action', name: 'Refresh artwork', subtitle: 'From SteamGridDB', kicker: 'Utility', glyph: '▦', color: '#3a7bd5' },
+      { id: 'action:captures', kind: 'action', name: 'Captures', subtitle: 'Screenshots and clips', kicker: 'Utility', glyph: '📷', color: '#8e24aa' },
+      { id: 'action:storage', kind: 'action', name: 'Storage', subtitle: 'Drives and space', kicker: 'Utility', glyph: '▤', color: '#607d8b' },
     ];
     items.settings = [
       { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: titleCase(look.tileSize), description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },
@@ -264,7 +268,7 @@
         setTimeout(() => { window.gn.splash(null); window.gn.restored(id); }, 2500);
         return ok({ splash: t ? t.name : 'Game', refresh: false });
       },
-      menu_state: () => ok({items:[{id:'output',label:'Sound output',cycle:true,value:'Desktop Speakers (sample)'},{id:'volume',label:'Volume',slider:true,level:prismVolume,muted:prismMuted},{id:'media',label:'Media',children:['prev','playpause','next'].map(arg=>({id:'media',arg,label:arg}))},{id:'screenshot',label:'Screenshot'},{id:'captures',label:'Captures'},{id:'resolution',label:'Resolution',cycle:true,value:'1920 × 1080'},{id:'refresh',label:'Refresh rate',cycle:true,value:'60 Hz'},{id:'hdr',label:'HDR',value:'On'},{id:'connections',label:'Network',children:[{id:'open-page',arg:'wifi',label:'Wi-Fi networks'},{id:'open-page',arg:'bluetooth',label:'Bluetooth'}]},{id:'power',label:'Power',children:['sleep','restart','shutdown','lock'].map(id=>({id,label:id,confirm:'Simulate '+id+'?'}))},{id:'desktop',label:'Desktop'}],status:{network:'ethernet',perf:{cpu:2,gpu:1,ram:46}},look}),
+      menu_state: () => ok({items:[{id:'output',label:'Sound output',cycle:true,value:'Desktop Speakers (sample)'},{id:'volume',label:'Volume',slider:true,level:prismVolume,muted:prismMuted},{id:'media',label:'Media',children:['prev','playpause','next'].map(arg=>({id:'media',arg,label:arg}))},{id:'screenshot',label:'Screenshot'},{id:'captures',label:'Captures'},{id:'resolution',label:'Resolution',cycle:true,value:'1920 × 1080'},{id:'refresh',label:'Refresh rate',cycle:true,value:'60 Hz'},{id:'hdr',label:'HDR',value:'On'},{id:'connections',label:'Network',children:[{id:'open-page',arg:'wifi',label:'Wi-Fi networks'},{id:'open-page',arg:'bluetooth',label:'Bluetooth'}]},{id:'power',label:'Power',children:['sleep','restart','shutdown','lock'].map(id=>({id,label:id,confirm:'Simulate '+id+'?'}))},{id:'exit',label:'Exit GameNow',confirm:'Exit GameNow and close its windows?'}],status:{network:'ethernet',perf:{cpu:2,gpu:1,ram:46}},look}),
       menu_action: (id,arg) => { if(id==='dismiss'){window.ov.close();return ok({});} if(id==='volume'){if(arg==='mute')prismMuted=!prismMuted;else prismVolume=Math.max(0,Math.min(100,prismVolume+(arg==='up'?5:-5)));return ok({volume:{level:prismVolume,muted:prismMuted}});}return ok(id==='status'?{status:{network:'ethernet',perf:{cpu:2,gpu:1,ram:46}}}:{message:'Simulated: '+id+' '+(arg||'')});},
       status: () => ok({ pads: [{ slot: 1, battery: 'medium' }, { slot: 2, battery: 'wired' }], network: 'wifi', ssid: 'Living Room 5G', signal: 82 }),
       item_action: (id, action) => {
@@ -274,9 +278,16 @@
         if (action === 'hide') { t.hidden = true; return ok({ ok: true, message: t.name + ' hidden.', refresh: true }); }
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
         if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
-        if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], t.category || (t.kind === 'program' ? 'video' : 'game'));
+        if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], categoryOf(t));
         if (action === 'padmode') t.padMode = cycle(['off', 'mouse', 'keys'], t.padMode || 'off');
         return ok({ ok: true, message: action === 'favorite' ? (t.favorite ? 'Added to favourites.' : 'Removed from favourites.') : '', refresh: true });
+      },
+      rename_item: (id, name) => {
+        const t = tiles.find(x => x.id === id.replace(/^recent:/, ''));
+        if (!t) return ok({ok:false, message:'That item no longer exists.', refresh:true});
+        if (typeof name !== 'string' || !name.trim() || Array.from(name.trim()).length > 120 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return ok({ok:false, message:'Enter a name between 1 and 120 characters, without line breaks.'});
+        t.customName = name.trim() === t.name ? '' : name.trim();
+        return ok({ok:true, message:'Name updated.', refresh:true});
       },
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id.replace(/^recent:/, '')); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
       move: (id, delta) => {

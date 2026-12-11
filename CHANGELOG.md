@@ -96,3 +96,18 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 
 ## ChatGPT: saved offline library shortcuts
 - Keep saved local, Epic and GOG games visible independently of installation detection; show a missing-installation label and fail cleanly for missing direct executables. Add regression coverage for favourites, recents, returning drives and explicit Hide. CI pending.
+
+
+## ChatGPT: owner playtest fixes
+- Replace Desktop with confirmed Exit GameNow in the independent Prism Power panel; reuse the established complete shutdown routine, retaining ordinary distribution's existing desktop escape. Keep game/app processes alive rather than explicitly closing them.
+- Route manually classified game shortcuts to Games, other categories to Apps; use effective categories consistently for reordering and remote grouping; retain identities, launch commands and history. Add Python and browser regression checks. Windows verification pending.
+
+- Add Rename to game/app X Options with persistent per-profile display aliases and existing controller keyboard; original name remains available in the form. Reject blank, multiline and oversized names.
+
+- Organize Utilities into grouped five-wide rows with controller vertical navigation, distinct refresh/restore/scan icons and clearer names; retain Surprise me on Home.
+
+## ChatGPT: optional automatic importing
+
+- Added a per-profile **Add new games automatically** switch, off by default. Store scans still update availability. Manual imports, saved shortcuts and their metadata remain available.
+
+- Combined the owner playtest fixes and optional importing in the ChatGPT playtest candidate. Updated the exact launcher bridge contract test for shortcut renaming.

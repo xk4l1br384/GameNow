@@ -88,11 +88,10 @@ class RemoteMixin:
 
     def remote_library(self) -> dict:
         out = []
-        for section in (sections.GAMES, sections.APPS):
-            for tile in sections.tiles_in(section, self._visible_tiles()):
-                item = self._item_fields(tile)
-                out.append({"id": tile.id, "name": tile.name, "section": section,
-                            "category": item["category"], "lastPlayed": item["lastPlayed"]})
+        for tile in self._visible_tiles():
+            item = self._item_fields(tile)
+            out.append({"id": tile.id, "name": self._display_name(tile), "section": self._library_section(tile),
+                        "category": item["category"], "lastPlayed": item["lastPlayed"]})
         out.sort(key=lambda it: (-it["lastPlayed"], it["name"].lower()))
         return {"items": out}
 

@@ -15,7 +15,8 @@ TITLE = "GameNow Obsidian - ChatGPT"
 # Shared installation/lifecycle integrations remain disabled. Do not conflate
 # independent storage with permission to use existing interactive system controls.
 BLOCKED_SETTINGS = frozenset({"startup", "update", "shell", "shell-confirm"})
-BLOCKED_MENU = frozenset()
+# The independent launcher uses a real Exit action instead of hiding at the desktop.
+BLOCKED_MENU = frozenset({"desktop"})
 BLOCKED_MENU_ITEMS = BLOCKED_MENU
 
 

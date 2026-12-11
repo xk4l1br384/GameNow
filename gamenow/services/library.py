@@ -100,6 +100,11 @@ class LibraryMixin:
                 self._decorate_action(item)
         return items
 
+    def _library_section(self, tile: config.Tile) -> str:
+        """Use the same saved category and provider default as the Home shelves."""
+        category = self.item_state.get(tile.id).category or self.registry.provider_for(tile).category(tile)
+        return sections.section_of(tile, category)
+
     def _home_shelves(self) -> list[dict]:
         """Home's shelves (see sections.home_shelves)."""
         steam_played = self._steam_played
@@ -117,7 +122,7 @@ class LibraryMixin:
                                         watching=self.plex_shelf(), coop=self._pad_count() >= 2,
                                         watchlist=self.plex_watchlist(), plex_recent=self.plex_recent())
         # "What should I play?" at the end of the first shelf, once there are games to pick from.
-        if shelves and sum(1 for t in self._visible_tiles() if sections.section_of(t) == sections.GAMES) >= 2:
+        if shelves and sum(1 for t in self._visible_tiles() if self._library_section(t) == sections.GAMES) >= 2:
             shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
                                         "subtitle": "What should I play?", "kicker": "Utility",
                                         "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
@@ -150,7 +155,8 @@ class LibraryMixin:
             subtitle = retroarch.system_of(tile) or "RetroArch"
             description, kicker = f"Runs in RetroArch ({subtitle}).", "RetroArch"
         else:
-            subtitle, description, kicker = "Program", tile.target, "Program"
+            label = "Game shortcut" if self._library_section(tile) == sections.GAMES else "Program"
+            subtitle, description, kicker = label, tile.target, label
         if tile.id.startswith(("local-", "gog-", "epic-")) and self._installation_missing(tile):
             subtitle = "Installation not detected"
             description += " — reconnect the drive or check the installation."
@@ -158,7 +164,8 @@ class LibraryMixin:
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
         portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
         return {
-            "id": tile.id, "kind": "tile", "name": tile.name,
+            "id": tile.id, "kind": "tile", "name": self._display_name(tile),
+            "originalName": tile.name,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             # A line about the service for stock apps; other tiles show their facts instead.
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
@@ -169,6 +176,24 @@ class LibraryMixin:
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
         }
+
+    def _display_name(self, tile: config.Tile) -> str:
+        return self.item_state.get(tile.id).custom_name or tile.name
+
+    def rename_item(self, item_id: str, name: str) -> dict:
+        """Rename the displayed shortcut, not the executable, store or artwork identity."""
+        tile_id = item_id.removeprefix("recent:")
+        tile = self._tile(tile_id) or self._recent_tile(tile_id)
+        if tile is None:
+            return {"ok": False, "message": "That item no longer exists.", "refresh": True}
+        if not items.valid_display_name(name):
+            return {"ok": False, "message": "Enter a name between 1 and 120 characters, without line breaks."}
+        name = name.strip()
+        self.item_state.set_custom_name(tile.id, "" if name == tile.name else name)
+        self._save()
+        if self.save_failed:
+            return {"ok": False, "message": "Name changed for this session, but settings could not be saved.", "refresh": True}
+        return {"ok": True, "message": "Name updated.", "refresh": True}
 
     def _item_fields(self, tile: config.Tile) -> dict:
         """Registry fields the page can use (category shelves, favourites, controller hints)."""
@@ -347,10 +372,10 @@ class LibraryMixin:
         idx = next((i for i, t in enumerate(self.tiles) if t.id == tile_id), None)
         if idx is None:
             return {"ok": False}
-        section = sections.section_of(self.tiles[idx])
+        section = self._library_section(self.tiles[idx])
         step = 1 if delta > 0 else -1
         j = idx + step
-        while 0 <= j < len(self.tiles) and sections.section_of(self.tiles[j]) != section:
+        while 0 <= j < len(self.tiles) and self._library_section(self.tiles[j]) != section:
             j += step
         if 0 <= j < len(self.tiles):
             self.tiles[idx], self.tiles[j] = self.tiles[j], self.tiles[idx]

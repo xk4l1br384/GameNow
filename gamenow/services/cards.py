@@ -19,7 +19,7 @@ class CardsMixin:
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
-               "action:dynamicbg": "dynamicbg"}
+               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -38,7 +38,7 @@ class CardsMixin:
         if section == sections.RECENT:
             return self._recent_items()
         if section in (sections.GAMES, sections.APPS):
-            return [self._tile_item(t) for t in sections.tiles_in(section, self._visible_tiles())]
+            return [self._tile_item(t) for t in self._visible_tiles() if self._library_section(t) == section]
         if section == sections.UTILITIES:
             return [
                 {"id": "action:import", "kind": "action", "name": "Import games",
@@ -46,19 +46,19 @@ class CardsMixin:
                  "description": "Finds games installed through Steam, the Epic Games Launcher and GOG, "
                                 "and games in your RetroArch playlists, and lets you pick which to add.",
                  "color": "#1a9fff"},
-                {"id": "action:syncgames", "kind": "action", "name": "Refresh installed games",
+                {"id": "action:syncgames", "kind": "action", "name": "Refresh games",
                  "subtitle": "Steam, Epic, GOG", "kicker": "Utility", "glyph": "\u21BA",
-                 "description": "Find newly installed store games and hide unavailable ones without deleting settings.",
+                 "description": "Check installation status. Adds new store games if automatic importing is on.",
                  "color": "#1a9fff"},
                 {"id": "action:restorehidden", "kind": "action", "name": "Restore hidden items",
                  "subtitle": f"{len(self.settings['hidden_games'])} hidden", "kicker": "Utility", "glyph": "↺",
-                 "description": "Show hidden games and apps again. Only available installed store games are displayed.",
+                 "description": "Show hidden games and apps again, including saved shortcuts for offline games.",
                  "color": "#69aeff"},
-                {"id": "action:scanfolder", "kind": "action", "name": "Scan game folder",
+                {"id": "action:scanfolder", "kind": "action", "name": "Scan folder",
                  "subtitle": "Local drive or folder", "kicker": "Utility", "glyph": "+",
                  "description": "Find standalone game executables in a folder you choose. Review candidates before adding.",
                  "color": "#2de2a6"},
-                {"id": "action:add", "kind": "action", "name": "Add game",
+                {"id": "action:add", "kind": "action", "name": "Add shortcut",
                  "subtitle": "Steam, program or website", "kicker": "Utility", "glyph": "+",
                  "description": "Add a Steam game, a program on this PC, or a website that opens full screen.",
                  "color": "#2de2a6"},
@@ -142,6 +142,10 @@ class CardsMixin:
             {"id": "action:startup", "kind": "action", "name": "Start with Windows",
              "subtitle": "On" if self.startup_on else "Off", "kicker": "Setting", "glyph": "ON",
              "description": "Launch GameNow when you sign in.", "color": "#ff7a3d"},
+            {"id": "action:autoimport", "kind": "action", "name": "Add new games automatically",
+             "subtitle": "On" if self.settings["auto_import_games"] else "Off", "kicker": "Setting",
+             "glyph": "+", "description": "Add newly detected Steam, Epic and GOG games when the library refreshes.",
+             "color": "#1a9fff"},
             {"id": "action:update", "kind": "action", "name": "Update GameNow",
              "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
              "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",

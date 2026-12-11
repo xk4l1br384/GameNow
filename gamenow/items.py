@@ -49,6 +49,7 @@ class ItemState:
     pad_mode: str = ""       # controller mode while it runs; "" = the default for the item
     play_seconds: int = 0    # time spent in it, launched from GameNow (stats.py)
     coop: str = ""           # couch co-op: "on" / "off" chosen by the player; "" = from the store
+    custom_name: str = ""    # display alias only; the original provider name is retained
 
     @staticmethod
     def from_dict(d) -> "ItemState":
@@ -70,6 +71,9 @@ class ItemState:
             s.coop = d["coop"]
         if _number(d.get("play_seconds")) and d["play_seconds"] > 0:
             s.play_seconds = int(d["play_seconds"])
+        alias = d.get("custom_name")
+        if isinstance(alias, str) and valid_display_name(alias):
+            s.custom_name = alias.strip()
         return s
 
     def to_dict(self) -> dict:
@@ -80,7 +84,15 @@ class ItemState:
     @property
     def chosen(self) -> bool:
         """The player picked something here (worth keeping regardless of history)."""
-        return self.favorite or bool(self.category) or bool(self.pad_mode) or bool(self.coop)
+        return self.favorite or bool(self.category) or bool(self.pad_mode) or bool(self.coop) or bool(self.custom_name)
+
+
+MAX_DISPLAY_NAME = 120
+
+
+def valid_display_name(value: str) -> bool:
+    return (isinstance(value, str) and 0 < len(value.strip()) <= MAX_DISPLAY_NAME
+            and not any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value))
 
 
 def _number(v) -> bool:
@@ -151,6 +163,12 @@ class ItemStore:
             raise ValueError(f"unknown category: {category!r}")
         with self._lock:
             self._edit(item_id).category = category
+
+    def set_custom_name(self, item_id: str, name: str) -> None:
+        if name and not valid_display_name(name):
+            raise ValueError("Enter a name between 1 and 120 characters, without line breaks.")
+        with self._lock:
+            self._edit(item_id).custom_name = name.strip()
 
     def forget(self, item_id: str) -> None:
         with self._lock:
