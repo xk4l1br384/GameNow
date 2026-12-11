@@ -67,7 +67,7 @@ test('preview: stock streaming logos match packaged artwork on Home and Apps', a
   }
 });
 
-test('preview: ChatGPT build identity is enabled', async () => {
+test('preview: isolated preview mode is enabled', async () => {
   const state = await preview('').api.state();
   assert.equal(state.preview, true);
 });

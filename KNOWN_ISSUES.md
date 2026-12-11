@@ -34,9 +34,9 @@ The old Desktop/relaunch and non-Steam classification defects have fixes in the 
 | Release | The exe is unsigned, so SmartScreen warns. | D-43. |
 
 
-## Pending branding work
+## Preview branding compatibility
 
-The current executable and workflow retain their historical model-based names. Product branding is approved in D-60. Changes to packaging, data paths or delivery infrastructure require separately authorized work.
+Earlier downloads keep their original names. Shortcuts to the old executable do not automatically point to the renamed preview; close the old copy and update the shortcut if needed. The new build uses the existing preview data folder and is not intended to run alongside an older build.
 
 ## Technical debt and platform notes
 

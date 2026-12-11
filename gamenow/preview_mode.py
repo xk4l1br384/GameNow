@@ -1,4 +1,4 @@
-"""Independent ChatGPT distribution policy (legacy module name retained).
+"""Isolated GameNow Obsidian Preview distribution policy.
 
 ENABLED means independent distribution, not restricted system-control preview.
 Keep data, sign-in integration, supervisor, updater and phone remote isolated from
@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 ENABLED = False
-TITLE = "GameNow Obsidian - ChatGPT"
+TITLE = "GameNow Obsidian Preview"
 # Shared installation/lifecycle integrations remain disabled. Do not conflate
 # independent storage with permission to use existing interactive system controls.
 BLOCKED_SETTINGS = frozenset({"startup", "update", "shell", "shell-confirm"})
@@ -41,7 +41,7 @@ def check_running() -> str | None:
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             if proc.info["pid"] not in own and (proc.info["name"] or "").casefold() in names:
-                return "Close other GameNow builds and their supervisors before starting GameNow Obsidian - ChatGPT. Do not run it while another GameNow is your Windows shell."
+                return f"Close other GameNow builds and their supervisors before starting {TITLE}. Do not run it while another GameNow is your Windows shell."
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     return None

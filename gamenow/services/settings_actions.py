@@ -235,7 +235,7 @@ class SettingsMixin:
 
     def _toggle_startup(self) -> str:
         if preview_mode.ENABLED:
-            return "Startup registration is disabled in the independent ChatGPT build."
+            return "Startup registration is disabled in GameNow Obsidian Preview."
         new_state = not self.startup_on
         try:
             win.set_startup(new_state, (supervision.command("startup") or startup_command()) if new_state else "")
