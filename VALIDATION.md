@@ -131,3 +131,5 @@ Tick each item after trying it on the TV PC with the latest release. Note anythi
 - [ ] Existing manual executable shortcut with Shelf = Game appears in Games, not Apps; artwork, launch arguments, favourites and history persist. Cycle back to App and verify the reverse, then restore Game and restart. Reordering respects the chosen category.
 
 - [ ] X > Rename for a manually added game and a store title; edit using controller keyboard, cancel once, save, verify Home/Games/Apps/search/recent names and unchanged launch target. Restart and refresh discovery; verify alias persists, then restore by entering original name. Check long/blank name errors.
+
+- [ ] Utilities: check five-wide group rows, all controls accessible by D-pad, up/down between short groups and LT/RT, mouse activation, no focus clipping at 720p/1080p/4K and large text; verify Add shortcut, refresh, restore, storage and captures invoke existing actions. Surprise me remains on Home for eligible libraries. Check SteamGridDB art unchanged.

@@ -117,3 +117,9 @@ test('preview: rename keeps identity, category and original name', async () => {
   card = (await api.state()).items.games.find(it => it.id === before.id);
   assert.equal(card.name, 'Original');
 });
+
+test('preview supplies all ten utility actions for grouped dashboard', async () => {
+  const state = await preview('').api.state();
+  for (const id of ['add','import','scanfolder','syncgames','restorehidden','art','captures','storage','stats','pick'])
+    assert.ok(state.items.utilities.some(it=>it.id==='action:'+id), id);
+});

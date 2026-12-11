@@ -103,3 +103,5 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Route manually classified game shortcuts to Games, other categories to Apps; use effective categories consistently for reordering and remote grouping; retain identities, launch commands and history. Add Python and browser regression checks. Windows verification pending.
 
 - Add Rename to game/app X Options with persistent per-profile display aliases and existing controller keyboard; original name remains available in the form. Reject blank, multiline and oversized names.
+
+- Organize Utilities into grouped five-wide rows with controller vertical navigation, distinct refresh/restore/scan icons and clearer names; retain Surprise me on Home.

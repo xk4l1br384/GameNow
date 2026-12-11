@@ -325,3 +325,26 @@ test('media view is a fixed-order, non-mutating projection of existing shelves',
   assert.equal(nav.focusOn(s, ctx.items, 'g1', media).section, 'games');
   assert.equal(reduce({ ...s, zone: 'rail' }, 'a', { ...c, mediaShelves: [] }).state.zone, 'rail');
 });
+
+test('utilities: grouped five-wide rows, no horizontal wrapping and short rows clamp', () => {
+  const raw = ['stats','pick','storage','art','captures','syncgames','import','restorehidden','scanfolder','add','future'].map(id => ({id:'action:'+id,kind:'action',name:id}));
+  const utilities = nav.utilityItems(raw);
+  assert.deepEqual(utilities.map(x=>x.name), ['add','import','scanfolder','syncgames','restorehidden','art','captures','storage','stats','future']);
+  assert.equal(raw.length,11);
+  assert.deepEqual(nav.utilityRows(utilities,5).map(r=>r.indices), [[0,1,2,3,4],[5,6],[7,8],[9]]);
+  assert.deepEqual(nav.utilityRows(utilities,3).map(r=>r.indices), [[0,1,2],[3,4],[5,6],[7,8],[9]]);
+  assert.ok(nav.utilityRows(utilities,99).every(r=>r.indices.length<=5));
+  const c = {...ctx,items:{...ctx.items,utilities},utilityCols:5,gridCols:7,gameTools:true};
+  let s = {...initial(),section:'utilities',index:4};
+  assert.equal(reduce(s,'right',c).state.index,4);
+  s=reduce(s,'down',c).state; assert.equal(s.index,6);
+  assert.equal(reduce(s,'right',c).state.index,6);
+  s=reduce(s,'down',c).state; assert.equal(s.index,8);
+  assert.equal(reduce(s,'a',c).effects[0].id,'action:stats');
+  assert.equal(reduce(s,'x',c).effects[0].movable,false);
+  assert.equal(reduce(s,'startmove',c).state.moving,false);
+  s=reduce(s,'up',c).state; assert.equal(s.index,6);
+  s=reduce(s,'up',c).state; assert.equal(s.index,1);
+  assert.equal(reduce(s,'up',c).state.zone,'rail');
+  assert.equal(reduce({...s,index:0},'rt',c).state.index,7);
+});

@@ -132,13 +132,16 @@
       subtitle: ['Played today', 'Played yesterday', 'Played 3 days ago'][i],
     }));
     items.utilities = [
-      { id: 'action:syncgames', kind: 'action', name: 'Refresh installed games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
+      { id: 'action:syncgames', kind: 'action', name: 'Refresh games', subtitle: 'Steam, Epic, GOG', kicker: 'Utility', glyph: '↻', color: '#1a9fff' },
       { id: 'action:restorehidden', kind: 'action', name: 'Restore hidden items', subtitle: tiles.filter(t => t.hidden).length + ' hidden', kicker: 'Utility', glyph: '↺', color: '#69aeff' },
-      { id: 'action:scanfolder', kind: 'action', name: 'Scan game folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:scanfolder', kind: 'action', name: 'Scan folder', subtitle: 'Local drive or folder', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
-      { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam App ID or .exe', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:add', kind: 'action', name: 'Add shortcut', subtitle: 'Steam, program or website', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:art', kind: 'action', name: 'Refresh artwork', subtitle: 'From SteamGridDB', kicker: 'Utility', glyph: '▦', color: '#3a7bd5' },
+      { id: 'action:captures', kind: 'action', name: 'Captures', subtitle: 'Screenshots and clips', kicker: 'Utility', glyph: '📷', color: '#8e24aa' },
+      { id: 'action:storage', kind: 'action', name: 'Storage', subtitle: 'Drives and space', kicker: 'Utility', glyph: '▤', color: '#607d8b' },
     ];
     items.settings = [
       { id: 'action:size', kind: 'action', name: 'Tile size', subtitle: titleCase(look.tileSize), description: 'Switch between large and small tiles.', kicker: 'Setting', glyph: 'Aa', color: '#c77dff' },

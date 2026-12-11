@@ -34,6 +34,41 @@
       it.glyph, it.progress, it.favorite, it.toggle, it.badge, it.busy];
   }
 
+  const UTILITY_GROUPS = [
+    ['Game library', ['add', 'import', 'scanfolder', 'syncgames', 'restorehidden']],
+    ['Artwork & captures', ['art', 'captures']],
+    ['System & activity', ['storage', 'stats']],
+  ];
+
+  // One ordered projection feeds both rendering and controller navigation.
+  // The dashboard already provides Surprise me; keep the underlying action intact.
+  function utilityItems(items) {
+    const list = items || [], used = new Set(['action:pick']), out = [];
+    for (const [group, ids] of UTILITY_GROUPS) {
+      for (const id of ids) {
+        const it = list.find(x => x.id === 'action:' + id);
+        if (it) { out.push({ ...it, group, fixed: true }); used.add(it.id); }
+      }
+    }
+    list.filter(it => !used.has(it.id)).forEach(it => out.push({ ...it, group: 'More tools', fixed: true }));
+    return out;
+  }
+
+  function utilityRows(items, columns = 5) {
+    const width = Math.max(1, Math.min(5, Math.floor(columns) || 5));
+    const rows = [];
+    (items || []).forEach((it, index) => {
+      const group = it.group || 'More tools';
+      let row = rows[rows.length - 1];
+      if (!row || row.group !== group || row.indices.length >= width) {
+        row = { group, indices: [] };
+        rows.push(row);
+      }
+      row.indices.push(index);
+    });
+    return rows;
+  }
+
   const PAGE = 5;          // tiles per LT / RT jump
   const VERTICAL = new Set(['settings']);   // sections laid out as a list, not a row
   const STACK_MAX = 8;
@@ -219,6 +254,26 @@
       }
     }
 
+    // Utility rows may be shorter than five cards. Move by their real geometry,
+    // rather than treating the next group's first card as the sixth column.
+    if (s.section === 'utilities' && ctx && ctx.utilityCols) {
+      const rows = utilityRows(items, ctx.utilityCols);
+      const r = rows.findIndex(row => row.indices.includes(s.index));
+      if (r >= 0 && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(input)) {
+        const c = rows[r].indices.indexOf(s.index);
+        if (input === 'left' || input === 'right') {
+          s.index = rows[r].indices[clamp(c + (input === 'right' ? 1 : -1), rows[r].indices.length)];
+        } else if (input === 'up' && r === 0) {
+          s.zone = 'rail';
+        } else {
+          const delta = input === 'up' || input === 'lt' ? -1 : 1;
+          const next = rows[clamp(r + delta * (input === 'lt' || input === 'rt' ? 2 : 1), rows.length)];
+          s.index = next.indices[clamp(c, next.indices.length)];
+        }
+        return { state: { ...s, moving: false }, effects };
+      }
+    }
+
     // Row zone
     switch (input) {
       case 'left':
@@ -290,7 +345,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, cardKey, mediaShelves, isShelfSection, shelvesFor };
+  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, utilityItems, utilityRows, cardKey, mediaShelves, isShelfSection, shelvesFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

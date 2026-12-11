@@ -18,6 +18,9 @@
   const ACTION_ICONS = {
     import: '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
     add: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>',
+    syncgames: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
+    restorehidden: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
+    scanfolder: '<path d="M3 7V5h6l2 2h10v12H3z"/><circle cx="11" cy="12" r="2.5"/><path d="m13 14 3 3"/>',
     pick: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/><circle cx="8.5" cy="15.5" r="1.3"/>',
     art: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5.5-5.5L5 20"/>',
     size: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 13v3h3M16 11V8h-3M8 16l3.5-3.5M16 8l-3.5 3.5"/>',
@@ -96,9 +99,10 @@
   const sectionFocus = new Map();
   const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
     ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
+  const utilityColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.35 ? 3 : 5;
   const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
   const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [], mediaShelves: data.mediaShelves || [],
-    gridCols: gameColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
+    gridCols: gameColumns(), utilityCols: utilityColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
   const currentShelves = () => data ? NAV.shelvesFor(st, navCtx()) : [];
   const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -199,6 +203,7 @@
       // A presentation-only section: keep the Python library contract and search unchanged.
       fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media' : id });
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
+      if (fresh.items && fresh.items.utilities) fresh.items.utilities = NAV.utilityItems(fresh.items.utilities);
       const selected = !st.moving && data ? currentItems()[st.index] : null;
       const selectedShelf = data && NAV.isShelfSection(st.section) && currentShelves()[st.shelf || 0];
       const shelfId = selectedShelf && selectedShelf.id;
@@ -786,9 +791,12 @@
     const items = currentItems();
     const row = $('row');
     const games = st.section === 'games';
+    const utilities = st.section === 'utilities';
+    const verticalGrid = games || utilities;
+    row.classList.toggle('utility-grid', utilities);
     row.classList.toggle('library-grid', games);
     row.classList.toggle('app-row', st.section === 'apps');
-    if (games) row.style.setProperty('--columns', String(gameColumns()));
+    if (verticalGrid) row.style.setProperty('--columns', String(games ? gameColumns() : utilityColumns()));
     $('sectionTitle').textContent = games ? 'Games library' : sectionInfo(st.section).title;
     $('sectionCount').textContent = `${items.length} ${games ? (items.length === 1 ? 'game' : 'games') : (items.length === 1 ? 'item' : 'items')}`;
     if (row.dataset.shelf !== st.section) {
@@ -796,31 +804,38 @@
       rowItems = null;
       rowKey = null;
       row.classList.remove('shelf-in');
-      if (!reducedMotion() && !games) {
+      if (!reducedMotion() && !verticalGrid) {
         void row.offsetWidth;
         row.classList.add('shelf-in');
       }
     }
     let rebuilt = false;
-    if (rowItems !== items) {
+    const utilityLayout = utilities ? NAV.utilityRows(items, utilityColumns()) : null;
+    const layoutKey = utilities ? utilityColumns() : 0;
+    if (rowItems !== items || (utilities && row.dataset.columns !== String(layoutKey))) {
       rowItems = items;
-      const key = JSON.stringify([st.section, items.map(NAV.cardKey)]);
+      row.dataset.columns = String(layoutKey);
+      const key = JSON.stringify([st.section, layoutKey, items.map(it => [it.group, NAV.cardKey(it)])]);
       if (key !== rowKey) {
         rowKey = key;
-        const scroll = games ? row.scrollTop : row.scrollLeft;
-        row.innerHTML = items.length ? items.map((it, i) => cardHtml(it, i, false, games)).join('')
+        const scroll = verticalGrid ? row.scrollTop : row.scrollLeft;
+        row.innerHTML = items.length ? (utilities ? utilityLayout.map((line, i) => {
+          const heading = i === 0 || line.group !== utilityLayout[i - 1].group
+            ? '<h3 class="utility-heading">' + esc(line.group) + '</h3>' : '';
+          return heading + '<div class="utility-line">' + line.indices.map(index => cardHtml(items[index], index, false)).join('') + '</div>';
+        }).join('') : items.map((it, i) => cardHtml(it, i, false, games)).join(''))
           : `<div class="empty">${esc(games && libraryFavourites ? 'No favourites yet. Choose All games or mark a game as a favourite in Options.' : emptySub(st.section))}</div>`;
-        if (games) row.scrollTop = scroll; else row.scrollLeft = scroll;
+        if (verticalGrid) row.scrollTop = scroll; else row.scrollLeft = scroll;
         rebuilt = true;
       }
     }
     const previous = row.querySelector('.card.focus');
-    const focused = st.zone === 'row' && items.length ? row.children[st.index] : null;
+    const focused = st.zone === 'row' && items.length ? (utilities ? row.querySelector('.card[data-i="' + st.index + '"]') : row.children[st.index]) : null;
     if (previous && previous !== focused) previous.classList.remove('focus', 'moving');
     if (focused) {
       focused.classList.add('focus');
       focused.classList.toggle('moving', st.moving);
-      if (rebuilt || previous !== focused) focused.scrollIntoView({ inline: games ? 'nearest' : 'center', block: 'nearest', behavior: games ? 'auto' : scrollBehavior() });
+      if (rebuilt || previous !== focused) focused.scrollIntoView({ inline: verticalGrid ? 'nearest' : 'center', block: 'nearest', behavior: verticalGrid ? 'auto' : scrollBehavior() });
     }
   }
 
