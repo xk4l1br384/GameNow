@@ -4,6 +4,12 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Keep the GameNow launch screen visible during Steam game startup until the selected game has a stable foreground window. Back and timeout leave GameNow visible without closing the game.
+- Built-in podcast player (issue #23, first slice). Media → Podcasts lists new and in-progress episodes from public RSS feeds. Import your list once from an OPML export (for example Pocket Casts' "Export podcasts") saved to Downloads, Documents or Desktop. Episodes play inside GameNow, keep going while a game is in front, and resume where you left off. Prism gets a Podcast group: back 10 s, play/pause, forward 30 s (hidden when the stream can't skip), a podcast-only volume and Stop. Podcast commands never use Windows media keys or the Windows/game volume. Artwork is downloaded and checked by GameNow; missing, 404, malformed, oversized or slow pictures show the podcast's initials in the same square, so nothing jumps. Feeds, artwork and audio are fetched only from public internet addresses with bounded size, time and redirects. No Pocket Casts sign-in, private API, Up Next or cross-device sync in this slice. Not yet tried on Windows, WebView2 or a controller.
+
+- Surprise Me skips games whose installation was last reported missing. Games with unknown status stay eligible, and rediscovered games return to the picker.
+
+- Use GameNow Obsidian Preview for new Windows preview builds, including app and release titles, the executable, and new release tags. Preserve earlier downloads, preview data and launch protections.
 - Fixed Games grid navigation ([#8](https://github.com/xk4l1br384/GameNow/issues/8)): when the focused portrait row needs scrolling, align it at the top gutter rather than cutting the preceding row in half. Artwork size and navigation order are unchanged.
 
 - Added a test-only Windows pull request workflow for the authorized Obsidian delivery branch. It runs hash-locked Python and Node test suites under a read-only token and publishes no artifacts or releases.
@@ -17,6 +23,8 @@ Current delivery entries are newest first. Historical release names are retained
 - Record the unified GameNow product direction, contributor roles and proposed branch structure while preserving the currently authorized delivery line.
 
 - Consolidated the development guide, handoff, architecture and playtest checklist.
+
+- Removed the model badge from the top-left header. The GameNow icon and wordmark, preview data isolation, executable name and release identifiers are unchanged.
 
 ## 2026-12-11 — GameNow Obsidian - ChatGPT (published prerelease)
 

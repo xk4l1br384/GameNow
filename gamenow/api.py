@@ -22,6 +22,7 @@ from .services.importing import ImportMixin
 from .services.library import LibraryMixin
 from .services.playtime import PlayTimeMixin
 from .services.plexsvc import PlexMixin
+from .services.podcastsvc import PodcastMixin
 from .services.remotesvc import RemoteMixin
 from .services.quickmenu import QuickMenuMixin
 from .services.session import SessionMixin
@@ -33,7 +34,7 @@ from .services.profilesvc import ProfilesMixin
 
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
-          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin):
+          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
@@ -78,7 +79,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._web = None               # the separate website window, while one is open
         self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
-        self.update_status = "ChatGPT: manual updates" if preview_mode.ENABLED else "Not checked"
+        self.update_status = "Preview: manual updates" if preview_mode.ENABLED else "Not checked"
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
@@ -93,6 +94,10 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Launch screen: the tile being started, while "Launching ..." is on screen.
         self.launching: config.Tile | None = None
         self._launch_seen_at: float | None = None
+        self._steam_front_candidate: tuple[int, int] | None = None
+        self._steam_front_since: float | None = None
+        self._steam_front_matched = False
+        self._steam_splash_lowered = False
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
         # Quick menu
@@ -113,6 +118,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._folder_candidates: dict[str, config.Tile] = {}
         self._folder_token = ""
         self._plex_init()
+        self._pod_init()
         self._remote_init()
         for tile in self.tiles:
             self._queue_icon(tile)
@@ -147,6 +153,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self.window = None
         self._close_auxiliary_windows()
         self._remote_stop()
+        self._pod_shutdown()   # the player went with the page; stop the audio relay too
         log.write("shutdown: launcher and auxiliary windows closed")
 
     def request_exit(self) -> None:
@@ -250,6 +257,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         threading.Thread(target=self._art_worker, daemon=True).start()
         self._queue_all_art(force=False)
         threading.Thread(target=self._plex_loop, daemon=True).start()
+        threading.Thread(target=self._pod_loop, name="podcasts", daemon=True).start()
         threading.Thread(target=self._check_coop, daemon=True).start()
         threading.Thread(target=self._notice_watch, daemon=True).start()
         if not preview_mode.ENABLED:

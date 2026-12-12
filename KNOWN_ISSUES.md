@@ -2,6 +2,8 @@
 
 ## Current playtest priorities
 
+Steam startup desktop flash: [#24](https://github.com/xk4l1br384/GameNow/issues/24). The handoff candidate covers Steam games only and needs a real Steam/controller check.
+
 | Area | Status | Where to start |
 |---|---|---|
 | Physical Windows and controllers | The current prerelease passed Windows CI and its packaged self-test. Real shutdown/relaunch, controller input, TV layout and library workflows still need owner confirmation on this build. | VALIDATION.md |
@@ -9,7 +11,8 @@
 | Prism legibility | The owner requested larger or clearer type and icons at couch distance. The inline and external hosts exist. Check both before treating typography as validated. | `web/menu.css`, `web/menu.js`, `web/ccgrid.js` |
 | Provider filters | Auto-import has one per-profile switch. The manual checklist carries source labels. Per-provider filters are pending. | `config.py`, `services/importing.py` |
 | Folder scanning | Bounded, read-only EXE discovery and explicit selection work. Only the last folder is remembered. Multi-root scanning and store/local cross-source deduplication remain open. The scan time budget cannot preempt a slow filesystem call. | `discovery.py`, `services/importing.py` |
-| Surprise Me | Candidate filtering does not use installation status, so saved offline games can still be suggested. Preserve them in the main library when fixing recommendations. | `web/pick.js`, `services/library.py` |
+| Podcasts (issue #23) | Unvalidated on Windows. Two things only a real WebView2 and controller can show: whether controller-started audio is allowed without a click (autoplay policy, not changed; a refusal shows "Audio could not start from the controller" and logs it), and whether audio keeps playing while the launcher is hidden behind a game. | `services/podcastsvc.py`, `web/app.js` (player), VALIDATION.md |
+| Surprise Me | The local issue #11 fix filters known-missing recommendations. Review and physical validation are pending. | `web/pick.js`, `services/library.py` |
 
 The old Desktop/relaunch and non-Steam classification defects have fixes in the current prerelease. Keep the physical regression checks open until they pass on the owner's hardware.
 
@@ -31,12 +34,13 @@ The old Desktop/relaunch and non-Steam classification defects have fixes in the 
 | Controllers | The Guide button is read through the undocumented `XInputGetStateEx`. | Choose other quick menu buttons if it's not reported. |
 | YouTube | The TV interface depends on YouTube accepting Edge's TV user agent (`launcher.TV_USER_AGENT`). | Use the Website setting as the fallback. |
 | Plex | The Watchlist uses two undocumented plex.tv addresses. The web-player token hand-over writes `myPlexAccessToken` into the page's storage. | Fragile if Plex changes them. |
+| Podcasts | One list (Media → Podcasts), feed artwork only (not per-episode pictures), no Pocket Casts sign-in or sync, no automatic next episode. Feeds refresh at start and hourly. The OPML file must be in Downloads, Documents or Desktop. Chromium in WebView2 may still answer hardware media keys for its own audio, as any browser does; GameNow itself never sends them for podcasts. | First slice, D-65. |
 | Release | The exe is unsigned, so SmartScreen warns. | D-43. |
 
 
-## Pending branding work
+## Preview branding compatibility
 
-The current executable and workflow retain their historical model-based names. Product branding is approved in D-60. Changes to packaging, data paths or delivery infrastructure require separately authorized work.
+Earlier downloads keep their original names. Shortcuts to the old executable do not automatically point to the renamed preview; close the old copy and update the shortcut if needed. The new build uses the existing preview data folder and is not intended to run alongside an older build.
 
 ## Technical debt and platform notes
 

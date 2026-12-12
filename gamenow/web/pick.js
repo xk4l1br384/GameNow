@@ -47,7 +47,7 @@
   function candidates(itemsBySection, filter, now) {
     return ((itemsBySection && itemsBySection.games) || [])
       .filter((it) => it.kind === 'tile' && it.id !== 'bigpicture' && it.category !== 'app')
-      .filter((it) => matches(it, filter || 'any', now));
+      .filter((it) => it.installationMissing !== true && matches(it, filter || 'any', now));
   }
 
   // The filters worth offering: those with at least one game.

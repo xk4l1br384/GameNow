@@ -348,3 +348,19 @@ test('utilities: grouped five-wide rows, no horizontal wrapping and short rows c
   assert.equal(reduce(s,'up',c).state.zone,'rail');
   assert.equal(reduce({...s,index:0},'rt',c).state.index,7);
 });
+
+test('media view: the Podcasts shelf comes from state.podcasts, after music, episodes and its actions only', () => {
+  const music = { id: 'music', kind: 'tile', category: 'music', fixed: true, name: 'music' };
+  const ep = { id: 'pod:e1', kind: 'podcast', name: 'Episode', fixed: true };
+  const setup = { id: 'action:podcasts-setup', kind: 'action', name: 'Podcast list', fixed: true };
+  const stray = { id: 'g1', kind: 'tile', category: 'game' };
+  const podcasts = { id: 'podcasts', title: 'Podcasts', items: [ep, stray, setup] };
+  const shelves = [{ id: 'music', items: [music] }, { id: 'plex', items: [{ id: 'plex:1', kind: 'plex' }] }];
+  const media = nav.mediaShelves(shelves, podcasts);
+  assert.deepEqual(media.map(s => s.id), ['music', 'podcasts', 'plex']);
+  assert.deepEqual(media[1].items.map(it => it.id), ['pod:e1', 'action:podcasts-setup']);
+  assert.deepEqual(nav.mediaShelves(shelves).map(s => s.id), ['music', 'plex']);   // Home never gets it
+  assert.deepEqual(nav.mediaShelves(shelves, { id: 'podcasts', items: [] }).map(s => s.id), ['music', 'plex']);
+  const s = { ...initial(), section: 'media', shelf: 1 };
+  assert.deepEqual(reduce(s, 'a', { ...ctx, mediaShelves: media }).effects, [{ type: 'activate', id: 'pod:e1', name: 'Episode' }]);
+});

@@ -3,7 +3,7 @@
 // layout(items) turns the quick menu's items (from Python's menu_state) into rows of cells:
 //   [Back to GameNow] / [Volume] / [Previous, Play/pause, Next] / [Switch, Close, Force close]
 //   / then the rest as two-column tiles. Each cell: { key, id, arg, kind, item }.
-//   kind: 'button' | 'slider' | 'media' | 'tile'.
+//   kind: 'button' | 'slider' | 'media' | 'tile' (dockGroups adds 'pod' and 'podslider').
 // move(rows, pos, dir) moves the focus: up/down change row (keeping the column in proportion),
 // left/right move within a row. pos = { r, c }.
 (function (root) {
@@ -62,6 +62,14 @@
     };
     const running = ['home','switcher','close','kill'].map(take).filter(Boolean);
     add('apps','Running app','switcher',layout(running),'home');
+    // GameNow's own podcast player, while an episode is loaded: its own skip, play/pause and
+    // volume. These act on the podcast session only, never media keys or the Windows volume.
+    const podcast = take('podcast');
+    if (podcast) {
+      const pc = (arg, kind) => ({ key: `podcast:${arg}`, id: 'podcast', arg, kind, item: podcast });
+      const transport = podcast.seekable === false ? [pc('toggle', 'pod')] : ['back', 'toggle', 'fwd'].map((a) => pc(a, 'pod'));
+      add('podcast', 'Podcast', 'podcast', [transport, [pc('volume', 'podslider')], [pc('stop', 'pod')]], 'podcast:toggle');
+    }
     const output = row('output');
     const vol = take('volume');
     add('audio','Audio','volume',[output,vol ? [cell(vol,'slider')] : []],'volume');

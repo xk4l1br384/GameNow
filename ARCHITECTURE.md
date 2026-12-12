@@ -5,7 +5,7 @@ User-facing behaviour is described in `README.md`. Why things are built this way
 
 ## Product and current release identifiers
 
-GameNow - Obsidian is the unified Windows product under the GameNow brand (D-60). The current published build retains the historical executable, entry point and workflow names described below. Application rebranding is pending. The data location, mutex, launch preflight and release isolation continue to apply.
+GameNow - Obsidian is the unified Windows product under the GameNow brand (D-60). The preview distribution uses the GameNow Obsidian Preview name for new builds. Historical releases keep their original tags and files. The data location, mutex, launch preflight and release isolation continue to apply.
 
 GameNow is a controller-first, 10-foot, full-screen launcher for a Windows PC on a TV. The goal is a console-like experience (think PS5) with as little direct contact with Windows as possible.
 
@@ -46,6 +46,7 @@ Supervisor, safe mode, production update and rollback implementations remain in 
 | SettingsMixin | `settings_actions.py` | `_run_action` for `action:*` ids, startup/shell entries, updates, safe-mode actions |
 | InputMixin | `inputloop.py` | The controller loop (see below) |
 | QuickMenuMixin | `quickmenu.py` | Quick menu items and actions, display/sound hardware, switcher, media keys |
+| PodcastMixin | `podcastsvc.py` | Podcast subscriptions (OPML import), feed/artwork refresh thread, playback session, Prism podcast controls |
 | PlexMixin | `plexsvc.py` | Plex link (PIN), Continue Watching / Watchlist / Recently Added, web-player sign-in |
 | RemoteMixin | `remotesvc.py` | Phone remote server and pairing |
 | StorageMixin, CapturesMixin | `storage.py` | Storage screen; Captures list, screenshots |
@@ -72,6 +73,7 @@ Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=Fal
 - **input loop:** controller polling; also drives the quick menu, websites and mouse mode;
 - **icon worker** and **art worker**;
 - **Plex loop**;
+- **podcast refresh** (at start, hourly, and on demand) and, once something plays, the **podcast audio relay** (127.0.0.1 only);
 - **co-op check** and **notice watcher** (every 30 s);
 - **startup update check**;
 - **remote server**, when enabled;
@@ -141,7 +143,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
 
 `services/importing.py` refreshes Steam/Epic/GOG availability at startup, after return and on explicit refresh. It publishes detection snapshots independently of saved records. New store records are appended only with the auto-import setting on. Manual import uses a checklist. Local folder scanning is bounded and skips links and common support executables. User selection is required.
 
-`_visible_tiles` applies explicit Hide. Effective categories drive Games/Apps placement and reordering. The item store keeps aliases, categories, favourites and history keyed by stable ID. `PageApi.rename_item` resolves an existing shortcut and validates display text before saving an alias. Artwork and launch targets continue to derive from the original record. Availability labels do not affect saved visibility. The current Surprise Me projection still lacks an availability predicate.
+`_visible_tiles` applies explicit Hide. Effective categories drive Games/Apps placement and reordering. The item store keeps aliases, categories, favourites and history keyed by stable ID. `PageApi.rename_item` resolves an existing shortcut and validates display text before saving an alias. Artwork and launch targets continue to derive from the original record. Availability labels do not affect saved visibility. Surprise Me excludes Games tiles whose `installationMissing` field is explicitly true.
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
 
@@ -163,6 +165,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `config.json` | Tiles, settings, per-item state (`items`), play log. Schema `SCHEMA_VERSION = 4`. Older files are copied to `config.v<N>.json` before upgrading. |
 | `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
 | `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
+| `podcasts.json`, `podcast_cache.json`, `podcast_art\` | Per profile. Subscriptions and local listening progress; last good feed results; checked podcast pictures (`<feed id>.<type>`). Removing the podcast list clears all three. |
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
 | `steam_store.json` | Shared within the current isolated build via `Api.data_dir`. |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
@@ -174,9 +177,9 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 
 ## Current delivery build, CI and release
 
-`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-ChatGPT.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
+`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-Preview.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
 
-The dependent release job verifies the checksum and publishes `chatgpt-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
+The dependent release job verifies the checksum and publishes `obsidian-preview-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
 
 Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
 
@@ -186,11 +189,11 @@ Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.ym
 |---|---|
 | `ui-obsidian-chatgpt` | Authorized delivery branch and existing workflow trigger. |
 | `.github/workflows/build-obsidian-preview.yml`, `GameNowObsidianPreview.pyw`, `gamenow/preview_mode.py` | Existing workflow, packaging entry point and isolated launch policy. |
-| `GameNow-Obsidian-ChatGPT.exe`, `GameNow Obsidian - ChatGPT` | Published asset name and existing window, release and artifact titles. |
+| `GameNow-Obsidian-ChatGPT.exe` | Earlier download asset and a recognized process name in the launch preflight. |
 | `chatgpt-<run-id>-<sha7>` | Existing prerelease tags and published download links. |
 | `%APPDATA%\GameNow-Preview`, `Local\GameNow-Obsidian-Preview` | Existing app data location and single-instance protection. |
 
-Historical names and commit references in the changelog and decision log identify the original work and releases. Changes to live identifiers belong to the separately authorized rebranding milestone.
+Historical names and commit references in the changelog and decision log identify the original work and releases. The preview packaging rename does not rename the delivery branch or migrate app data.
 
 ## Module map
 
@@ -205,6 +208,7 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/navinput.py`, `padmodes.py` | Pure input logic: navigation, presence, swap A/B; mouse/keyboard modes, combo labels |
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
+| `gamenow/podcasts.py`, `safefetch.py`, `podcast_audio.py` | Podcasts: pure OPML/RSS parsing, URL and image checks; public-address-only bounded HTTP(S); loopback audio relay for the page's player |
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
@@ -221,3 +225,12 @@ Home and Settings retain DOM references to the focused item; Home updates only o
 Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
 
 Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no separate overlay process or injection. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.
+
+## Podcasts (issue #23)
+
+- **Data flow.** Media → Podcasts is `state().podcasts`, a shelf built by `PodcastMixin._podcast_shelf` (episode cards `pod:<episode id>`, plus `action:podcasts-*` cards). `nav.mediaShelves` adds it after Music; Home never shows it.
+- **Import.** `action:podcasts-setup` lists `.opml` files (top level of Downloads, Documents, Desktop; at most 20, 1 MB each). The page sends back the list number; Python rechecks path, size and time before reading.
+- **Refresh.** One thread fetches each feed through `safefetch.fetch` and `podcasts.parse_feed`, keeps the last good result when a feed fails, then fetches missing artwork. Only pictures whose bytes check out are written to `podcast_art\`; cards get a `file:` URL for those and `icon: null` otherwise.
+- **Playback.** `activate("pod:<id>")` returns `{"podcast": {session, src, title, show, art, position, duration, volume}}`. `src` is the audio relay's `http://127.0.0.1:<port>/a/<token>`; the relay serves only the current token, passes through Range requests and audio content types only, and checks the Host header. The page reports `PageApi.podcast_status({session, state, position, duration, seekable})`; stale sessions are ignored. Progress is saved on pause, at the end and every 15 s.
+- **Prism.** `menu_state` adds a `podcast` item while a session exists; `ccgrid.dockGroups` gives it its own group. `menu_action("podcast", toggle|back|fwd|vol-up|vol-down|mute|stop)` runs `window.gn.podcast(cmd, {session, ...})` in the launcher page. It never calls media keys or Core Audio.
+- **Exit.** The audio stops with the launcher page; `on_launcher_closed` shuts the relay down.
