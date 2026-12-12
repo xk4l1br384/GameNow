@@ -192,6 +192,12 @@ class SettingsMixin:
                 return {"message": f"Could not change the setting: {exc}"}
             log.write(f"shell: GameNow (supervised) set as the sign-in shell: {command}")
             return {"message": "GameNow will start instead of the Windows desktop at your next sign-in."}
+        if action == "controlcentre":
+            # Escape tapped on the launcher page (#28): the same Control Centre as the Menu
+            # button, and only while GameNow itself is the thing on screen.
+            if not (self.hidden or self.web_mode or self.menu_open or self.launching is not None):
+                self._open_menu()
+            return {"refresh": False}
         if action == "exit":
             if self._shell_on() and not system.explorer_running():
                 system.start_explorer()   # never leave a black screen behind

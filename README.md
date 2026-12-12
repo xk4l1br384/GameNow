@@ -215,6 +215,8 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 - **Programs** count as running while the launched process is alive, or while any process started
   since launch runs from the same folder. Launcher stubs that start the game from that folder are handled.
   A game in a different folder than the stub is not detected; add its real `.exe` or add it as a Steam game.
+- **Escape** on the GameNow screen: tap it to open the Control Centre, or hold it for three
+  seconds to exit GameNow (a bar shows while you hold). In a dialog it cancels; Backspace is Back.
 - **Keyboard and mouse** work fully. Adding and removing games uses standard Windows dialogs, so
   those steps need keyboard or mouse.
 - The icon step runs PowerShell (built into Windows) once per tile.
@@ -240,7 +242,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 
 **Games library:** Obsidian shows games in a portrait grid with a compact selection header. Up from the first row reaches Search, Sort and All games / Favourites only; Up again reaches the section tabs. Sort cycles My order, A–Z, Recently played and Most played. LT/RT skip two rows; X opens options. Move is available only in My order with All games. Apps use square artwork. Sorting and filtering are session-only.
 
-**Safe browser preview (no Windows integration):** open `gamenow/web/preview.html?boot=off` in a browser from a local checkout. Try `&games=0`, `&games=150` or `&games=1000` for library sizes, `&theme=light`, `&text=larger`, `&contrast=high`, `&motion=reduce`, `&swap=on`, `&size=small`, `&art=off` or `&art=missing`. Use arrows/Enter/Escape and Tab/Shift+Tab. Artwork is generated sample art and actions are simulated. `menu-preview.html` previews the Control Centre independently.
+**Safe browser preview (no Windows integration):** open `gamenow/web/preview.html?boot=off` in a browser from a local checkout. Try `&games=0`, `&games=150` or `&games=1000` for library sizes, `&theme=light`, `&text=larger`, `&contrast=high`, `&motion=reduce`, `&swap=on`, `&size=small`, `&art=off` or `&art=missing`. Use arrows/Enter/Backspace and Tab/Shift+Tab; tap Escape for the Control Centre, hold it for the exit request. Artwork is generated sample art and actions are simulated. `menu-preview.html` previews the Control Centre independently.
 
 ## GameNow Obsidian Preview (isolated Windows build)
 Starting with the renamed previews, download `GameNow-Obsidian-Preview.exe` from a GameNow Obsidian Preview prerelease on GitHub Releases (tags `obsidian-preview-*`). Earlier prerelease links and assets keep their original names. Keep it in its own folder and close other GameNow builds and their supervisors before launching as a normal user. The independent build retains `%APPDATA%\\GameNow-Preview` for continuity with existing settings and games. Interactive audio, media, display, Wi-Fi, Bluetooth, power, desktop and app switching/closing use the existing Windows handlers and confirmations; these affect the actual PC. Startup registration, shell replacement, taskbar modification, supervisor installation, automatic updater, phone remote and restart-based profile switching remain disabled. Do not run alongside another GameNow shell. Manual downloads only; no production data migration. Exit via Settings > Exit GameNow or Alt+F4.
