@@ -20,6 +20,8 @@ The validation workflow requests `contents: read`, disables checkout credential 
 
 For commit `0e33e949c50d4eeb957d820758a4de40cd51feef`, Linux had 495 Python passes, one Windows-only skip and 75 JavaScript passes. Chromium verified Utilities navigation, optional importing and X → Rename. Windows Actions passed both suites and the packaged executable self-test. The published artifact and checksum are recorded in [HANDOFF.md](HANDOFF.md). The physical checklist below remains open for this build. [Windows CI](https://github.com/xk4l1br384/GameNow/actions/runs/48695911781)
 
+For Games grid changes, run the optional Chromium regression with `python tests/browser/games_grid.py` (Python Playwright and Chromium required). It verifies top-gutter row alignment and visible focus in short and large libraries, plus focus restoration, resize, sort and filtering. It does not replace a physical controller test.
+
 ## Prepare the isolated playtest
 
 - [ ] Use the verified GameNow - Obsidian prerelease listed in [HANDOFF.md](HANDOFF.md). Confirm the build in `self-test.json` and run `Get-FileHash -Algorithm SHA256` on the downloaded executable and compare the result to `SHA256.txt`. Use the exact filename listed there.

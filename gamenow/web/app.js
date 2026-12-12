@@ -771,6 +771,28 @@
   }
 
   let rowItems = null, rowKey = null;
+
+  function scrollLibraryCard(grid, card) {
+    // The Games grid shows whole portrait rows at its leading edge. The
+    // browser's nearest-edge scroll can leave the preceding row sliced in
+    // half above the newly focused card. Keep the current view if the card
+    // already fits; otherwise bring its row to the top gutter.
+    const gutter = parseFloat(getComputedStyle(grid).scrollPaddingTop) || 0;
+    const top = card.offsetTop;
+    if (top < grid.scrollTop + gutter - 1 ||
+        top + card.offsetHeight > grid.scrollTop + grid.clientHeight - gutter + 1) {
+      const target = Math.max(0, top - gutter);
+      const remaining = target - (grid.scrollHeight - grid.clientHeight);
+      if (remaining > 1 && grid.scrollHeight > grid.clientHeight) {
+        // Allow the last row to align too, without adding space to grids that
+        // don't scroll. Reset this when the grid's content or viewport changes.
+        const tail = parseFloat(grid.style.getPropertyValue('--library-tail')) || 0;
+        grid.style.setProperty('--library-tail', `${tail + Math.ceil(remaining)}px`);
+      }
+      grid.scrollTop = target;
+    }
+  }
+
   function renderLibraryTools() {
     const box = $('libraryTools');
     box.hidden = st.section !== 'games';
@@ -846,6 +868,7 @@
           return heading + '<div class="utility-line">' + line.indices.map(index => cardHtml(items[index], index, false)).join('') + '</div>';
         }).join('') : items.map((it, i) => cardHtml(it, i, false, games)).join(''))
           : `<div class="empty">${esc(games && libraryFavourites ? 'No favourites yet. Choose All games or mark a game as a favourite in Options.' : emptySub(st.section))}</div>`;
+        row.style.removeProperty('--library-tail');
         if (verticalGrid) row.scrollTop = scroll; else row.scrollLeft = scroll;
         rebuilt = true;
       }
@@ -856,7 +879,10 @@
     if (focused) {
       focused.classList.add('focus');
       focused.classList.toggle('moving', st.moving);
-      if (rebuilt || previous !== focused) focused.scrollIntoView({ inline: verticalGrid ? 'nearest' : 'center', block: 'nearest', behavior: verticalGrid ? 'auto' : scrollBehavior() });
+      if (rebuilt || previous !== focused) {
+        if (games) scrollLibraryCard(row, focused);
+        else focused.scrollIntoView({ inline: utilities ? 'nearest' : 'center', block: 'nearest', behavior: utilities ? 'auto' : scrollBehavior() });
+      }
     }
   }
 
@@ -1141,10 +1167,15 @@
         if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
         focusedShelfCard = null;
       }
+      if (st.section === 'games') $('row').style.removeProperty('--library-tail');
       render();
       if (st.section === 'games' || st.section === 'settings') {
-        const focused = $(st.section === 'games' ? 'row' : 'settingsView').querySelector('.focus');
-        if (focused) focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+        const view = $(st.section === 'games' ? 'row' : 'settingsView');
+        const focused = view.querySelector('.focus');
+        if (focused) {
+          if (st.section === 'games') scrollLibraryCard(view, focused);
+          else focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+        }
       }
     });
   });

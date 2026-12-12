@@ -10,6 +10,7 @@ Current delivery entries are newest first. Historical release names are retained
 - Surprise Me skips games whose installation was last reported missing. Games with unknown status stay eligible, and rediscovered games return to the picker.
 
 - Use GameNow Obsidian Preview for new Windows preview builds, including app and release titles, the executable, and new release tags. Preserve earlier downloads, preview data and launch protections.
+- Fixed Games grid navigation ([#8](https://github.com/xk4l1br384/GameNow/issues/8)): when the focused portrait row needs scrolling, align it at the top gutter rather than cutting the preceding row in half. Artwork size and navigation order are unchanged.
 
 - Added a test-only Windows pull request workflow for the authorized Obsidian delivery branch. It runs hash-locked Python and Node test suites under a read-only token and publishes no artifacts or releases.
 

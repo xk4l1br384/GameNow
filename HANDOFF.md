@@ -43,6 +43,12 @@ Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active for `ui-obs
 
 Step 15 adds `Validate Obsidian PR`, with a stable job check of **Obsidian Windows Validation**. The workflow tests pull requests on GitHub-hosted Windows, including documentation-only PRs. The first run on PR #15 passed dependency installation and both suites at head `0bc70d4d86f9741cf76c3fa1d185686631ef798b`. Check the PR for the latest revision’s result. The ruleset does not require this check yet. [Implementation PR](https://github.com/xk4l1br384/GameNow/pull/15) · [First Windows run](https://github.com/xk4l1br384/GameNow/actions/runs/48853228992) The owner retains final merge approval. [Validation and ruleset guidance](VALIDATION.md#pre-merge-windows-ci)
 
+## Games grid scroll fix ([#8](https://github.com/xk4l1br384/GameNow/issues/8))
+
+The feature branch starts at delivery commit `0ebec350278196089a820fedf796a009d36d8067`. Games navigation aligns a newly focused row to the top gutter when it needs to scroll, including the last row in a short, scrollable library. It does not change card dimensions, artwork fit, library data, or Utilities navigation.
+
+The optional Chromium regression fails on the baseline and passes with the fix at 720p and 1080p, with normal and larger text, using 8 and 150 mock games. Linux unit tests: 495 Python passed (one Windows-only skip) and 75 JavaScript passed. Review the PR for required Windows CI and exact revision. Packaging, publication, and a physical WebView2/TV/controller check are not part of this local validation.
+
 ## Preview branding candidate
 
 The branding PR renames the preview window and menu and uses `GameNow-Obsidian-Preview.exe` and `obsidian-preview-` release tags for new packages. It does not change the delivery branch, preview profile, single-instance guard, or release permissions. Existing download URLs remain intact. [PR #18](https://github.com/xk4l1br384/GameNow/pull/18) delivered the earlier header cleanup at `0495a63` ([Windows packaging and self-test](https://github.com/xk4l1br384/GameNow/actions/runs/48875377095)). Candidate checks on Linux: 496 Python passes, one platform-only skip and 75 JavaScript passes. A local workflow fixture checked the new names, mocked release creation/upload, and verified checksum failure blocks publication. Windows CI, independent review, packaging and physical playtesting are tracked separately. The candidate has not been published.
@@ -52,7 +58,7 @@ The branding PR renames the preview window and menu and uses `GameNow-Obsidian-P
 Steam launch transition candidate ([#24](https://github.com/xk4l1br384/GameNow/issues/24)): keep the existing splash as the background while Steam starts a game, then yield to the matching game window. Existing preview launch behavior for non-Steam tiles is unchanged. The foreground regression failed on 090b11a and passed with this candidate. The full local suites passed (502 Python, one skip; 77 JavaScript). Windows CI and physical Steam playtesting are separate gates.
 
 1. Verify the live delivery SHA and the latest preview prerelease against its CI run (new `obsidian-preview-` tags, historical `chatgpt-` tags). Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
-2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
+2. Verify the Games clipping fix in real WebView2 with a controller on the owner's TV. Reproduce Prism legibility in Chromium at the reported resolution and text size, then fix it in a separate focused PR.
 3. Continue the library work in [ROADMAP.md](ROADMAP.md). Review the local Surprise Me fix, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
 4. Have Dotto independently review each milestone. Record review, checks and next actions in the docs before seeking owner delivery authorization.
 
