@@ -138,11 +138,11 @@ class InputMixin:
                 time.sleep(INPUT_LOOP_FAST)
                 continue
             if self.launching is not None:
-                if now >= next_watch:
-                    next_watch = now + WATCH_EVERY
-                    self._launch_step(now, cancel=False)
                 if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
                     self._launch_step(now, cancel=True)
+                elif now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    self._launch_step(now, cancel=False)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
             if nav_input == "start":

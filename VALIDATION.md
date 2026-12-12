@@ -28,6 +28,8 @@ For commit `0e33e949c50d4eeb957d820758a4de40cd51feef`, Linux had 495 Python pass
 
 ## Release acceptance
 
+- [ ] **Steam handoff.** Launch a Steam game from a cold Steam start on the target Windows PC. GameNow should remain behind any legitimate Steam prompt and should not hide on a transient Steam window. Confirm no desktop flash before a fullscreen/borderless game appears. Repeat with a slow or failed launch, Back, and switching to an already-running game. After the wait cap, GameNow should remain visible with Retry/Back; do not kill any process. On quit, confirm focus returns to the originating tile. Normal windowed game borders and intentional Windows prompts are not hidden by GameNow.
+
 - [ ] **Shutdown.** Open Prism → Power from the dashboard and from a harmless running app. Cancel **Exit GameNow** once, then confirm it. Check that GameNow-owned processes and windows close, the other app stays running, and immediate relaunch succeeds. Repeat with Alt+F4 on the main window.
 - [ ] **Categories and aliases.** Add a non-Steam shortcut, set Shelf to Game, find it in Games, then set it back to App. Verify focus and ordering. Open X → Rename on both game and app shortcuts. Cancel once, then save via controller keyboard and restart. Confirm the display name persists, the original name restores it, and the launch target, artwork, favourites and history stay with the shortcut.
 - [ ] **Surprise Me.** From Home, use a fixture library with a missing co-op game. Check Anything and Couch co-op, then restore the installation and refresh. Verify the game remains on its library shelf throughout and returns to the picker after refresh.
