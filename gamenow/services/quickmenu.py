@@ -137,7 +137,7 @@ class QuickMenuMixin:
 
     def menu_state(self) -> dict:
         items = []
-        if self.hidden or self.web_mode:
+        if self.hidden or self.web_mode or self._steam_ontop_deferred:
             items.append({"id": "home", "label": "Back to GameNow", "icon": "\u2302"})
         podcast = self._podcast_menu_item()
         if podcast:
@@ -392,6 +392,8 @@ class QuickMenuMixin:
                 self._close_web()
             elif self.hidden:
                 self._restore()
+            elif self._steam_ontop_deferred:
+                self._steam_ontop_step(time.monotonic(), recall=True)
             return
         if action == "hdr":
             self._close_menu()

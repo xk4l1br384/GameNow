@@ -144,22 +144,73 @@ class SessionMixin:
             self.window.on_top = False
             self._steam_splash_lowered = True
 
-    def _other_app_in_front(self) -> bool:
-        _, fg_pid, _ = system.foreground()
-        return bool(fg_pid) and fg_pid not in self._pids()
+    def _gamenow_in_front(self) -> bool:
+        """Only a positive observation counts: an empty or unreadable foreground is not GameNow."""
+        try:
+            _, fg_pid, _ = system.foreground()
+            return bool(fg_pid) and fg_pid in self._pids()
+        except Exception:   # noqa: BLE001
+            return False
 
-    def _steam_ontop_step(self, recall: bool = False) -> None:
-        """After a Steam time limit left GameNow underneath another window: turn always-on-top
-        back on only once GameNow itself is in front again (the player came back to it, or
-        pressed recall)."""
+    def _steam_ontop_step(self, now: float, recall: bool = False) -> None:
+        """After a Steam time limit left GameNow underneath another window (#33, D-68).
+
+        - Recall (Ctrl+Alt+G or the quick menu's Back to GameNow): bring GameNow forward now.
+        - The prompt was answered and the game's window is in front: hand over to the normal
+          running state, so its exit, recall and the quick menu work as for any game.
+        - The game (or the launch Steam reported) ended: return to GameNow.
+        - While Steam reports the game running, never go back on top over it.
+        - Otherwise turn always-on-top back on only once GameNow is positively in front."""
         if not self._steam_ontop_deferred or self._shutdown.is_set():
             return
         if recall:
+            log.write("launch: recall after Steam time limit; GameNow comes forward")
+            self.watch = self.active_tile = None
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
-        elif self._other_app_in_front():
+            self._reset_steam_splash_order()
             return
-        log.write("launch: GameNow is in front again; always-on-top restored")
-        self._reset_steam_splash_order()
+        watch, tile = self.watch, self.active_tile
+        if watch is not None and tile is not None:
+            if watch.poll():
+                if watch.seen:
+                    log.write("launch: Steam game ended after the time limit; returning to GameNow")
+                    self._restore()
+                    return
+                self.watch = self.active_tile = None   # never started: wait for GameNow in front
+            elif watch.running:
+                if self._late_game_in_front(tile, now):
+                    log.write("launch: Steam game in front after the time limit; GameNow steps aside")
+                    self._steam_ontop_deferred = False   # the order is reset on return
+                    self._hide()
+                    self._run_js("window.gn && window.gn.launchFailed(null)")
+                return
+        if self._gamenow_in_front():
+            log.write("launch: GameNow is in front again; always-on-top restored")
+            self.watch = self.active_tile = None
+            self._reset_steam_splash_order()
+
+    def _late_game_in_front(self, tile: config.Tile, now: float) -> bool:
+        """The game's own visible window has been in front for two samples in a row."""
+        hwnd, pid, _ = system.foreground()
+        candidate = (hwnd, pid) if hwnd and pid and pid not in self._pids() else None
+        if candidate is None or candidate != self._steam_front_candidate:
+            self._steam_front_candidate, self._steam_front_since = candidate, None
+            if candidate is None:
+                return False
+            try:
+                if pid not in launcher.running_pids(tile):
+                    self._steam_front_candidate = None
+                    return False
+            except Exception:   # noqa: BLE001 (no reliable identity: keep waiting)
+                self._steam_front_candidate = None
+                return False
+        if not any(w == hwnd and o == pid for w, o, _ in system.top_windows()):
+            self._steam_front_since = None
+            return False
+        if self._steam_front_since is None:
+            self._steam_front_since = now
+            return False
+        return now - self._steam_front_since >= STEAM_WINDOW_STABLE
 
     def _reset_steam_splash_order(self) -> None:
         self._steam_ontop_deferred = False
@@ -242,15 +293,20 @@ class SessionMixin:
             self._steam_front_since = None
             self._steam_front_matched = False
         if stopped or watch.age >= SPLASH_MAX:
-            self.watch = self.active_tile = None
-            if self._steam_splash_lowered and self._other_app_in_front():
-                # A Steam prompt (or anything else) is still in front: don't cover it with
-                # the failure message. Always-on-top comes back once GameNow is in front (#33).
+            if self._steam_splash_lowered and not self._gamenow_in_front():
+                # A Steam prompt (or anything else) may be in front: don't cover it with the
+                # failure message (#33, D-68). Keep watching the game while it is not known
+                # to have stopped, so a prompt answered late still ends in a normal return.
+                if stopped:
+                    self.watch = self.active_tile = None
                 self.launching = None
+                self._steam_front_candidate = None
+                self._steam_front_since = None
                 self._steam_ontop_deferred = True
-                log.write("launch: Steam time limit; another window is in front, GameNow stays underneath")
+                log.write("launch: Steam time limit; GameNow not in front, it stays underneath")
                 self._run_js("window.gn && window.gn.splash(null)")
             else:
+                self.watch = self.active_tile = None
                 self._end_splash()
             failure = self._failure(self._focus_after or tile.id, tile,
                                     "GameNow could not confirm the game window. Check Steam for a prompt, "
