@@ -20,8 +20,21 @@ BLOCKED_MENU = frozenset({"desktop"})
 BLOCKED_MENU_ITEMS = BLOCKED_MENU
 
 
+TEST_PROFILES = ("test-stable", "test-preview")
+
+
+def test_profile() -> str:
+    """"test-stable" or "test-preview" in a disposable test package, otherwise ""."""
+    from . import build_info
+    profile = getattr(build_info, "TEST_PROFILE", "")
+    return profile if ENABLED and profile in TEST_PROFILES else ""
+
+
 def app_dir() -> Path:
-    return Path(os.environ.get("APPDATA") or Path.home()) / ("GameNow-Preview" if ENABLED else "GameNow")
+    name = "GameNow-Preview" if ENABLED else "GameNow"
+    if test_profile():
+        name += "-" + test_profile()   # e.g. GameNow-Preview-test-stable: its own settings and library
+    return Path(os.environ.get("APPDATA") or Path.home()) / name
 
 
 def blocked_setting(action: str) -> bool:

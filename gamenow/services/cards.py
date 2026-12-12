@@ -90,6 +90,12 @@ class CardsMixin:
                  "color": "#3a7bd5"},
             ]
         return [
+            # Updates come first in Settings (owner's request, Dec 12, 2026; issue #22).
+            *(self._upd_cards() if self._upd_enabled else [
+                {"id": "action:update", "kind": "action", "name": "Update GameNow",
+                 "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
+                 "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
+                 "color": "#4caf50"}]),
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},
@@ -146,10 +152,6 @@ class CardsMixin:
              "subtitle": "On" if self.settings["auto_import_games"] else "Off", "kicker": "Setting",
              "glyph": "+", "description": "Add newly detected Steam, Epic and GOG games when the library refreshes.",
              "color": "#1a9fff"},
-            {"id": "action:update", "kind": "action", "name": "Update GameNow",
-             "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
-             "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
-             "color": "#4caf50"},
             {"id": "action:sgdb", "kind": "action", "name": "SteamGridDB",
              "subtitle": "Key saved" if griddb.read_key() else "Not set up",
              "kicker": "Setting", "glyph": "SG",

@@ -79,11 +79,12 @@ def _connection(url: str, resolver, timeout: float):
 
 
 def open_url(url: str, headers: dict | None = None, method: str = "GET", timeout: float = TIMEOUT,
-             resolver=socket.getaddrinfo, connect=_connection):
+             resolver=socket.getaddrinfo, connect=_connection, https_only: bool = False):
     """Open `url`, following checked redirects. Returns (response, final_url); the caller
-    must close the response. Raises FetchError for refused addresses and HTTP errors."""
+    must close the response. Raises FetchError for refused addresses and HTTP errors.
+    With https_only, the address and every redirect must be https."""
     current = podcasts.clean_url(url)
-    if current is None:
+    if current is None or (https_only and urlsplit(current).scheme != "https"):
         raise FetchError("the address is not allowed")
     extra = {k: v for k, v in (headers or {}).items() if k.lower() in ("range", "accept")}
     for _ in range(MAX_REDIRECTS + 1):
@@ -103,7 +104,7 @@ def open_url(url: str, headers: dict | None = None, method: str = "GET", timeout
             response.close()
             conn.close()
             nxt = podcasts.clean_url(urljoin(current, location))
-            if nxt is None:
+            if nxt is None or (https_only and urlsplit(nxt).scheme != "https"):
                 raise FetchError("redirected to an address that is not allowed")
             current = nxt
             continue
@@ -111,7 +112,9 @@ def open_url(url: str, headers: dict | None = None, method: str = "GET", timeout
             status = response.status
             response.close()
             conn.close()
-            raise FetchError(f"HTTP {status}")
+            error = FetchError(f"HTTP {status}")
+            error.status = status
+            raise error
         return response, current
     raise FetchError("too many redirects")
 

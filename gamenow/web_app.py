@@ -78,11 +78,13 @@ def self_test(report: Path) -> int:
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
-            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview" + (
+                "-" + preview_mode.test_profile() if preview_mode.test_profile() else ""))
             check("no bundled supervisor", lambda: supervision.bundled() is None)
             check("build stamp", _build_stamp_check)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
+            check("in-app updates read this repository's GitHub releases; release check works", _update_lab_check)
             check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
                    ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "exit"))
                    and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
@@ -93,6 +95,7 @@ def self_test(report: Path) -> int:
     check("config round trip", _config_round_trip)
     ok = all(r["ok"] for r in results.values())
     report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "buildInfo": buildmeta.describe(),
+                                  "testProfile": preview_mode.test_profile(),
                                   "results": results}, indent=2), encoding="utf-8")
     return 0 if ok else 1
 
@@ -102,6 +105,27 @@ def _build_stamp_check():
     info = buildmeta.describe()
     if not (info["number"] and info["commit"] and info["time"]):
         raise ValueError(f"incomplete stamp: {info}")
+    return True
+
+
+def _update_lab_check():
+    """A packaged preview updates from this repository's GitHub releases (issue #22, D-71):
+    outside the lab it reads the GitHub feed, and the bundled release parser picks the right
+    build per channel and reads the workflow's SHA256.txt."""
+    from . import update_feed, update_offer
+    found = update_feed.source({})
+    if found.kind != "github" or update_feed.RELEASES_URL != (
+            f"https://api.github.com/repos/{update_offer.REPO}/releases?per_page=30"):
+        raise ValueError("the in-app updater is not reading this repository's releases")
+    digest = "ab" * 32
+    releases = update_offer.parse_releases([
+        update_offer.release_entry(update_offer.tag_for(7), 10, prerelease=False),
+        update_offer.release_entry(update_offer.tag_for(9), 10, prerelease=True)])
+    picks = (update_offer.pick(releases, update_offer.STABLE).build, update_offer.pick(releases, update_offer.PREVIEW).build)
+    if picks != (7, 9):
+        raise ValueError(f"wrong channel picks: {picks}")
+    if update_offer.parse_checksum(update_offer.checksum_line(digest)) != digest:
+        raise ValueError("SHA256.txt not read")
     return True
 
 

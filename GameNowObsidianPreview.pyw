@@ -4,8 +4,19 @@ from gamenow import preview_mode
 
 if __name__ == "__main__":
     preview_mode.ENABLED = True
+    if "--update-helper" in sys.argv:
+        # A copy of the current build, started by Update & Restart: swap in the verified new
+        # build once GameNow has closed, and put the old one back if it never shows Home (#22).
+        from gamenow import update_install
+        sys.exit(update_install.helper_main(sys.argv))
     if "--self-test" not in sys.argv:
         import ctypes
+        from pathlib import Path
+        from gamenow import update_install
+        update_install.wait_after_pid(sys.argv)
+        if getattr(sys, "frozen", False) and \
+                update_install.recover_interrupted(sys.argv, Path(sys.executable)) == "restored":
+            sys.exit(0)   # the previous build was put back and started
         try:
             mutex = preview_mode.acquire_mutex()
             problem = (f"{preview_mode.TITLE} is already running." if mutex is None else preview_mode.check_running())

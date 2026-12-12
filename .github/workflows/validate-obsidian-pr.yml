@@ -42,3 +42,78 @@ jobs:
 
       - name: Run JavaScript tests
         run: node --test "tests/js/*.test.js"
+
+  test-packages:
+    # Disposable packages for testing the in-app updater on the owner's test PC (issue #22).
+    # Each keeps its data in its own folder (GameNow-Preview-test-stable or -test-preview) and
+    # carries a high test build number. They are workflow artifacts only: nothing is published.
+    name: Test package ${{ matrix.profile }} build ${{ matrix.build }}
+    needs: windows-validation
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [test-stable, test-preview]
+        build: [900, 901]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}   # the stamp names exactly this code
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install hash-locked Python dependencies
+        run: python -m pip install --require-hashes -r requirements-lock.txt
+
+      - name: Stamp test build
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TEST_BUILD: ${{ matrix.build }}
+          TEST_PROFILE: ${{ matrix.profile }}
+        run: |
+          $built = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+          Set-Content -Path gamenow\build_info.py -Value "BUILD_ID = '$env:HEAD_SHA'`nBUILD_NUMBER = $env:TEST_BUILD`nBUILD_TIME = '$built'`nTEST_PROFILE = '$env:TEST_PROFILE'" -Encoding ascii
+
+      - name: Fetch SDL3
+        run: ./tools/fetch_sdl.ps1
+
+      - name: Package
+        shell: cmd
+        run: >
+          python -m PyInstaller --noconsole --onefile --clean --noconfirm --noupx
+          --name GameNow-Obsidian-Preview
+          --exclude-module tkinter
+          --add-data "gamenow\make_icon.ps1;gamenow"
+          --add-data "gamenow\web;gamenow\web"
+          --add-binary "vendor\SDL3.dll;."
+          --add-data "vendor\SDL3-LICENSE.txt;."
+          GameNowObsidianPreview.pyw
+
+      - name: Self-test packaged executable
+        run: |
+          $app = Start-Process dist\GameNow-Obsidian-Preview.exe -ArgumentList "--self-test","dist\self-test.json" -Wait -PassThru
+          Get-Content dist\self-test.json
+          if ($app.ExitCode -ne 0) { throw "self-test failed ($($app.ExitCode))" }
+          $report = Get-Content dist\self-test.json | ConvertFrom-Json
+          if ($report.testProfile -ne "${{ matrix.profile }}") { throw "wrong test profile: $($report.testProfile)" }
+          $hash = (Get-FileHash dist\GameNow-Obsidian-Preview.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist\SHA256.txt "$hash  GameNow-Obsidian-Preview.exe"
+          Get-Content dist\SHA256.txt
+
+      - name: Upload test package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GameNow ${{ matrix.profile }} build ${{ matrix.build }}
+          path: |
+            dist/GameNow-Obsidian-Preview.exe
+            dist/self-test.json
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -88,6 +88,7 @@
   let modal = null;             // open modal, or null
   let toastTimer = null;
   let firstLoad = true;         // open on Home the first time the library arrives
+  let homeReported = false;     // the first Home render is reported once (issue #22)
   let splashName = null;        // "Launching ..." screen, while an app starts
   let coveredName = null;       // "Playing ..." backdrop, while GameNow sits behind a Steam game
   let lastInput = Date.now();   // for the screen dimmer
@@ -176,7 +177,7 @@
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
     ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
-    ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'exit']],
+    ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'update-check', 'update-channel', 'exit']],
   ];
   function groupSettings(list) {
     const key = (it) => String(it.id).replace(/^action:/, '');
@@ -243,6 +244,11 @@
       st.index = selectedIndex >= 0 ? selectedIndex : NAV.clamp(st.index, list.length);
       if (st.section === 'games' && !list.length && st.zone === 'row') st.zone = 'tools';
       render();
+      // A freshly updated build proves its Home screen works before the old build is let go.
+      if (!homeReported && st.section === 'home') {
+        homeReported = true;
+        bridge().activate('action:home-ready');
+      }
       // Safe mode (the supervisor saw GameNow crash repeatedly): offer ways out, once.
       if (data.safeMode && !safeShown && !modal) {
         safeShown = true;
@@ -574,7 +580,7 @@
         if (r.open === 'capture') return openCapture(r.label);
         if (r.confirm) {
           const c = r.confirm;
-          return openConfirm({ title: c.title, text: c.text, yes: c.yes },
+          return openConfirm({ title: c.title, text: c.text, yes: c.yes, no: c.no, choice: c.choice },
             () => runEffect({ type: 'activate', id: c.then }));
         }
         if (r.message) toast(r.message);
