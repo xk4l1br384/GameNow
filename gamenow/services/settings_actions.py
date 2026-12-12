@@ -70,6 +70,8 @@ class SettingsMixin:
             return {}
         if action == "startup":
             return {"message": self._toggle_startup()}
+        if action == "home-ready" or action.startswith("update-"):
+            return self._update_action(action)
         if action == "update":
             threading.Thread(target=self._check_and_update, args=(False,), daemon=True).start()
             return {"refresh": False}

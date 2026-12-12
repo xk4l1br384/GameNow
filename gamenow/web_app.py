@@ -83,6 +83,7 @@ def self_test(report: Path) -> int:
             check("build stamp", _build_stamp_check)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
+            check("in-app updates off outside the lab", _update_lab_check)
             check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
                    ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "exit"))
                    and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
@@ -102,6 +103,15 @@ def _build_stamp_check():
     info = buildmeta.describe()
     if not (info["number"] and info["commit"] and info["time"]):
         raise ValueError(f"incomplete stamp: {info}")
+    return True
+
+
+def _update_lab_check():
+    """A packaged preview trusts no production update key yet and has no feed without the
+    isolated lab's environment variable (issue #22, D-71)."""
+    from . import update_lab
+    if update_lab.PRODUCTION_KEYS or update_lab.source({}).kind != "none":
+        raise ValueError("the in-app updater is enabled outside the lab")
     return True
 
 

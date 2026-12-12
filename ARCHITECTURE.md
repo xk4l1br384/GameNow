@@ -171,6 +171,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
 | `steam_store.json` | Shared within the current isolated build via `Api.data_dir`. |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
+| `updates\` | Preview updater (D-71): `state.json` (channel, failed builds, last result), `candidate.exe`, `last-known-good.exe`, `plan.json`, the copied helper and Home-ready acks. Cleared after a healthy start. |
 
 **Writing and secrets:**
 - All writes go through `safeio`: unique temp file, fsync, atomic `os.replace`, a per-path lock.
@@ -217,6 +218,7 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `buildmeta.py`, `log.py` | Updates; build stamp (CI-written) and its checked page form `state().build` (issue #32); `gamenow.log` |
+| `gamenow/ed25519.py`, `update_offer.py`, `update_policy.py`, `update_lab.py`, `update_install.py`, `services/updates.py`, `tools/update_lab.py` | Preview in-app updater (issue #22, D-71): pure Ed25519; signed offer format and classification; check schedule; trust source (no production key, lab via `GAMENOW_UPDATE_LAB`); staging, helper swap (`--update-helper`), Home-ready trial (`--update-trial`, page sends `action:home-ready`), rollback and startup recovery (`--after-pid`); Settings cards `action:update-check`/`action:update-channel`; lab feed tool |
 | `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `buildinfo.js` (build stamp under the logo, D-70), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |

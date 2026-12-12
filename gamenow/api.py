@@ -31,10 +31,12 @@ from .services.storage import CapturesMixin, StorageMixin
 from .services.network import NetworkMixin
 from .services.notices import NoticesMixin
 from .services.profilesvc import ProfilesMixin
+from .services.updates import UpdatesMixin
 
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
-          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin):
+          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin,
+          UpdatesMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
@@ -80,6 +82,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._web_jobs: queue.Queue | None = None   # scripts for the website window
         self.update: updater.UpdateInfo | None = None
         self.update_status = "Preview: manual updates" if preview_mode.ENABLED else "Not checked"
+        self._upd_init()   # the preview's signed in-app updater (issue #22)
         self.index_url = str(INDEX_HTML)
         self.recall = hotkey.RecallHotkey()
         self._icon_jobs: list[config.Tile] = []
@@ -266,3 +269,5 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         threading.Thread(target=self._notice_watch, daemon=True).start()
         if not preview_mode.ENABLED:
             self._check_and_update(True)
+        else:
+            self._upd_after_start()
