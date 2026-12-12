@@ -8,13 +8,24 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 
 On the implementation PR, check **Obsidian Windows Validation** in the Checks tab. Confirm the run's event and base branch, current PR revision, completed dependency installation and result of both suites. Record the run URL and SHA. If GitHub requires approval before running the workflow, leave it pending and report the approval requirement.
 
-### Recommended ruleset configuration
+### Active ruleset configuration
 
-After a successful Windows run and owner review, add **Obsidian Windows Validation** to **Require status checks to pass** in **Obsidian - Delivery Protection** (ID `29310022`). Select **GitHub Actions** as the expected source where available. Keep the rule scoped to `ui-obsidian-chatgpt`, retain no bypass actors, and consider requiring the branch to be up to date so the result applies to the current merge base. Verify the rule and a docs-only PR after configuration. At Step 15 verification the ruleset required PRs, blocked force pushes and deletion, required zero approving reviews and had no required checks.
+**Obsidian - Delivery Protection** (ID `29310022`) requires **Obsidian Windows Validation** from **GitHub Actions** (integration `15368`) on `ui-obsidian-chatgpt`. Strict up-to-date validation is enabled, with no bypass actors. The active ruleset requires a PR, blocks force pushes and branch deletion, and requires zero approving reviews. [Ruleset](https://github.com/xk4l1br384/GameNow/rulesets/29310022)
 
 A check name and app source identify the result but do not secure the workflow definition. A contributor who can change workflows, manifests, test discovery or tests could weaken what runs or report the same check name from another GitHub Actions job. Require trusted review of those paths and keep automated workers away from delivery writes, merge privileges and workflow administration. GitHub's separately managed required-workflow rules may provide stronger isolation where supported. PR enforcement and a required check alone do not establish owner-only merge authority. Verify repository roles and independent review gates before granting unattended write access.
 
 The validation workflow requests `contents: read`, disables checkout credential persistence and supplies no secrets to the tests. It uses the `pull_request` event and GitHub-hosted runners. Retain those limits for untrusted PR code.
+
+## Live owner approval validation
+
+The prior interactive owner-approved merge and mobile test notification establish separate parts of the process. Permanent approval monitoring is owner-reported as configured. A test notification alone does not verify notification delivery and approval handling for a live PR.
+
+1. Open the non-draft docs-only PR against `ui-obsidian-chatgpt`. Record the exact head and base SHAs and verify that they stay fixed during the validation.
+2. Observe both the required check status and GitHub's merge eligibility through the read-only PR and check views. Record whether pending CI blocks merging. If the pending interval is missed, mark that observation unverified.
+3. Confirm both test steps pass and that **Obsidian Windows Validation** reports success from GitHub Actions for the same revision. Record the run URL and whether GitHub reports the PR as eligible to merge.
+4. Leave the PR open for ChatGPT technical review and Dotto independent review. The owner validates receipt of the live mobile notification and the explicit approval path for that PR and revision. Approval and sole-owner merge enforcement require separate evidence.
+
+A docs-only PR runs Windows validation. Its eventual docs-only merge does not match the packaging workflow's push path filters.
 
 ## Verified automated baseline
 

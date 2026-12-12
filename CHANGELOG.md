@@ -11,6 +11,7 @@ Current delivery entries are newest first. Historical release names are retained
 
 - Use GameNow Obsidian Preview for new Windows preview builds, including app and release titles, the executable, and new release tags. Preserve earlier downloads, preview data and launch protections.
 - Fixed Games grid navigation ([#8](https://github.com/xk4l1br384/GameNow/issues/8)): when the focused portrait row needs scrolling, align it at the top gutter rather than cutting the preceding row in half. Artwork size and navigation order are unchanged.
+- Recorded PR #15 integration, mandatory Windows PR validation and the owner-reported mobile approval setup. GN-INFRA-018 tracks live PR validation and owner-only merge enforcement.
 
 - Added a test-only Windows pull request workflow for the authorized Obsidian delivery branch. It runs hash-locked Python and Node test suites under a read-only token and publishes no artifacts or releases.
 
