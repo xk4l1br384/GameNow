@@ -256,6 +256,82 @@ class SessionFlowTests(unittest.TestCase):
         self.assertIsNone(self.api.watch)
         self.assertEqual(self.js_call("launchFailed")["id"], tile.id)
 
+    def _steam_time_limit_with_prompt_in_front(self):
+        tile = self._start_steam()
+        web_app.system.foreground.return_value = (9, 650, "Hades")   # Steam's launch prompt
+        self.api.watch = mock.Mock(seen=True, age=25.5)
+        self.api.watch.poll.return_value = False
+        with mock.patch.object(web_app.system, "top_windows", return_value=[(9, 650, "Hades")]):
+            self.api._launch_step(25.5, cancel=False)
+        return tile
+
+    def test_steam_time_limit_leaves_a_prompt_in_front_uncovered(self):
+        # Issue #33: Steam's DirectX picker for Hades was covered when the time limit fired.
+        tile = self._steam_time_limit_with_prompt_in_front()
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        self.assertIsNone(self.api.watch)
+        self.assertIsNone(self.js_call("splash"))
+        self.assertEqual(self.js_call("launchFailed")["id"], tile.id)
+        self.api._steam_ontop_step()   # the prompt (or the game it starts) is still in front
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+
+    def test_always_on_top_returns_once_gamenow_is_in_front(self):
+        self._steam_time_limit_with_prompt_in_front()
+        with mock.patch.object(self.api, "_pids", return_value={777}):
+            web_app.system.foreground.return_value = (5, 777, "GameNow")
+            self.api._steam_ontop_step()
+        self.assertTrue(self.api.window.on_top)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api._steam_splash_lowered)
+
+    def test_recall_brings_gamenow_forward_over_the_prompt(self):
+        self._steam_time_limit_with_prompt_in_front()
+        with mock.patch.object(web_app.system, "force_foreground") as front, \
+                mock.patch.object(self.api, "_hwnd", return_value=55):
+            self.api._steam_ontop_step(recall=True)
+        front.assert_called_once_with(55)
+        self.assertTrue(self.api.window.on_top)
+        self.assertFalse(self.api._steam_ontop_deferred)
+
+    def test_retry_after_the_time_limit_keeps_gamenow_lowered_for_steam(self):
+        self._steam_time_limit_with_prompt_in_front()
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.api.activate("steam-1234")
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api.window.on_top)   # still lowered for the new launch screen
+        self.assertTrue(self.api._steam_splash_lowered)
+        self.api._launch_step(1.0, cancel=True)
+        self.assertTrue(self.api.window.on_top)
+
+    def test_controller_presses_are_not_sent_to_a_covered_gamenow(self):
+        # While the prompt is in front, an A press must not choose Retry on the hidden page.
+        from gamenow import win
+        from gamenow.services import inputloop
+        self._steam_time_limit_with_prompt_in_front()
+        a = win.BUTTON["a"]
+        reads = iter([win.Pad(0, 0, 0), win.Pad(a, 0, 0), win.Pad(0, 0, 0)])
+
+        def read():
+            pad = next(reads, None)
+            if pad is None:
+                self.api._shutdown.set()
+                return win.Pad(0, 0, 0)
+            return pad
+
+        controller = mock.Mock(read=read, connected=1, guide=False)
+        emitted = []
+        self.api._emit = emitted.append
+        with mock.patch.object(inputloop.gamepads.Controllers, "open", return_value=controller), \
+                mock.patch.object(inputloop.time, "sleep"):
+            self.api._input_loop()
+        self.assertEqual(emitted, [])
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api.window.on_top)
+
     def test_steam_back_dismisses_splash_without_hiding(self):
         self._start_steam()
         with mock.patch.object(web_app.system, "kill_tree") as kill:

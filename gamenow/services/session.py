@@ -137,13 +137,32 @@ class SessionMixin:
         self._steam_front_since = None
         self._steam_front_matched = False
         self.launching = tile
+        self._steam_ontop_deferred = False   # a new launch screen owns the window order now
         if tile.kind == config.STEAM and self.window is not None and self.window.on_top:
             # Leave GameNow visible behind the game and Steam dialogs. This changes
             # only our own z-order, not Windows Explorer, taskbar or other apps.
             self.window.on_top = False
             self._steam_splash_lowered = True
 
+    def _other_app_in_front(self) -> bool:
+        _, fg_pid, _ = system.foreground()
+        return bool(fg_pid) and fg_pid not in self._pids()
+
+    def _steam_ontop_step(self, recall: bool = False) -> None:
+        """After a Steam time limit left GameNow underneath another window: turn always-on-top
+        back on only once GameNow itself is in front again (the player came back to it, or
+        pressed recall)."""
+        if not self._steam_ontop_deferred or self._shutdown.is_set():
+            return
+        if recall:
+            system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+        elif self._other_app_in_front():
+            return
+        log.write("launch: GameNow is in front again; always-on-top restored")
+        self._reset_steam_splash_order()
+
     def _reset_steam_splash_order(self) -> None:
+        self._steam_ontop_deferred = False
         if self._steam_splash_lowered:
             self._steam_splash_lowered = False
             if self.window is not None:
@@ -224,7 +243,15 @@ class SessionMixin:
             self._steam_front_matched = False
         if stopped or watch.age >= SPLASH_MAX:
             self.watch = self.active_tile = None
-            self._end_splash()
+            if self._steam_splash_lowered and self._other_app_in_front():
+                # A Steam prompt (or anything else) is still in front: don't cover it with
+                # the failure message. Always-on-top comes back once GameNow is in front (#33).
+                self.launching = None
+                self._steam_ontop_deferred = True
+                log.write("launch: Steam time limit; another window is in front, GameNow stays underneath")
+                self._run_js("window.gn && window.gn.splash(null)")
+            else:
+                self._end_splash()
             failure = self._failure(self._focus_after or tile.id, tile,
                                     "GameNow could not confirm the game window. Check Steam for a prompt, "
                                     "then return or retry.")

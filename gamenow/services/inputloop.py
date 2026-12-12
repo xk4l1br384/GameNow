@@ -132,6 +132,16 @@ class InputMixin:
                 time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
                 continue
 
+            if self._steam_ontop_deferred:
+                # A Steam time limit left GameNow under another window (#33). Recall brings
+                # it forward; until it is in front, controller input belongs to that window.
+                recall = self.recall.consume()
+                if recall or now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    self._steam_ontop_step(recall)
+                if self._steam_ontop_deferred:
+                    time.sleep(INPUT_LOOP_FAST)
+                    continue
             self.recall.consume()  # discard presses while already visible
             if self._capture is not None:
                 self._capture_step(buttons, now)
