@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gamenow import preview_mode, safefetch, update_feed, update_install, update_offer, update_policy
+from gamenow import launcher, preview_mode, safefetch, update_feed, update_install, update_offer, update_policy
 
 COMMIT = "a" * 40
 DAY = 86400
@@ -666,6 +666,117 @@ class SettingsFlowTests(unittest.TestCase):
         exit_.assert_not_called()
         self.assertEqual(self.toasts[-1], "Update cancelled.")
         self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
+
+    def _launch_hades_then_return_home(self):
+        """Start a game from GameNow, then come back to Home without quitting it."""
+        self.api.add_tile("program", r"C:\Games\Hades\Hades.exe", "Hades")
+        hades = next(t for t in self.api.tiles if t.name == "Hades")
+        with patch.object(launcher, "running_pids", return_value=[]), \
+                patch.object(launcher, "launch", return_value=(lambda: True, 20.0)):
+            self.api.activate(hades.id)
+        self.api._restore()   # the player returned to GameNow; Hades still runs
+        self.assertIsNone(self.api.watch)
+        self.assertFalse(self.api.hidden)
+        return hades
+
+    def _install_packaged(self, running_pids, sleep=None):
+        """Run Update & Restart as the packaged build. Returns (helper starts, exits, events)."""
+        exe = Path(self._tmp.name) / "GameNow-Obsidian-Preview.exe"
+        exe.write_bytes(b"current")
+        events = []
+
+        def pids(tile):
+            result = running_pids()
+            events.append(("pids", bool(result)))
+            return result
+
+        def exit_():
+            events.append(("exit", None))
+            self.api._shutdown.set()
+        with patch.object(update_install, "is_frozen", return_value=True), \
+                patch("gamenow.services.updates.sys.executable", str(exe)), \
+                patch("gamenow.services.updates.AFTER_GAME_GRACE", 0.0), \
+                patch.object(update_install, "start_helper") as start, \
+                patch("gamenow.services.updates.time.sleep", side_effect=sleep), \
+                patch.object(launcher, "running_pids", side_effect=pids), \
+                patch.object(self.api, "request_exit", side_effect=exit_) as exit_mock:
+            self.api._upd_install(self.api._upd_offer)
+        return start.call_count, exit_mock.call_count, events
+
+    def test_game_still_running_after_home_holds_the_restart_until_it_quits(self):
+        # Dotto's Windows test at 6507301: Hades launched, GameNow brought back without quitting
+        # it, update confirmed, and GameNow restarted with Hades still running.
+        self._launch_hades_then_return_home()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        answers = iter([[4242]] * 4 + [[]] * 50)   # Hades runs for a while, then the player quits
+        statuses = []
+        real = self.api._upd_set_status
+        self.api._upd_set_status = lambda text: (statuses.append(text), real(text))
+        starts, exits, events = self._install_packaged(lambda: next(answers))
+        self.assertEqual((starts, exits), (1, 1))   # exactly one restart
+        self.assertIn("Waiting for Hades to close", statuses)
+        exit_at = events.index(("exit", None))
+        self.assertEqual(events[:4], [("pids", True)] * 4)
+        self.assertEqual(events[exit_at - 1], ("pids", False))   # only after Hades verifiably quit
+        self.assertEqual(self.api._upd_games, {})
+
+    def test_waiting_on_a_game_can_be_cancelled(self):
+        self._launch_hades_then_return_home()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        starts, exits, _ = self._install_packaged(
+            lambda: [4242], sleep=lambda s: self.api.activate("action:update-cancel"))
+        self.assertEqual((starts, exits), (0, 0))
+        self.assertEqual(self.toasts[-1], "Update cancelled.")
+        self.assertEqual(self.api._upd_phase, "idle")
+        self.assertIn("Hades", [t.tile.name for t in self.api._upd_games.values()])   # still followed
+
+    def test_unsure_about_a_game_means_wait(self):
+        self._launch_hades_then_return_home()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        calls = []
+
+        def broken():
+            calls.append(1)
+            if len(calls) > 3:
+                self.api._upd_cancel.set()
+            raise PermissionError("access denied")
+        starts, exits, _ = self._install_packaged(broken)
+        self.assertEqual((starts, exits), (0, 0))   # never restarted while it couldn't tell
+
+    def test_a_game_gamenow_cannot_check_waits_until_the_player_cancels(self):
+        self._launch_hades_then_return_home()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        statuses = []
+        real = self.api._upd_set_status
+        self.api._upd_set_status = lambda text: (statuses.append(text), real(text))
+        with patch.object(launcher, "identifiable", return_value=False):
+            starts, exits, _ = self._install_packaged(
+                lambda: [], sleep=lambda s: self.api.activate("action:update-cancel"))
+            self.assertEqual((starts, exits), (0, 0))
+            self.assertTrue(any("can't check" in text for text in statuses))
+            # Cancelling is the player's word that it's closed: the next update goes ahead.
+            self.api._upd_cancel.clear()
+            self.api._upd_phase = "downloading"
+            starts, exits, _ = self._install_packaged(lambda: [])
+        self.assertEqual((starts, exits), (1, 1))
+
+    def test_a_just_launched_game_counts_as_running_until_it_shows_or_times_out(self):
+        self._launch_hades_then_return_home()
+        item = next(iter(self.api._upd_games.values()))
+        with patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api._upd_game_state(item, item.since + 10), "running")
+            self.assertEqual(self.api._upd_game_state(item, item.since + 121), "closed")
+        item.seen = True
+        with patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api._upd_game_state(item, item.since + 10), "closed")
 
     def test_packaged_build_hands_over_to_the_helper_and_closes(self):
         publish(self.feed, b"new", prerelease=False, build=5)

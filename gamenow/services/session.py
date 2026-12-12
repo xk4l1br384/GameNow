@@ -83,6 +83,7 @@ class SessionMixin:
         log.write(f"launching '{tile.name}' ({tile.kind}), controller mode {self._pad_mode(tile)}")
         self.watch = launcher.RunWatch(is_running, timeout)
         self.active_tile = tile
+        self._upd_track_game(tile)   # the updater keeps following it after Home returns (#22)
         self._mark_recent(tile)
         # Keep the launcher up with a "Launching ..." screen until the app is really there,
         # instead of showing the desktop while it loads (see _launch_step).
@@ -117,6 +118,7 @@ class SessionMixin:
         known = tuple(pids)
         self.watch = launcher.RunWatch(lambda: any(system.pid_alive(p) for p in known), 5.0)
         self.active_tile = tile
+        self._upd_track_game(tile)
         self._mark_recent(tile)
         system.allow_any_foreground()
         # Never hide windows from inside a call the page is waiting on; do it just after.

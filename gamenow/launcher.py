@@ -305,6 +305,11 @@ def running_pids(tile: config.Tile, processes: Iterable[dict] | None = None,
     return [info["pid"] for info in processes if match(info)]
 
 
+def identifiable(tile: config.Tile, steam_dir: Callable[[str], Path | None] = steam_folder) -> bool:
+    """running_pids can find this item's processes (so it can tell when the item has closed)."""
+    return _matcher(tile, steam_dir) is not None
+
+
 def _matcher(tile: config.Tile, steam_dir: Callable[[str], Path | None]) -> Callable[[dict], bool] | None:
     if tile.kind == config.PROGRAM and tile.id.startswith("ra-") and tile.args:
         # RetroArch runs every game: match the game file on its command line too.

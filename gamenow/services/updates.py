@@ -7,18 +7,29 @@ The older GitHub "latest release" updater (updater.py) stays blocked in the prev
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 import threading
 import time
 from pathlib import Path
 
-from .. import log, preview_mode, update_feed, update_install, update_offer, update_policy
+from .. import config, launcher, log, preview_mode, update_feed, update_install, update_offer, update_policy
 from ..build_info import BUILD_NUMBER
 
 LOOP_EVERY = 60.0        # how often the background loop looks at the schedule
 GAME_POLL = 2.0          # while waiting for a game to finish
 AFTER_GAME_GRACE = 5.0   # let GameNow come back to the front before it closes
+LAUNCH_GRACE = 120.0     # a just-launched game may take this long to show its process
+
+
+@dataclasses.dataclass
+class _Tracked:
+    """A game or app GameNow started, followed until its processes are verifiably gone, however
+    the player moves between it and GameNow (issue #22: Hades kept running after returning Home)."""
+    tile: config.Tile
+    since: float
+    seen: bool = False
 
 
 class UpdatesMixin:
@@ -41,6 +52,7 @@ class UpdatesMixin:
         self._upd_trial = update_install.trial_token(sys.argv) if self._upd_enabled else None
         self._upd_acked = False
         self._upd_announced: set[int] = set()
+        self._upd_games: dict[str, _Tracked] = {}
 
     # --- what Settings shows ---------------------------------------------------------------
 
@@ -243,14 +255,24 @@ class UpdatesMixin:
             log.write(f"update: {exc}")
             return stop("Download failed", "The update could not be downloaded. Nothing was changed.")
         log.write(f"update: build {offer.build} staged and verified")
-        if self._upd_game_active():
+        if self._upd_busy():
             with self._upd_lock:
                 self._upd_phase = "waiting-game"
-            self._upd_set_status("Waiting for your game to finish")
-            while self._upd_game_active() or not self._upd_grace():
+            idle_since = None
+            while True:
                 if self._upd_cancel.is_set() or self._shutdown.is_set():
+                    self._upd_forget_unsure()
                     return stop(f"Build {offer.build} is ready to install", "Update cancelled.")
+                busy = self._upd_busy()
+                if busy:
+                    idle_since = None
+                    self._upd_set_status(busy)
+                elif idle_since is None:
+                    idle_since = time.monotonic()
+                elif time.monotonic() - idle_since >= AFTER_GAME_GRACE:
+                    break
                 time.sleep(GAME_POLL)
+            log.write("update: the game has closed; continuing")
         if self._upd_cancel.is_set():
             return stop(f"Build {offer.build} is ready to install", "Update cancelled.")
         if not update_install.is_frozen():
@@ -283,18 +305,70 @@ class UpdatesMixin:
             self._notify("GameNow didn't close in time, so the update wasn't installed. "
                          "You can try again.", "⚠")
 
-    def _upd_game_active(self) -> bool:
-        """A game or app GameNow started is still running, or one is starting."""
-        return bool(self.launching is not None or self.hidden or self.web_mode
-                    or self._cover is not None or self.watch is not None)
+    def _upd_track_game(self, tile: config.Tile) -> None:
+        """Called whenever GameNow starts an item or switches to one that is running."""
+        if getattr(self, "_upd_enabled", False):
+            with self._upd_lock:
+                self._upd_games[tile.id] = _Tracked(tile, time.monotonic())
 
-    def _upd_grace(self) -> bool:
-        """True once GameNow has been idle for AFTER_GAME_GRACE seconds."""
-        since = getattr(self, "_upd_idle_since", None)
-        if since is None or self._upd_game_active():
-            self._upd_idle_since = None if self._upd_game_active() else time.monotonic()
-            return False
-        return time.monotonic() - since >= AFTER_GAME_GRACE
+    def _upd_busy(self) -> str:
+        """Why the update must not restart GameNow yet ("" when nothing is in the way): GameNow
+        is starting or showing something, or an item it started may still be running. An item
+        counts as running unless its processes are verifiably gone; when GameNow can't tell, it
+        waits, and the player can cancel."""
+        if (self.launching is not None or self.hidden or self.web_mode
+                or self._cover is not None or self.watch is not None):
+            return "Waiting for your game to finish"
+        now = time.monotonic()
+        with self._upd_lock:
+            tracked = list(self._upd_games.items())
+        waiting = []
+        for key, item in tracked:
+            state = self._upd_game_state(item, now)
+            if state == "closed":
+                with self._upd_lock:
+                    if self._upd_games.get(key) is item:
+                        del self._upd_games[key]
+                log.write(f"update: '{item.tile.name}' has closed")
+            else:
+                waiting.append((state, item.tile.name))
+        if not waiting:
+            return ""
+        state, name = sorted(waiting)[0]   # "running" sorts before "unsure"
+        if state == "unsure":
+            return f"Waiting for {name} to close. GameNow can't check it: cancel once it's closed"
+        return f"Waiting for {name} to close"
+
+    def _upd_game_state(self, item: _Tracked, now: float) -> str:
+        """"running", "closed" or "unsure"."""
+        try:
+            if not launcher.identifiable(item.tile):
+                return "unsure"
+            pids = launcher.running_pids(item.tile)
+        except Exception as exc:
+            log.write(f"update: could not check whether '{item.tile.name}' is running: {exc}")
+            return "unsure"
+        if pids:
+            item.seen = True
+            return "running"
+        if not item.seen and now - item.since < LAUNCH_GRACE:
+            return "running"   # may still be starting
+        return "closed"
+
+    def _upd_forget_unsure(self) -> None:
+        """The player cancelled a wait: stop waiting on items GameNow can't check, so a later
+        update they confirm doesn't wait on them forever. Items it can check stay tracked."""
+        with self._upd_lock:
+            items = list(self._upd_games.items())
+        for key, item in items:
+            try:
+                sure = launcher.identifiable(item.tile)
+            except Exception:
+                sure = False
+            if not sure:
+                with self._upd_lock:
+                    if self._upd_games.get(key) is item:
+                        del self._upd_games[key]
 
     def _upd_root_pid(self) -> int:
         """The process that holds the executable open: a one-file build's bootstrap parent."""
