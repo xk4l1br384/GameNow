@@ -4,7 +4,7 @@ The running GameNow never touches its own executable. After the owner confirms U
 Restart:
 
 1. stage(): the offered file is downloaded from the feed into updates/ while GameNow stays open,
-   with progress and cancel, and must match the signed size and SHA-256 exactly.
+   with progress and cancel, and must match the release's size and SHA-256 exactly.
 2. GameNow writes updates/plan.json, copies its own (trusted, current) executable to
    updates/GameNow-Update-Helper.exe, starts it with --update-helper, and exits through the
    normal shutdown path.
@@ -143,7 +143,7 @@ def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.As
           folder: Path | None = None, progress: Callable[[int, int], None] | None = None,
           cancel: threading.Event | None = None) -> Path:
     """Download the offered file (opener() gives a readable stream, from a feed folder or an
-    https response) into the staging folder and check it against the signed size and digest.
+    https response) into the staging folder and check it against the release's size and checksum.
     The running executable is not touched. A partial file never survives."""
     folder = UPDATES_DIR if folder is None else folder
     folder.mkdir(parents=True, exist_ok=True)
@@ -162,7 +162,7 @@ def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.As
                     break
                 done += len(chunk)
                 if done > asset.size:
-                    raise InstallError("the download is larger than the signed offer")
+                    raise InstallError("the download is larger than the release says")
                 out.write(chunk)
                 digest.update(chunk)
                 if progress is not None:
@@ -170,7 +170,7 @@ def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.As
             out.flush()
             os.fsync(out.fileno())
         if done != asset.size or digest.hexdigest() != asset.sha256:
-            raise InstallError("the download does not match the signed offer")
+            raise InstallError("the download does not match the release checksum")
         os.replace(part, final)
     except (OSError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)

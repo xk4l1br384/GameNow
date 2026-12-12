@@ -1,25 +1,16 @@
-"""Where update manifests come from, and which keys each channel trusts (issue #22, D-71).
+"""Where updates come from: this repository's GitHub releases (issue #22, D-71).
 
-Stable and Preview build from the same branch but are separate channels: each has its own feed
-(a manifest address), its own signed manifest and its own signing keys. A key only ever
-verifies its own channel, so a Preview key can't vouch for a Stable release, and the same key
-may not serve both.
+A packaged GameNow reads the release list from the GitHub API, picks the newest GameNow build
+for its channel (update_offer), reads that release's SHA256.txt and, on Update & Restart,
+downloads the exe from the release. Every request goes only to public internet addresses
+(safefetch) and every hop must stay https. Nothing is signed: the checksum guards against a
+damaged or cut off download, and the release being on this repository is the only proof of
+where it came from.
 
-PRODUCTION_KEYS and PRODUCTION_FEEDS are the trust anchors built into GameNow. They are empty
-on purpose: making the keys (offline, by the owner), publishing and how users get their first
-updater build are separate owner gates (#21, #22). With no key, the updater says updates
-aren't set up and never installs anything, so an installed preview outside the lab can't
-update. Filling them in later is a reviewed code change, never a setting.
-
-The isolated Windows review lab turns the updater on for one process by setting
-GAMENOW_UPDATE_LAB to a folder that holds lab.json:
-
-    {"feed": "C:\\\\lab\\\\feed",
-     "keys": {"stable": {"lab-stable-1": "<64 hex>"}, "preview": {"lab-preview-1": "<64 hex>"}}}
-
-and, under the feed folder, one folder per channel with manifest.json, manifest.sig and
-GameNow-Obsidian-Preview.exe. Lab key ids must start with "lab-" and only ever sign test
-copies (tools/update_lab.py). Settings says "test feed" whenever the lab is on.
+The isolated Windows review lab replaces GitHub for one process: set GAMENOW_UPDATE_LAB to a
+folder on this PC that holds releases.json (a GitHub "list releases" answer) and, for each
+release, <folder>/<tag>/GameNow-Obsidian-Preview.exe and SHA256.txt (tools/update_lab.py makes
+these). Settings says "test feed" whenever the lab is on.
 """
 from __future__ import annotations
 
@@ -34,17 +25,13 @@ from urllib.parse import urlsplit
 from . import safefetch, update_offer
 
 LAB_ENV = "GAMENOW_UPDATE_LAB"
-# Per channel: key id -> raw 32-byte Ed25519 public key. Empty until the owner adds real keys.
-PRODUCTION_KEYS: dict[str, dict[str, bytes]] = {update_offer.STABLE: {}, update_offer.PREVIEW: {}}
-# Per channel: the https address of manifest.json (manifest.sig sits beside it). Empty until
-# publishing is decided.
-PRODUCTION_FEEDS: dict[str, str] = {update_offer.STABLE: "", update_offer.PREVIEW: ""}
-MAX_LAB_FILE = 8 * 1024
+RELEASES_URL = f"https://api.github.com/repos/{update_offer.REPO}/releases?per_page=30"
+API_HEADERS = {"Accept": "application/vnd.github+json"}
 READ_CHUNK = 256 * 1024
 
 # Why a channel has nothing to offer.
-NO_RELEASE = "no-release"      # nothing published for this channel
-UNAVAILABLE = "unavailable"    # the feed could not be reached or read
+NO_RELEASE = "no-release"          # the feed answered but has no build for this channel
+UNAVAILABLE = "unavailable"        # the feed could not be read (offline, refused, rate limited)
 
 
 class FeedError(Exception):
@@ -54,79 +41,28 @@ class FeedError(Exception):
 
 
 class Source(NamedTuple):
-    kind: str                                   # "production", "lab" or "none"
-    keys: Mapping[str, Mapping[str, bytes]]     # channel -> trusted keys
-    feed: object | None                         # FolderFeed or HttpsFeed
-    reason: str                                 # why updates are off ("" when on)
-
-
-def any_production_trust() -> bool:
-    return any(PRODUCTION_KEYS.get(c) for c in update_offer.CHANNELS) or any(PRODUCTION_FEEDS.values())
+    kind: str            # "github", "lab" or "none"
+    feed: object | None  # GitHubFeed or FolderFeed
+    reason: str          # why updates are off (kind "none")
 
 
 def source(env: Mapping[str, str] | None = None) -> Source:
     env = os.environ if env is None else env
     folder = (env.get(LAB_ENV) or "").strip()
     if folder:
-        if any_production_trust():
-            # A build that trusts real keys never lets an environment variable replace them.
-            return Source("none", {}, None, "Test feed not used: this build has real update keys.")
         if _network_path(folder):
-            return Source("none", {}, None, "Test feed not used: the lab must be on this PC.")
-        return _lab(Path(folder))
-    problem = _check_keys(PRODUCTION_KEYS)
-    if problem or not any(PRODUCTION_KEYS.get(c) for c in update_offer.CHANNELS):
-        return Source("none", {}, None, "Updates aren't set up for this build yet.")
-    return Source("production", PRODUCTION_KEYS, HttpsFeed(PRODUCTION_FEEDS), "")
+            return Source("none", None, "Test feed not used: the lab must be on this PC.")
+        lab = Path(folder)
+        if not lab.is_absolute() or not (lab / "releases.json").is_file():
+            return Source("none", None, "Test feed not used: releases.json is missing.")
+        return Source("lab", FolderFeed(lab), "")
+    return Source("github", GitHubFeed(), "")
 
 
 def _network_path(path: str) -> bool:
     """A UNC or device path (\\\\server\\share, //server/share, \\\\?\\...): opening one can send
     the user's network credentials to another machine, so the lab refuses them."""
     return path.replace("/", "\\").startswith("\\\\")
-
-
-def _check_keys(keys: Mapping[str, Mapping[str, bytes]]) -> str:
-    """'' when every channel's keys are its own; otherwise what is wrong."""
-    seen_ids: dict[str, str] = {}
-    seen_keys: dict[bytes, str] = {}
-    for channel in update_offer.CHANNELS:
-        for kid, raw in (keys.get(channel) or {}).items():
-            if seen_ids.setdefault(kid, channel) != channel or seen_keys.setdefault(raw, channel) != channel:
-                return "each channel needs its own key."
-    if set(keys) - set(update_offer.CHANNELS):
-        return "keys are listed for an unknown channel."
-    return ""
-
-
-def _lab(folder: Path) -> Source:
-    off = lambda why: Source("none", {}, None, f"Test feed not used: {why}")   # noqa: E731
-    try:
-        raw = (folder / "lab.json").read_bytes()
-    except OSError:
-        return off("lab.json is missing.")
-    if len(raw) > MAX_LAB_FILE:
-        return off("lab.json is too large.")
-    try:
-        doc = json.loads(raw.decode("utf-8-sig"))
-        feed = Path(str(doc["feed"]))
-        keys = {str(channel): {str(k): update_offer.parse_public_key(v) for k, v in dict(listed).items()}
-                for channel, listed in dict(doc["keys"]).items()}
-    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
-        return off("lab.json is not valid.")
-    if not any(keys.get(c) for c in update_offer.CHANNELS):
-        return off("lab.json lists no keys.")
-    problem = _check_keys(keys)
-    if problem:
-        return off(problem)
-    production = {k for c in update_offer.CHANNELS for k in PRODUCTION_KEYS.get(c, {})}
-    if any(not k.startswith("lab-") or k in production for listed in keys.values() for k in listed):
-        return off("lab key ids must start with lab-.")
-    if _network_path(str(doc["feed"])):
-        return off("the lab must be on this PC.")
-    if not feed.is_absolute() or not feed.is_dir():
-        return off("the feed folder does not exist.")
-    return Source("lab", keys, FolderFeed(feed), "")
 
 
 def _read_limited(stream: BinaryIO, limit: int, what: str) -> bytes:
@@ -136,52 +72,69 @@ def _read_limited(stream: BinaryIO, limit: int, what: str) -> bytes:
     return data
 
 
-class FolderFeed:
-    """The lab feed: <feed>/<channel>/manifest.json, manifest.sig and the exe itself."""
+class _Feed:
+    """read(channel) -> Offer, open_asset(offer) -> a readable stream of the exe."""
+
+    def _release_list(self) -> bytes:
+        raise NotImplementedError
+
+    def _checksum(self, release: update_offer.Release) -> bytes:
+        raise NotImplementedError
+
+    def read(self, channel: str) -> update_offer.Offer:
+        try:
+            doc = json.loads(self._release_list().decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise update_offer.OfferError(update_offer.INVALID, "the release list is not JSON") from exc
+        release = update_offer.pick(update_offer.parse_releases(doc), channel)
+        if release is None:
+            raise FeedError(NO_RELEASE, f"no {channel} build among the releases")
+        return update_offer.offer(release, channel, self._checksum(release))
+
+
+class FolderFeed(_Feed):
+    """The lab feed: releases.json and <tag>/<file> in a folder on this PC."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
 
-    def read(self, channel: str) -> tuple[bytes, bytes]:
-        if channel not in update_offer.CHANNELS:
-            raise FeedError(NO_RELEASE, "unknown channel")
-        here = self.folder / channel
-        if not (here / update_offer.MANIFEST_NAME).exists():
-            if not self.folder.is_dir():
-                raise FeedError(UNAVAILABLE, "the feed folder is not reachable")
-            raise FeedError(NO_RELEASE, f"no {channel} manifest")
+    def _file(self, url: str) -> Path:
+        tag, name = urlsplit(url).path.rsplit("/", 2)[-2:]
+        return self.folder / tag / name
+
+    def _release_list(self) -> bytes:
         try:
-            with open(here / update_offer.MANIFEST_NAME, "rb") as f:
-                meta = _read_limited(f, update_offer.MAX_METADATA_BYTES, "manifest.json")
-            with open(here / update_offer.SIGNATURE_NAME, "rb") as f:
-                sig = _read_limited(f, update_offer.MAX_SIGNATURE_BYTES, "manifest.sig")
+            with open(self.folder / "releases.json", "rb") as f:
+                return _read_limited(f, update_offer.MAX_RELEASES_BYTES, "releases.json")
         except OSError as exc:
-            raise FeedError(UNAVAILABLE, f"could not read the manifest: {exc}") from exc
-        return meta, sig
+            raise FeedError(UNAVAILABLE, f"could not read the test feed: {exc}") from exc
+
+    def _checksum(self, release: update_offer.Release) -> bytes:
+        try:
+            with open(self._file(release.checksum_url), "rb") as f:
+                return _read_limited(f, update_offer.MAX_CHECKSUM_BYTES, "SHA256.txt")
+        except OSError as exc:
+            raise FeedError(UNAVAILABLE, f"could not read SHA256.txt: {exc}") from exc
 
     @contextlib.contextmanager
     def open_asset(self, offer: update_offer.Offer) -> Iterator[BinaryIO]:
-        if offer.asset.url != offer.asset.name:
-            raise OSError("a folder feed serves the file beside its manifest")
-        with open(self.folder / offer.channel / offer.asset.name, "rb") as f:
+        with open(self._file(offer.asset.url), "rb") as f:
             yield f
 
 
-class HttpsFeed:
-    """A published feed: each channel's manifest.json at a fixed https address built into
-    GameNow, manifest.sig beside it, and the exe at the https address the signed manifest
-    names. Requests go only to public internet addresses (safefetch) and every hop must stay
-    https; the signed size and digest decide whether the download is good."""
+class GitHubFeed(_Feed):
+    """The published feed: the GitHub API's release list and the release download addresses."""
 
-    def __init__(self, feeds: Mapping[str, str], open_url=None) -> None:
-        self.feeds = dict(feeds)
-        self._open_url = open_url or (lambda url: safefetch.open_url(url, https_only=True))
+    def __init__(self, open_url=None, releases_url: str = RELEASES_URL) -> None:
+        self.releases_url = releases_url
+        self._open_url = open_url or (lambda url, headers=None: safefetch.open_url(url, headers=headers,
+                                                                                    https_only=True))
 
     @contextlib.contextmanager
-    def _open(self, url: str) -> Iterator[http.client.HTTPResponse]:
+    def _open(self, url: str, headers: dict | None = None) -> Iterator[http.client.HTTPResponse]:
         if urlsplit(url).scheme != "https":
             raise safefetch.FetchError("the address is not https")
-        response, final = self._open_url(url)
+        response, final = self._open_url(url, headers)
         try:
             if urlsplit(final).scheme != "https":
                 raise safefetch.FetchError("redirected away from https")
@@ -189,28 +142,30 @@ class HttpsFeed:
         finally:
             response.close()
 
-    def read(self, channel: str) -> tuple[bytes, bytes]:
-        url = self.feeds.get(channel) or ""
-        if not url:
-            raise FeedError(NO_RELEASE, f"no {channel} feed in this build")
-        sig_url = url.rsplit("/", 1)[0] + "/" + update_offer.SIGNATURE_NAME
+    def _fetch(self, url: str, limit: int, what: str, headers: dict | None = None) -> bytes:
         try:
-            with self._open(url) as r:
-                meta = _read_limited(r, update_offer.MAX_METADATA_BYTES, "manifest.json")
-            with self._open(sig_url) as r:
-                sig = _read_limited(r, update_offer.MAX_SIGNATURE_BYTES, "manifest.sig")
+            with self._open(url, headers) as r:
+                return _read_limited(r, limit, what)
         except safefetch.FetchError as exc:
             if getattr(exc, "status", None) == 404:
-                raise FeedError(NO_RELEASE, f"no {channel} manifest published") from exc
-            raise FeedError(UNAVAILABLE, f"could not fetch the manifest: {exc}") from exc
+                raise FeedError(NO_RELEASE, f"{what} not found") from exc
+            raise FeedError(UNAVAILABLE, f"could not fetch {what}: {exc}") from exc
         except (OSError, http.client.HTTPException) as exc:
-            raise FeedError(UNAVAILABLE, f"could not fetch the manifest: {exc}") from exc
-        return meta, sig
+            raise FeedError(UNAVAILABLE, f"could not fetch {what}: {exc}") from exc
+
+    def _release_list(self) -> bytes:
+        return self._fetch(self.releases_url, update_offer.MAX_RELEASES_BYTES, "the release list", API_HEADERS)
+
+    def _checksum(self, release: update_offer.Release) -> bytes:
+        try:
+            return self._fetch(release.checksum_url, update_offer.MAX_CHECKSUM_BYTES, "SHA256.txt")
+        except FeedError as exc:
+            raise FeedError(UNAVAILABLE, str(exc)) from exc     # listed but unreadable: not "no release"
 
     @contextlib.contextmanager
     def open_asset(self, offer: update_offer.Offer) -> Iterator[BinaryIO]:
         with self._open(offer.asset.url) as response:
             length = response.getheader("Content-Length")
             if length and length.isdigit() and int(length) != offer.asset.size:
-                raise OSError("the download size differs from the signed manifest")
+                raise OSError("the download size differs from the release")
             yield response

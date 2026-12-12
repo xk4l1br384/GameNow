@@ -2,4 +2,3 @@
 # requirements-lock.txt; this file states the supported ranges.
 pywebview>=6.2,<7
 psutil>=7.2,<8
-cryptography>=51,<52   # Ed25519 checks for signed in-app updates (issue #22, D-71)

@@ -1,8 +1,8 @@
-"""Signed in-app updates for GameNow Obsidian Preview (issue #22, D-71).
+"""In-app updates from GitHub releases for GameNow Obsidian Preview (issue #22, D-71).
 
-Everything here uses throwaway test keys and fake executables in temporary folders. Nothing
-is downloaded, started, replaced or closed: process operations are a fake (FakeOps) and the
-https feed is driven through a fake open_url.
+Everything here uses fake release lists and fake executables in temporary folders. Nothing is
+downloaded, started, replaced or closed: process operations are a fake (FakeOps) and the
+GitHub feed is driven through a fake open_url.
 """
 import hashlib
 import io
@@ -16,162 +16,96 @@ from unittest.mock import patch
 
 from gamenow import preview_mode, safefetch, update_feed, update_install, update_offer, update_policy
 
-STABLE_SEED = bytes(range(32))           # test keys; never used for anything real
-PREVIEW_SEED = bytes(range(32, 64))
-OTHER_SEED = bytes(range(64, 96))
-SEEDS = {"stable": STABLE_SEED, "preview": PREVIEW_SEED}
-KEY_IDS = {"stable": "lab-stable-1", "preview": "lab-preview-1"}
-KEYS = {c: {KEY_IDS[c]: update_offer.public_key(SEEDS[c])} for c in SEEDS}
 COMMIT = "a" * 40
 DAY = 86400
+REPO_URL = "https://github.com/xk4l1br384/GameNow/releases/download/"
 
 
-def utc(when):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
+def publish(feed: Path, body: bytes, build=300, prerelease=True, breakage="", github_digest=True):
+    """Add a release to a lab folder the way the build workflow publishes one."""
+    tag = update_offer.tag_for(build, COMMIT)
+    digest = hashlib.sha256(body).hexdigest()
+    entry = update_offer.release_entry(tag, len(body), prerelease, COMMIT, digest if github_digest else "")
+    (feed / tag).mkdir(parents=True, exist_ok=True)
+    (feed / tag / update_offer.ASSET_NAME).write_bytes(body)
+    checksum = update_offer.checksum_line(digest)
+    if breakage == "bad-checksum":
+        checksum = b"not a checksum"
+    if breakage == "checksum-mismatch":
+        entry["assets"][0]["digest"] = "sha256:" + "0" * 64
+    (feed / tag / update_offer.CHECKSUM_NAME).write_bytes(checksum)
+    listing = feed / "releases.json"
+    releases = json.loads(listing.read_text()) if listing.exists() else []
+    listing.write_text(json.dumps([entry] + [r for r in releases if r["tag_name"] != tag]))
+    return update_offer.Offer("preview" if prerelease else "stable", build, tag, COMMIT, entry["published_at"],
+                              update_offer.Asset(update_offer.ASSET_NAME, len(body), digest,
+                                                 update_offer.download_url(tag, update_offer.ASSET_NAME)))
 
 
-def make_offer(body: bytes, channel="preview", build=300, seed=None, key_id=None, size=None, digest=None,
-               published=None, expires=None, url=update_offer.ASSET_NAME):
-    now = time.time()
-    meta = update_offer.metadata_bytes(channel, build, COMMIT, utc(now - 60 if published is None else published),
-                                       utc(now + 30 * DAY if expires is None else expires),
-                                       len(body) if size is None else size,
-                                       hashlib.sha256(body).hexdigest() if digest is None else digest, url)
-    return meta, update_offer.sign_offer(SEEDS[channel] if seed is None else seed,
-                                         KEY_IDS[channel] if key_id is None else key_id, meta)
+class ReleaseTests(unittest.TestCase):
+    def entry(self, build, prerelease, **kw):
+        return update_offer.release_entry(update_offer.tag_for(build, COMMIT), 10, prerelease, COMMIT, **kw)
 
+    def test_builds_come_only_from_this_repositorys_workflow_releases(self):
+        good = self.entry(30, True)
+        draft = dict(self.entry(31, True), draft=True)
+        other_tag = dict(self.entry(32, True), tag_name="v2.0")
+        old_tag = dict(self.entry(33, True), tag_name="obsidian-preview-20123456-abcdef1")
+        no_checksum = self.entry(34, True)
+        no_checksum["assets"] = no_checksum["assets"][:1]
+        foreign = self.entry(35, True)
+        foreign["assets"][0]["browser_download_url"] = foreign["assets"][0]["browser_download_url"].replace(
+            "xk4l1br384/GameNow", "someone/GameNow")
+        elsewhere = self.entry(36, True)
+        elsewhere["assets"][0]["browser_download_url"] = "https://example.com/GameNow-Obsidian-Preview.exe"
+        http = self.entry(37, True)
+        http["assets"][0]["browser_download_url"] = http["assets"][0]["browser_download_url"].replace("https", "http")
+        empty = self.entry(38, True)
+        empty["assets"][0]["size"] = 0
+        found = update_offer.parse_releases([good, draft, other_tag, old_tag, no_checksum, foreign, elsewhere,
+                                             http, empty, "junk", None])
+        self.assertEqual([r.build for r in found], [30])
+        self.assertEqual(found[0].commit, COMMIT)
+        mixed_case = self.entry(39, True)
+        mixed_case["assets"][0]["browser_download_url"] = mixed_case["assets"][0]["browser_download_url"].replace(
+            "xk4l1br384/GameNow", "xk4l1br384/gamenow")
+        self.assertEqual([r.build for r in update_offer.parse_releases([mixed_case])], [39])
+        with self.assertRaises(update_offer.OfferError):
+            update_offer.parse_releases({"message": "rate limited"})
 
-def write_manifest(feed: Path, folder_channel: str, meta: bytes, sig: bytes):
-    folder = feed / folder_channel
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / update_offer.MANIFEST_NAME).write_bytes(meta)
-    (folder / update_offer.SIGNATURE_NAME).write_bytes(sig)
+    def test_full_releases_are_stable_and_preview_takes_the_newest_of_either(self):
+        releases = update_offer.parse_releases([self.entry(40, True), self.entry(38, False), self.entry(36, False)])
+        self.assertEqual(update_offer.pick(releases, "stable").build, 38)
+        self.assertEqual(update_offer.pick(releases, "preview").build, 40)
+        newer_stable = update_offer.parse_releases([self.entry(40, True), self.entry(41, False)])
+        self.assertEqual(update_offer.pick(newer_stable, "preview").build, 41)
+        self.assertIsNone(update_offer.pick(update_offer.parse_releases([self.entry(40, True)]), "stable"))
+        with self.assertRaises(update_offer.OfferError):
+            update_offer.pick(releases, "nightly")
 
+    def test_checksum_file_must_be_one_line_for_the_exe(self):
+        digest = "ab" * 32
+        self.assertEqual(update_offer.parse_checksum(update_offer.checksum_line(digest)), digest)
+        self.assertEqual(update_offer.parse_checksum(
+            b"\xef\xbb\xbf" + digest.upper().encode() + b" *GameNow-Obsidian-Preview.exe\r\n"), digest)
+        for bad in (b"", digest.encode(), (digest + "  other.exe").encode(), b"zz" * 32 + b"  GameNow-Obsidian-Preview.exe",
+                    update_offer.checksum_line(digest) * 2, b"\xff\xfe", b"x" * 2000):
+            with self.subTest(bad[:20]), self.assertRaises(update_offer.OfferError):
+                update_offer.parse_checksum(bad)
 
-def publish(feed: Path, body: bytes, **kw):
-    channel = kw.get("channel", "preview")
-    meta, sig = make_offer(body, **kw)
-    write_manifest(feed, channel, meta, sig)
-    (feed / channel / update_offer.ASSET_NAME).write_bytes(body)
-    return update_offer.verify(meta, sig, KEYS[channel])
+    def test_github_digest_must_agree_with_the_checksum_file(self):
+        digest = "ab" * 32
+        release = update_offer.parse_releases([self.entry(30, True, digest=digest)])[0]
+        offer = update_offer.offer(release, "preview", update_offer.checksum_line(digest))
+        self.assertEqual((offer.build, offer.asset.sha256, offer.asset.size), (30, digest, 10))
+        with self.assertRaises(update_offer.OfferError):
+            update_offer.offer(release, "preview", update_offer.checksum_line("cd" * 32))
 
-
-def lab_json(feed: Path) -> str:
-    return json.dumps({"feed": str(feed), "keys": {c: {k: v.hex() for k, v in KEYS[c].items()} for c in KEYS}})
-
-
-class SignatureTests(unittest.TestCase):
-    """The maintained library (cryptography) does the Ed25519 work; these pin the behaviour."""
-    # RFC 8032 section 7.1, test 2.
-    SEED = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"
-    PUB = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
-    SIG = ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
-           "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
-
-    def test_rfc_8032_vector(self):
-        seed = bytes.fromhex(self.SEED)
-        self.assertEqual(update_offer.public_key(seed).hex(), self.PUB)
-        sig = json.loads(update_offer.sign_offer(seed, "k", b"\x72"))["sig"]
-        self.assertEqual(__import__("base64").b64decode(sig).hex(), self.SIG)
-
-    def test_malleable_and_malformed_signatures_are_refused(self):
-        meta, sig = make_offer(b"x", channel="stable")
-        raw = __import__("base64").b64decode(json.loads(sig)["sig"])
-        order = 2 ** 252 + 27742317777372353535851937790883648493
-        high_s = raw[:32] + (int.from_bytes(raw[32:], "little") + order).to_bytes(32, "little")
-        for name, bad in {"S above the group order": high_s, "short": raw[:63], "long": raw + b"\0"}.items():
-            doc = json.dumps({"key": "lab-stable-1", "sig": __import__("base64").b64encode(bad).decode()}).encode()
-            with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
-                update_offer.verify(meta, doc, KEYS["stable"])
-            self.assertEqual(caught.exception.kind, update_offer.BAD_SIGNATURE)
-
-    def test_public_keys_must_be_well_formed(self):
-        self.assertEqual(update_offer.parse_public_key(self.PUB.upper()), bytes.fromhex(self.PUB))
-        for bad in ("", "zz", self.PUB[:62], self.PUB + "00"):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                update_offer.parse_public_key(bad)
-
-
-class OfferTests(unittest.TestCase):
-    def test_valid_manifest_binds_channel_build_bytes_and_expiry(self):
-        meta, sig = make_offer(b"new build")
-        offer = update_offer.verify(meta, sig, KEYS["preview"])
-        self.assertEqual((offer.channel, offer.build, offer.key_id), ("preview", 300, "lab-preview-1"))
-        self.assertEqual(offer.asset.size, 9)
-        self.assertEqual(offer.asset.sha256, hashlib.sha256(b"new build").hexdigest())
-        self.assertEqual(offer.asset.url, update_offer.ASSET_NAME)
-        self.assertTrue(offer.expires.endswith("Z"))
-
-    def test_signature_failures_fail_closed(self):
-        meta, sig = make_offer(b"x")
-        cases = {
-            "no trusted keys": (meta, sig, {}),
-            "manifest changed after signing": (meta.replace(b"300", b"301"), sig, KEYS["preview"]),
-            "signed by an untrusted key": make_offer(b"x", seed=OTHER_SEED) + (KEYS["preview"],),
-            "unknown key id": make_offer(b"x", key_id="lab-other") + (KEYS["preview"],),
-            "signed with the Stable key, checked as Preview": make_offer(b"x", seed=STABLE_SEED,
-                                                                          key_id="lab-stable-1") + (KEYS["preview"],),
-            "signature file not JSON": (meta, b"not json", KEYS["preview"]),
-            "signature not base64": (meta, b'{"key": "lab-preview-1", "sig": "!!"}', KEYS["preview"]),
-            "empty signature file": (meta, b"", KEYS["preview"]),
-        }
-        for name, (m, s, keys) in cases.items():
-            with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
-                update_offer.verify(m, s, keys)
-            self.assertEqual(caught.exception.kind, update_offer.BAD_SIGNATURE, name)
-
-    def test_signed_but_invalid_manifests_are_refused(self):
-        now = time.time()
-        good = json.loads(make_offer(b"12345")[0])
-        asset = good["asset"]
-        changes = {
-            "older schema": {"schema": 0},
-            "newer schema": {"schema": 2},
-            "boolean schema": {"schema": True},
-            "other product": {"product": "GameNow"},
-            "unknown channel": {"channel": "nightly"},
-            "zero build": {"build": 0},
-            "string build": {"build": "300"},
-            "short commit": {"commit": "abc1234"},
-            "local time": {"published": "2026-12-12 15:40"},
-            "no expiry": {"expires": None},
-            "expires before published": {"expires": utc(now - 3600)},
-            "valid for more than 90 days": {"expires": utc(now + 91 * DAY)},
-            "extra field": {"mirror": "https://example.invalid/x.exe"},
-            "other asset name": {"asset": {**asset, "name": "GameNow.exe"}},
-            "zero size": {"asset": {**asset, "size": 0}},
-            "md5 digest": {"asset": {**asset, "sha256": "b" * 32}},
-            "http address": {"asset": {**asset, "url": "http://example.invalid/x.exe"}},
-            "address with a user name": {"asset": {**asset, "url": "https://me@example.invalid/x.exe"}},
-            "relative path": {"asset": {**asset, "url": "../GameNow-Obsidian-Preview.exe"}},
-            "no address": {"asset": {k: v for k, v in asset.items() if k != "url"}},
-        }
-        for name, change in changes.items():
-            doc = {**good, **change}
-            meta = json.dumps(doc).encode()
-            with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
-                update_offer.verify(meta, update_offer.sign_offer(PREVIEW_SEED, "lab-preview-1", meta), KEYS["preview"])
-            self.assertEqual(caught.exception.kind, update_offer.INVALID, name)
-
-    def test_classify_channel_expiry_order_and_failed_builds(self):
-        offer = update_offer.verify(*make_offer(b"x", channel="preview", build=300), KEYS["preview"])
-        self.assertEqual(update_offer.classify(offer, "preview", 299), update_offer.AVAILABLE)
-        self.assertEqual(update_offer.classify(offer, "preview", 300), update_offer.UP_TO_DATE)
-        # Replay of an older validly signed manifest is never an update.
-        self.assertEqual(update_offer.classify(offer, "preview", 310), update_offer.UP_TO_DATE)
-        self.assertEqual(update_offer.classify(offer, "preview", 299, [300]), update_offer.SKIPPED)
-        with self.assertRaises(update_offer.OfferError) as caught:
-            update_offer.classify(offer, "stable", 299)   # never a fallback to another channel
-        self.assertEqual(caught.exception.kind, update_offer.WRONG_CHANNEL)
-        # An expired manifest no longer says what is current: refused, even when up to date.
-        later = time.time() + 31 * DAY
-        for installed in (299, 300):
-            with self.subTest(installed=installed), self.assertRaises(update_offer.OfferError) as caught:
-                update_offer.classify(offer, "preview", installed, now=later)
-            self.assertEqual(caught.exception.kind, update_offer.EXPIRED)
-        # Switching to Stable never downgrades a newer preview: one build order for both.
-        stable = update_offer.verify(*make_offer(b"x", channel="stable", build=280), KEYS["stable"])
-        self.assertEqual(update_offer.classify(stable, "stable", 300), update_offer.UP_TO_DATE)
+    def test_classify_never_downgrades_and_skips_failed_builds(self):
+        self.assertEqual(update_offer.classify(30, 30), update_offer.UP_TO_DATE)
+        self.assertEqual(update_offer.classify(29, 30), update_offer.UP_TO_DATE)
+        self.assertEqual(update_offer.classify(31, 30), update_offer.AVAILABLE)
+        self.assertEqual(update_offer.classify(31, 30, [31]), update_offer.SKIPPED)
 
 
 class PolicyTests(unittest.TestCase):
@@ -236,144 +170,113 @@ class FeedTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        self.feed = self.root / "feed"
-        self.feed.mkdir()
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def write_lab(self, keys=None, feed=None):
-        doc = json.loads(lab_json(feed or self.feed))
-        if keys is not None:
-            doc["keys"] = keys
-        (self.root / "lab.json").write_text(json.dumps(doc))
-        return {update_feed.LAB_ENV: str(self.root)}
-
-    def test_off_without_the_lab_and_no_production_keys_or_feeds(self):
-        self.assertEqual(update_feed.PRODUCTION_KEYS, {"stable": {}, "preview": {}})
-        self.assertEqual(update_feed.PRODUCTION_FEEDS, {"stable": "", "preview": ""})
-        self.assertFalse(update_feed.any_production_trust())
+    def test_github_is_the_feed_unless_the_lab_is_set(self):
         source = update_feed.source({})
-        self.assertEqual(source.kind, "none")
-        self.assertIn("aren't set up", source.reason)
+        self.assertEqual(source.kind, "github")
+        self.assertEqual(update_feed.RELEASES_URL,
+                         "https://api.github.com/repos/xk4l1br384/GameNow/releases?per_page=30")
+        self.assertEqual(update_feed.source({update_feed.LAB_ENV: str(self.root)}).kind, "none")  # no releases.json
+        (self.root / "releases.json").write_text("[]")
+        self.assertEqual(update_feed.source({update_feed.LAB_ENV: str(self.root)}).kind, "lab")
+        self.assertEqual(update_feed.source({update_feed.LAB_ENV: "relative\\lab"}).kind, "none")
 
-    def test_lab_turns_on_with_valid_per_channel_keys_only(self):
-        source = update_feed.source(self.write_lab())
-        self.assertEqual((source.kind, source.feed.folder), ("lab", self.feed))
-        self.assertEqual({c: dict(k) for c, k in source.keys.items()}, KEYS)
-        stable_hex = KEYS["stable"]["lab-stable-1"].hex()
-        bad = {
-            "no keys": {},
-            "flat key list (old format)": {"lab-test-1": stable_hex},
-            "not a lab key id": {"stable": {"release-1": stable_hex}},
-            "malformed key": {"stable": {"lab-stable-1": "zz"}},
-            "one key for both channels": {"stable": {"lab-a": stable_hex}, "preview": {"lab-b": stable_hex}},
-            "same id in both channels": {"stable": {"lab-a": stable_hex},
-                                         "preview": {"lab-a": KEYS["preview"]["lab-preview-1"].hex()}},
-            "unknown channel": {"stable": {"lab-a": stable_hex}, "nightly": {"lab-n": OTHER_SEED.hex()}},
-        }
-        for name, keys in bad.items():
-            with self.subTest(name):
-                self.assertEqual(update_feed.source(self.write_lab(keys)).kind, "none")
-        self.assertEqual(update_feed.source(self.write_lab(feed=self.root / "missing")).kind, "none")
-        self.assertEqual(update_feed.source({update_feed.LAB_ENV: str(self.root / "nowhere")}).kind, "none")
-        # One channel only is allowed: the other simply has no keys.
-        only = update_feed.source(self.write_lab({"preview": {"lab-p": KEYS["preview"]["lab-preview-1"].hex()}}))
-        self.assertEqual((only.kind, dict(only.keys.get("stable", {}))), ("lab", {}))
-
-    def test_lab_never_replaces_real_keys_and_stays_on_this_pc(self):
-        env = self.write_lab()
-        real = {"stable": {"stable-1": update_offer.public_key(OTHER_SEED)}, "preview": {}}
-        with patch.object(update_feed, "PRODUCTION_KEYS", real):
-            self.assertTrue(update_feed.any_production_trust())
-            source = update_feed.source(env)
-            self.assertNotEqual(source.kind, "lab")
-            self.assertEqual(source.keys, {})
+    def test_lab_stays_on_this_pc(self):
         for path in ("\\\\server\\share\\lab", "//server/share/lab", "\\\\?\\UNC\\server\\lab"):
             with self.subTest(path):
                 self.assertEqual(update_feed.source({update_feed.LAB_ENV: path}).kind, "none")
-        doc = json.loads(lab_json(self.feed))
-        doc["feed"] = "\\\\server\\share\\feed"
-        (self.root / "lab.json").write_text(json.dumps(doc))
-        self.assertEqual(update_feed.source(env).kind, "none")
 
-    def test_folder_feed_reports_no_release_apart_from_unavailable(self):
-        feed = update_feed.FolderFeed(self.feed)
+    def test_folder_feed_reads_the_channel_release_and_its_file(self):
+        feed = update_feed.FolderFeed(self.root)
+        with self.assertRaises(update_feed.FeedError) as caught:
+            feed.read("stable")
+        self.assertEqual(caught.exception.kind, update_feed.UNAVAILABLE)
+        (self.root / "releases.json").write_text("[]")
         with self.assertRaises(update_feed.FeedError) as caught:
             feed.read("stable")
         self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
-        with self.assertRaises(update_feed.FeedError) as caught:
-            update_feed.FolderFeed(self.root / "gone").read("stable")
-        self.assertEqual(caught.exception.kind, update_feed.UNAVAILABLE)
-        offer = publish(self.feed, b"exe")
-        meta, sig = feed.read("preview")
-        self.assertEqual(update_offer.verify(meta, sig, KEYS["preview"]).build, 300)
+        expected = publish(self.root, b"exe", build=301, prerelease=False)
+        offer = feed.read("stable")
+        self.assertEqual(offer, expected)
         with feed.open_asset(offer) as f:
             self.assertEqual(f.read(), b"exe")
-        remote = offer._replace(asset=offer.asset._replace(url="https://example.invalid/x.exe"))
-        with self.assertRaises(OSError), feed.open_asset(remote):
-            pass
+        publish(self.root, b"bad", build=302, breakage="bad-checksum")
+        with self.assertRaises(update_offer.OfferError):
+            feed.read("preview")
+        self.assertEqual(feed.read("stable").build, 301)
 
-    def test_https_feed_reads_each_channel_from_its_own_address(self):
-        meta, sig = make_offer(b"exe", channel="stable", url="https://dl.example.invalid/s/GameNow.exe")
-        served = {"https://feeds.example.invalid/stable/manifest.json": meta,
-                  "https://feeds.example.invalid/stable/manifest.sig": sig,
-                  "https://dl.example.invalid/s/GameNow.exe": b"exe"}
-        asked = []
+    def github(self, answers, seen=None):
+        def open_url(url, headers=None):
+            if seen is not None:
+                seen.append((url, headers))
+            answer = answers[url]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer(), url
+        return update_feed.GitHubFeed(open_url=open_url)
 
-        def open_url(url):
-            asked.append(url)
-            if url not in served:
-                error = safefetch.FetchError("HTTP 404")
-                error.status = 404
-                raise error
-            return FakeResponse(served[url]), url
-
-        feed = update_feed.HttpsFeed({"stable": "https://feeds.example.invalid/stable/manifest.json",
-                                      "preview": ""}, open_url=open_url)
-        self.assertEqual(feed.read("stable"), (meta, sig))
-        offer = update_offer.verify(meta, sig, KEYS["stable"])
+    def test_github_feed_reads_the_api_list_then_the_checksum(self):
+        digest = hashlib.sha256(b"exe").hexdigest()
+        tag = update_offer.tag_for(301, COMMIT)
+        listing = json.dumps([update_offer.release_entry(tag, 3, False, COMMIT, digest)]).encode()
+        checksum_url = update_offer.download_url(tag, update_offer.CHECKSUM_NAME)
+        exe_url = update_offer.download_url(tag, update_offer.ASSET_NAME)
+        seen = []
+        feed = self.github({update_feed.RELEASES_URL: lambda: FakeResponse(listing),
+                            checksum_url: lambda: FakeResponse(update_offer.checksum_line(digest)),
+                            exe_url: lambda: FakeResponse(b"exe")}, seen)
+        offer = feed.read("stable")
+        self.assertEqual((offer.build, offer.asset.sha256, offer.asset.url), (301, digest, exe_url))
+        self.assertEqual(seen[0], (update_feed.RELEASES_URL, update_feed.API_HEADERS))
+        self.assertEqual(seen[1][0], checksum_url)
         with feed.open_asset(offer) as r:
             self.assertEqual(r.read(), b"exe")
-        with self.assertRaises(update_feed.FeedError) as caught:
-            feed.read("preview")                       # no address for this channel in the build
-        self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
-        served.pop("https://feeds.example.invalid/stable/manifest.json")
-        with self.assertRaises(update_feed.FeedError) as caught:
-            feed.read("stable")                        # 404: nothing published
-        self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
-        self.assertNotIn("https://feeds.example.invalid/preview/manifest.json", asked)
 
-    def test_https_feed_refuses_unsafe_answers(self):
-        meta, sig = make_offer(b"exe", channel="stable", url="https://dl.example.invalid/x.exe")
-        offer = update_offer.verify(meta, sig, KEYS["stable"])
+    def test_github_feed_statuses(self):
+        missing = safefetch.FetchError("HTTP 404")
+        missing.status = 404
+        limited = safefetch.FetchError("HTTP 403")
+        limited.status = 403
+        tag = update_offer.tag_for(301, COMMIT)
+        listing = json.dumps([update_offer.release_entry(tag, 3, False, COMMIT)]).encode()
+        checksum_url = update_offer.download_url(tag, update_offer.CHECKSUM_NAME)
+        cases = {"no releases": ({update_feed.RELEASES_URL: lambda: FakeResponse(b"[]")}, update_feed.NO_RELEASE),
+                 "repository missing": ({update_feed.RELEASES_URL: missing}, update_feed.NO_RELEASE),
+                 "rate limited": ({update_feed.RELEASES_URL: limited}, update_feed.UNAVAILABLE),
+                 "offline": ({update_feed.RELEASES_URL: OSError("offline")}, update_feed.UNAVAILABLE),
+                 "too large": ({update_feed.RELEASES_URL: lambda: FakeResponse(
+                     b" " * (update_offer.MAX_RELEASES_BYTES + 1))}, update_feed.UNAVAILABLE),
+                 "checksum missing": ({update_feed.RELEASES_URL: lambda: FakeResponse(listing), checksum_url: missing},
+                                      update_feed.UNAVAILABLE)}
+        for name, (answers, kind) in cases.items():
+            with self.subTest(name), self.assertRaises(update_feed.FeedError) as caught:
+                self.github(answers).read("stable")
+            self.assertEqual(caught.exception.kind, kind)
+        with self.assertRaises(update_offer.OfferError):
+            self.github({update_feed.RELEASES_URL: lambda: FakeResponse(b"<html>")}).read("stable")
 
-        def failing(url):
-            raise safefetch.FetchError("the address is not allowed")   # e.g. a home-network address
+    def test_github_feed_refuses_unsafe_answers(self):
+        tag = update_offer.tag_for(301, COMMIT)
+        offer = update_offer.Offer("stable", 301, tag, COMMIT, "", update_offer.Asset(
+            update_offer.ASSET_NAME, 3, "ab" * 32, update_offer.download_url(tag, update_offer.ASSET_NAME)))
 
-        def to_http(url):
-            return FakeResponse(b"x"), "http://dl.example.invalid/x.exe"
+        def to_http(url, headers=None):
+            return FakeResponse(b"exe"), "http://objects.example.invalid/x.exe"
 
-        def big(url):
-            return FakeResponse(b"x" * (update_offer.MAX_METADATA_BYTES + 1)), url
-
-        def wrong_length(url):
+        def wrong_length(url, headers=None):
             return FakeResponse(b"exe", length=999), url
 
-        feeds = {"stable": "https://feeds.example.invalid/stable/manifest.json"}
-        for name, opener in {"refused address": failing, "redirected to http": to_http, "too large": big}.items():
-            with self.subTest(name), self.assertRaises(update_feed.FeedError) as caught:
-                update_feed.HttpsFeed(feeds, open_url=opener).read("stable")
-            self.assertEqual(caught.exception.kind, update_feed.UNAVAILABLE)
         for name, opener in {"redirected to http": to_http, "size differs": wrong_length}.items():
             with self.subTest(name), self.assertRaises(OSError), \
-                    update_feed.HttpsFeed(feeds, open_url=opener).open_asset(offer):
+                    update_feed.GitHubFeed(open_url=opener).open_asset(offer):
                 pass
         with self.assertRaises(update_feed.FeedError):
-            update_feed.HttpsFeed({"stable": "http://feeds.example.invalid/m.json"},
-                                  open_url=lambda u: (FakeResponse(meta), u)).read("stable")
+            update_feed.GitHubFeed(open_url=to_http).read("stable")
 
-    def test_default_fetch_refuses_an_http_hop_before_following_it(self):
+    def test_default_fetch_is_https_only_on_every_hop(self):
         calls = []
 
         def fake_open(url, **kw):
@@ -382,10 +285,10 @@ class FeedTests(unittest.TestCase):
 
         with patch.object(safefetch, "open_url", side_effect=fake_open):
             with self.assertRaises(update_feed.FeedError):
-                update_feed.HttpsFeed({"stable": "https://feeds.example.invalid/stable/manifest.json"}).read("stable")
+                update_feed.GitHubFeed().read("stable")
         self.assertTrue(calls and all(kw.get("https_only") for _, kw in calls))
         with self.assertRaises(safefetch.FetchError):
-            safefetch.open_url("http://feeds.example.invalid/m.json", https_only=True)
+            safefetch.open_url("http://api.github.com/x", https_only=True)
 
 
 class FakeOps(update_install.Ops):
@@ -466,7 +369,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.app.read_bytes(), self.OLD)    # the running build is untouched
 
     def test_stage_refuses_changed_larger_and_cancelled_downloads(self):
-        asset = self.feed / self.offer.channel / self.offer.asset.name
+        asset = self.feed / self.offer.tag / self.offer.asset.name
         cases = {"same size, changed bytes": self.NEW[:-1] + b"?", "larger": self.NEW + b"more",
                  "smaller": self.NEW[:-1]}
         for name, body in cases.items():
@@ -650,11 +553,11 @@ class SettingsFlowTests(unittest.TestCase):
         root = Path(self._tmp.name)
         self.feed = root / "feed"
         self.feed.mkdir()
-        (root / "lab.json").write_text(lab_json(self.feed))
+        (self.feed / "releases.json").write_text("[]")
         self.updates = root / "updates"
         self.patches = [patch.object(preview_mode, "ENABLED", True),
                         patch.object(update_install, "UPDATES_DIR", self.updates),
-                        patch.dict("os.environ", {update_feed.LAB_ENV: str(root)})]
+                        patch.dict("os.environ", {update_feed.LAB_ENV: str(self.feed)})]
         for p in self.patches:
             p.start()
         from gamenow.web_app import Api
@@ -676,12 +579,14 @@ class SettingsFlowTests(unittest.TestCase):
     def test_cards_replace_the_blocked_legacy_updater(self):
         cards = self.cards()
         self.assertEqual(set(cards), {"action:update-check", "action:update-channel"})
+        order = [c["id"] for c in self.api._section_items("settings")]
+        self.assertEqual(order[:2], ["action:update-check", "action:update-channel"])   # top of Settings
         self.assertEqual(cards["action:update-channel"]["subtitle"], "Stable")
         self.assertIn("test feed", cards["action:update-check"]["subtitle"])
         self.assertEqual(self.api.activate("action:update")["message"], "Unavailable in this independent build.")
 
     def test_check_finds_an_offer_and_update_needs_confirmation(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         card = self.cards()["action:update-check"]
         self.assertTrue(card["subtitle"].startswith("Build 5 is ready to install"))
@@ -692,7 +597,7 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual(self.notices, [])    # a manual check needs no notification
 
     def test_automatic_check_announces_once_and_installs_nothing(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_policy.home_opened(0)
         self.api._upd_check(manual=False)
         self.api._upd_policy.next_due = 0
@@ -703,39 +608,33 @@ class SettingsFlowTests(unittest.TestCase):
 
     def test_statuses_for_each_outcome(self):
         self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "No compatible Stable release yet")
-        publish(self.feed, b"x", channel="stable", build=10)
+        self.assertEqual(self.api._upd_status, "No Stable release yet")
+        publish(self.feed, b"x", build=12)                        # a pre-release is Preview only
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "No Stable release yet")
+        publish(self.feed, b"x", prerelease=False, build=10)
         # BUILD_NUMBER is 0 in a source run, so pin it for "up to date".
         with patch("gamenow.services.updates.BUILD_NUMBER", 10):
             self.api._upd_check(manual=True)
             self.assertEqual(self.api._upd_status, "You're up to date")
-        meta, _ = make_offer(b"x", channel="stable", build=50)
-        (self.feed / "stable" / update_offer.MANIFEST_NAME).write_bytes(meta)   # signature no longer matches
+        publish(self.feed, b"x", prerelease=False, build=50, breakage="bad-checksum")
         self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "Update refused: the signature isn't trusted")
-        write_manifest(self.feed, "stable", *make_offer(b"x", channel="preview", build=50))  # Preview key
+        self.assertEqual(self.api._upd_status, "Update refused: the release's checksum file isn't valid")
+        publish(self.feed, b"x", prerelease=False, build=51, breakage="checksum-mismatch")
         self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "Update refused: the signature isn't trusted")
-        write_manifest(self.feed, "stable", *make_offer(b"x", channel="preview", build=50,
-                                                        seed=STABLE_SEED, key_id="lab-stable-1"))
-        self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "Update refused: not a Stable release")
-        now = time.time()
-        write_manifest(self.feed, "stable", *make_offer(b"x", channel="stable", build=50,
-                                                        published=now - 2 * DAY, expires=now - DAY))
-        self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "Update refused: the Stable release info has expired")
-        write_manifest(self.feed, "stable", *make_offer(b"x", channel="stable", build=50,
-                                                        expires=now + 200 * DAY))
-        self.api._upd_check(manual=True)
-        self.assertEqual(self.api._upd_status, "Update refused: the release info isn't valid")
-        (self.feed / "stable" / update_offer.SIGNATURE_NAME).unlink()
+        self.assertEqual(self.api._upd_status, "Update refused: the release's checksum file isn't valid")
+        tag = update_offer.tag_for(51, COMMIT)
+        (self.feed / tag / update_offer.CHECKSUM_NAME).unlink()
         self.api._upd_check(manual=True)
         self.assertEqual(self.api._upd_status, "Update feed unavailable")
         self.assertIsNone(self.api._upd_offer)
+        self.api._upd_failed.append(52)
+        publish(self.feed, b"y", prerelease=False, build=52)
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "You're up to date")    # failed here before: skipped
 
     def test_channel_switch_saves_clears_the_offer_and_rechecks(self):
-        publish(self.feed, b"stable", channel="stable", build=5)
+        publish(self.feed, b"stable", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         self.assertIsNotNone(self.api._upd_offer)
         with patch.object(self.api, "_upd_start_check") as recheck:
@@ -746,7 +645,7 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual(update_install.read_state()["channel"], "preview")
 
     def test_install_in_a_source_run_stages_but_never_restarts(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         with patch.object(self.api, "request_exit") as exit_:
             self.api._upd_phase = "downloading"
@@ -756,7 +655,7 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertIn("source run", self.toasts[-1])
 
     def test_install_waits_for_a_running_game_and_can_be_cancelled(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         self.api.hidden = True     # a game GameNow started is in front
         self.api._upd_phase = "downloading"
@@ -769,7 +668,7 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
 
     def test_packaged_build_hands_over_to_the_helper_and_closes(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         self.api._upd_phase = "downloading"
         exe = Path(self._tmp.name) / "GameNow-Obsidian-Preview.exe"
@@ -788,16 +687,17 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual((self.updates / update_install.CANDIDATE_NAME).read_bytes(), b"new")
 
     def test_install_reads_the_manifest_again_and_stops_if_it_changed(self):
-        publish(self.feed, b"new", channel="stable", build=5)
+        publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         offer = self.api._upd_offer
-        cases = {"withdrawn": lambda: [p.unlink() for p in (self.feed / "stable").iterdir()],
-                 "replaced": lambda: publish(self.feed, b"newer", channel="stable", build=6),
-                 "expired": lambda: publish(self.feed, b"new", channel="stable", build=5,
-                                            published=time.time() - 2 * DAY, expires=time.time() - DAY)}
+        cases = {"withdrawn": lambda: (self.feed / "releases.json").write_text("[]"),
+                 "replaced": lambda: publish(self.feed, b"newer", prerelease=False, build=6),
+                 "file changed": lambda: publish(self.feed, b"changed", prerelease=False, build=5),
+                 "moved to pre-release": lambda: publish(self.feed, b"new", build=5)}
         for name, change in cases.items():
             with self.subTest(name):
-                publish(self.feed, b"new", channel="stable", build=5)
+                (self.feed / "releases.json").write_text("[]")
+                publish(self.feed, b"new", prerelease=False, build=5)
                 change()
                 self.api._upd_phase = "downloading"
                 with patch.object(update_install, "stage") as stage:
@@ -822,23 +722,28 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertTrue(update_install.acknowledged(token, 0))
         self.assertEqual(len(self.toasts), 1)
 
-    def test_a_channel_without_keys_says_so(self):
-        (Path(self._tmp.name) / "lab.json").write_text(json.dumps(
-            {"feed": str(self.feed), "keys": {"stable": {k: v.hex() for k, v in KEYS["stable"].items()}}}))
-        from gamenow.web_app import Api
-        api = Api(config_path=Path(self._tmp.name) / "other.json", start_threads=False)
-        api._run_js = lambda script: None
-        self.assertEqual(api._upd_query("preview")[0], "Preview updates aren't set up for this build yet")
+    def test_preview_channel_also_gets_a_newer_full_release(self):
+        publish(self.feed, b"p", build=7)
+        publish(self.feed, b"s", prerelease=False, build=6)
+        with patch.object(self.api, "_upd_start_check"):
+            self.api.activate("action:update-channel")  # Preview
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_offer.build, 7)
+        publish(self.feed, b"s2", prerelease=False, build=8)
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_offer.build, 8)
 
-    def test_without_the_lab_the_preview_cannot_update(self):
+    def test_without_the_lab_a_packaged_build_reads_github(self):
         with patch.dict("os.environ", {update_feed.LAB_ENV: ""}):
             from gamenow.web_app import Api
             api = Api(config_path=Path(self._tmp.name) / "other.json", start_threads=False)
+        self.assertEqual(api._upd_source.kind, "github")
         card = {c["id"]: c for c in api._section_items("settings")}["action:update-check"]
-        self.assertEqual(card["subtitle"], "Updates aren't set up for this build yet.")
-        for action in ("action:update-check", "action:update-restart-confirm", "action:update-channel"):
-            self.assertEqual(api.activate(action)["message"], "Updates aren't set up for this build yet.")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(card["subtitle"], "Not checked yet")
+        listing = json.dumps([update_offer.release_entry(update_offer.tag_for(5, COMMIT), 3, False, COMMIT)])
+        checksum = update_offer.checksum_line("ab" * 32)
+        answers = {update_feed.RELEASES_URL: listing.encode(),
+                   update_offer.download_url(update_offer.tag_for(5, COMMIT), update_offer.CHECKSUM_NAME): checksum}
+        api._upd_source = update_feed.Source("github", update_feed.GitHubFeed(
+            open_url=lambda url, headers=None: (FakeResponse(answers[url]), url)), "")
+        self.assertEqual(api._upd_query("stable")[0], "Build 5 is ready to install")

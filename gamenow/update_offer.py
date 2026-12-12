@@ -1,70 +1,48 @@
-"""Signed update manifests for GameNow Obsidian Preview (issue #22, D-71).
+"""Which GitHub release is an update, and for which channel (issue #22, D-71).
 
-Each channel publishes two small files next to its build:
+Updates come straight from this repository's GitHub releases. There are no signing keys (the
+owner chose this on Dec 12, 2026): a release is trusted because it is on this repository, and
+the download is checked against the SHA-256 checksum published with it, so a damaged or cut
+off download is never installed. Anyone who can publish releases on the repository can
+therefore ship an update to every installed copy.
 
-  manifest.json   the release description, signed byte for byte
-  manifest.sig    {"key": "<key id>", "sig": "<base64 Ed25519 signature over manifest.json>"}
+A release counts as a GameNow build only when it is not a draft and has:
 
-manifest.json binds everything the installed build relies on:
+  tag     obsidian-preview-b<build>-<7 hex>   (the build workflow makes these)
+  assets  GameNow-Obsidian-Preview.exe and SHA256.txt, both at this repository's
+          https://github.com/<repo>/releases/download/<tag>/ address
 
-  {"schema": 1, "product": "GameNow-Obsidian-Preview", "channel": "preview",
-   "build": 212, "commit": "<40 hex>",
-   "published": "2026-12-12T15:40:00Z", "expires": "2027-01-11T15:40:00Z",
-   "asset": {"name": "GameNow-Obsidian-Preview.exe", "size": 31457280, "sha256": "<64 hex>",
-             "url": "https://.../GameNow-Obsidian-Preview.exe"}}
+Channels follow GitHub's own flag: a full release is Stable, a pre-release is Preview.
+Preview takes the highest build of either kind, so Preview users also get a Stable build that
+is newer than their last preview; Stable takes full releases only. `build` is one rising
+sequence (the workflow's run number) shared by both channels, so a lower number never
+replaces a newer build: no downgrade by switching channel or by an old release.
 
-Trust comes only from keys built into the installed GameNow (or, for the isolated lab, from
-the lab configuration, see update_feed.py), never from the feed, and each channel has its own
-keys: a key id in manifest.sig only says which of the channel's keys to try. The signature is
-checked with the `cryptography` package over the raw bytes before the JSON is parsed. Anything
-unexpected fails closed: there is no unsigned fallback.
-
-`build` is the release version: one rising sequence shared by both channels, so a lower number
-on another channel never replaces a newer build (no downgrade by switching channel, and an
-older signed manifest can't be replayed). `expires` stops a stale manifest from being served
-for ever: an expired manifest says nothing about what is current, so it is refused rather
-than read as "up to date". This module is pure: no files, network or clock.
+This module is pure: no files, network or clock.
 """
 from __future__ import annotations
 
-import base64
-import binascii
-import calendar
-import json
 import re
-import time
-from typing import Mapping, NamedTuple
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-SCHEMA = 1
-PRODUCT = "GameNow-Obsidian-Preview"
+REPO = "xk4l1br384/GameNow"
 ASSET_NAME = "GameNow-Obsidian-Preview.exe"
+CHECKSUM_NAME = "SHA256.txt"
 STABLE, PREVIEW = "stable", "preview"
 CHANNELS = (STABLE, PREVIEW)
 CHANNEL_NAMES = {STABLE: "Stable", PREVIEW: "Preview"}
-MANIFEST_NAME, SIGNATURE_NAME = "manifest.json", "manifest.sig"
-MAX_METADATA_BYTES = 16 * 1024
-MAX_SIGNATURE_BYTES = 1024
+MAX_RELEASES_BYTES = 2 * 1024 * 1024
+MAX_CHECKSUM_BYTES = 1024
 MAX_ASSET_BYTES = 512 * 1024 * 1024
-MAX_LIFETIME = 90 * 24 * 3600          # a manifest is valid for at most 90 days after publishing
 MAX_URL = 2048
 
-_KEY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+TAG = re.compile(r"^obsidian-preview-b([1-9][0-9]{0,8})-[0-9a-f]{7}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
-_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-_FIELDS = {"schema", "product", "channel", "build", "commit", "published", "expires", "asset"}
-_ASSET_FIELDS = {"name", "size", "sha256", "url"}
 
-# Why a manifest was refused. Each is shown differently from "You're up to date".
-BAD_SIGNATURE = "bad-signature"     # unknown key (or another channel's key), malformed or wrong signature
-INVALID = "invalid"                 # signed, but not a well-formed manifest for this product
-WRONG_CHANNEL = "wrong-channel"     # signed by this channel's key but describing another channel
-EXPIRED = "expired"                 # past its expiry time: it no longer says what is current
+# Why a release was refused. Shown differently from "You're up to date".
+INVALID = "invalid"           # the release list or checksum file is not what a GameNow build has
 
 
 class OfferError(Exception):
@@ -77,150 +55,143 @@ class Asset(NamedTuple):
     name: str
     size: int
     sha256: str
-    url: str          # an https address, or just the file name for a feed folder
+    url: str
+
+
+class Release(NamedTuple):
+    """A GameNow build found in the release list, before its checksum file is read."""
+    tag: str
+    build: int
+    prerelease: bool
+    commit: str            # the full commit SHA when the release names one, else ""
+    published: str
+    exe_url: str
+    exe_size: int
+    exe_digest: str        # GitHub's own sha256 for the exe when it reports one, else ""
+    checksum_url: str
 
 
 class Offer(NamedTuple):
-    channel: str
+    channel: str           # the channel it was found on
     build: int
+    tag: str
     commit: str
     published: str
-    expires: str
     asset: Asset
-    key_id: str
 
 
-def parse_public_key(text: str) -> bytes:
-    """A trusted key written as 64 hex digits (the raw 32-byte Ed25519 public key)."""
-    value = str(text or "").strip().lower()
-    if not _HEX64.match(value):
-        raise ValueError("a public key is 64 hex digits")
-    raw = bytes.fromhex(value)
-    Ed25519PublicKey.from_public_bytes(raw)     # raises ValueError for a malformed key
-    return raw
+def download_url(tag: str, name: str, repo: str = REPO) -> str:
+    return f"https://github.com/{repo}/releases/download/{tag}/{name}"
 
 
-def verify(metadata: bytes, signature_file: bytes, keys: Mapping[str, bytes]) -> Offer:
-    """Check the signature over the exact manifest bytes with one channel's trusted keys, then
-    the manifest itself."""
-    if not keys:
-        raise OfferError(BAD_SIGNATURE, "no trusted update keys for this channel")
-    if not isinstance(metadata, bytes) or not metadata or len(metadata) > MAX_METADATA_BYTES:
-        raise OfferError(INVALID, "manifest missing or too large")
-    if not isinstance(signature_file, bytes) or len(signature_file) > MAX_SIGNATURE_BYTES:
-        raise OfferError(BAD_SIGNATURE, "signature file missing or too large")
-    try:
-        sig_doc = json.loads(signature_file.decode("utf-8"))
-        key_id = sig_doc["key"]
-        raw_sig = base64.b64decode(sig_doc["sig"], validate=True)
-    except (UnicodeDecodeError, ValueError, KeyError, TypeError, binascii.Error) as exc:
-        raise OfferError(BAD_SIGNATURE, "malformed signature file") from exc
-    if not isinstance(key_id, str) or not _KEY_ID.match(key_id) or key_id not in keys:
-        raise OfferError(BAD_SIGNATURE, "signed by a key this channel does not trust")
-    if len(raw_sig) != 64:
-        raise OfferError(BAD_SIGNATURE, "signature has the wrong length")
-    try:
-        Ed25519PublicKey.from_public_bytes(keys[key_id]).verify(raw_sig, metadata)
-    except (InvalidSignature, ValueError) as exc:
-        raise OfferError(BAD_SIGNATURE, "signature does not match the manifest") from exc
-    return _parse(metadata, key_id)
-
-
-def _epoch(text: str) -> int:
-    return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
-
-
-def _valid_url(url) -> bool:
-    if not isinstance(url, str) or not url or len(url) > MAX_URL or any(c.isspace() for c in url):
+def _own_url(url, tag: str, name: str, repo: str) -> bool:
+    """An asset address must be this repository's own release download address."""
+    if not isinstance(url, str) or len(url) > MAX_URL or any(c.isspace() for c in url):
         return False
-    if url == ASSET_NAME:
-        return True
     parts = urlsplit(url)
-    return parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc
+    return (parts.scheme == "https" and parts.netloc.lower() == "github.com" and not parts.query
+            and not parts.fragment
+            and parts.path.lower() == urlsplit(download_url(tag, name, repo)).path.lower())
 
 
-def _parse(metadata: bytes, key_id: str) -> Offer:
-    try:
-        doc = json.loads(metadata.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise OfferError(INVALID, "manifest is not valid JSON") from exc
-    if not isinstance(doc, dict) or set(doc) != _FIELDS:
-        raise OfferError(INVALID, "manifest fields are not the expected set")
-    if doc["schema"] != SCHEMA or isinstance(doc["schema"], bool):
-        raise OfferError(INVALID, f"unsupported manifest schema {doc['schema']!r}")
-    if doc["product"] != PRODUCT:
-        raise OfferError(INVALID, "manifest is for another product")
-    channel = doc["channel"]
+def parse_releases(doc, repo: str = REPO) -> list[Release]:
+    """The GameNow builds in a GitHub "list releases" answer. Anything that isn't one (other
+    tags, drafts, missing or foreign assets) is left out rather than treated as an error."""
+    if not isinstance(doc, list):
+        raise OfferError(INVALID, "the release list is not a list")
+    found: list[Release] = []
+    for item in doc:
+        if not isinstance(item, dict) or item.get("draft") is not False:
+            continue
+        tag = item.get("tag_name")
+        match = TAG.match(tag) if isinstance(tag, str) else None
+        if not match:
+            continue
+        assets = {a.get("name"): a for a in item.get("assets") or [] if isinstance(a, dict)}
+        exe, checksum = assets.get(ASSET_NAME), assets.get(CHECKSUM_NAME)
+        if exe is None or checksum is None:
+            continue
+        size = exe.get("size")
+        if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_ASSET_BYTES:
+            continue
+        if not (_own_url(exe.get("browser_download_url"), tag, ASSET_NAME, repo)
+                and _own_url(checksum.get("browser_download_url"), tag, CHECKSUM_NAME, repo)):
+            continue
+        digest = exe.get("digest")
+        digest = digest[len("sha256:"):].lower() if isinstance(digest, str) and digest.startswith("sha256:") else ""
+        commit = item.get("target_commitish")
+        found.append(Release(tag, int(match.group(1)), item.get("prerelease") is True,
+                             commit if isinstance(commit, str) and _HEX40.match(commit) else "",
+                             str(item.get("published_at") or ""), exe["browser_download_url"], size,
+                             digest if _HEX64.match(digest) else "", checksum["browser_download_url"]))
+    return found
+
+
+def pick(releases: list[Release], channel: str) -> Release | None:
+    """The newest build for a channel: Stable takes full releases only, Preview takes both."""
     if channel not in CHANNELS:
         raise OfferError(INVALID, "unknown channel")
-    build = doc["build"]
-    if isinstance(build, bool) or not isinstance(build, int) or not 0 < build < 10 ** 9:
-        raise OfferError(INVALID, "build number out of range")
-    commit, published, expires = doc["commit"], doc["published"], doc["expires"]
-    if not isinstance(commit, str) or not _HEX40.match(commit):
-        raise OfferError(INVALID, "commit is not a full SHA")
+    allowed = [r for r in releases if channel == PREVIEW or not r.prerelease]
+    return max(allowed, key=lambda r: r.build, default=None)
+
+
+def parse_checksum(data: bytes) -> str:
+    """SHA256.txt as the build workflow writes it: "<64 hex>  GameNow-Obsidian-Preview.exe"."""
+    if not isinstance(data, bytes) or not data or len(data) > MAX_CHECKSUM_BYTES:
+        raise OfferError(INVALID, "checksum file missing or too large")
     try:
-        if not all(isinstance(t, str) and _TIME.match(t) for t in (published, expires)):
-            raise ValueError
-        lifetime = _epoch(expires) - _epoch(published)
-    except ValueError as exc:
-        raise OfferError(INVALID, "published or expires is not a UTC ISO 8601 time") from exc
-    if not 0 < lifetime <= MAX_LIFETIME:
-        raise OfferError(INVALID, "expires must be after published and within 90 days of it")
-    asset = doc["asset"]
-    if not isinstance(asset, dict) or set(asset) != _ASSET_FIELDS:
-        raise OfferError(INVALID, "asset fields are not the expected set")
-    size, digest, url = asset["size"], asset["sha256"], asset["url"]
-    if asset["name"] != ASSET_NAME:
-        raise OfferError(INVALID, "unexpected asset name")
-    if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_ASSET_BYTES:
-        raise OfferError(INVALID, "asset size out of range")
-    if not isinstance(digest, str) or not _HEX64.match(digest):
-        raise OfferError(INVALID, "asset digest is not SHA-256 hex")
-    if not _valid_url(url):
-        raise OfferError(INVALID, "asset address is not https or the asset's file name")
-    return Offer(channel, build, commit, published, expires, Asset(ASSET_NAME, size, digest, url), key_id)
+        lines = [line for line in data.decode("utf-8-sig").splitlines() if line.strip()]
+    except UnicodeDecodeError as exc:
+        raise OfferError(INVALID, "checksum file is not text") from exc
+    parts = lines[0].split() if len(lines) == 1 else []
+    digest = parts[0].lower() if parts else ""
+    if len(parts) != 2 or parts[1].lstrip("*") != ASSET_NAME or not _HEX64.match(digest):
+        raise OfferError(INVALID, "checksum file is not one SHA-256 line for the exe")
+    return digest
 
 
-# Outcomes of comparing a verified manifest with this installation.
+def offer(release: Release, channel: str, checksum_file: bytes) -> Offer:
+    """The update for a release, once its checksum file has been read. When GitHub also
+    reports a digest for the exe, the two must agree."""
+    digest = parse_checksum(checksum_file)
+    if release.exe_digest and release.exe_digest != digest:
+        raise OfferError(INVALID, "SHA256.txt disagrees with GitHub's checksum for the exe")
+    return Offer(channel, release.build, release.tag, release.commit, release.published,
+                 Asset(ASSET_NAME, release.exe_size, digest, release.exe_url))
+
+
+# Outcomes of comparing a build with this installation.
 AVAILABLE = "available"
 UP_TO_DATE = "up-to-date"
 SKIPPED = "skipped"        # this build failed its trial here before; not offered again
 
 
-def classify(offer: Offer, channel: str, installed_build: int, failed_builds=(), now: float | None = None) -> str:
-    """Whether a verified manifest is an update for this installation on the chosen channel.
-
-    A manifest for another channel is refused (never a fallback), and so is an expired one.
-    An equal or older build is "up to date", whatever its channel."""
-    if offer.channel != channel:
-        raise OfferError(WRONG_CHANNEL, f"manifest is for {offer.channel}, not {channel}")
-    if (time.time() if now is None else now) >= _epoch(offer.expires):
-        raise OfferError(EXPIRED, f"manifest expired at {offer.expires}")
-    if offer.build <= installed_build:
+def classify(build: int, installed_build: int, failed_builds=()) -> str:
+    """Whether a build is an update. An equal or older build is "up to date"."""
+    if build <= installed_build:
         return UP_TO_DATE
-    if offer.build in set(failed_builds):
+    if build in set(failed_builds):
         return SKIPPED
     return AVAILABLE
 
 
-# --- lab tool and tests only: GameNow itself never signs -----------------------------------------
+# --- lab tool and tests only ---------------------------------------------------------------------
 
-def public_key(seed: bytes) -> bytes:
-    """The raw public key for a 32-byte private seed."""
-    return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-
-
-def sign_offer(seed: bytes, key_id: str, metadata: bytes) -> bytes:
-    """The manifest.sig file for a manifest."""
-    sig = base64.b64encode(Ed25519PrivateKey.from_private_bytes(seed).sign(metadata)).decode("ascii")
-    return json.dumps({"key": key_id, "sig": sig}).encode("utf-8")
+def tag_for(build: int, commit: str = "0" * 40) -> str:
+    return f"obsidian-preview-b{build}-{commit[:7]}"
 
 
-def metadata_bytes(channel: str, build: int, commit: str, published: str, expires: str, size: int,
-                   sha256: str, url: str = ASSET_NAME) -> bytes:
-    """manifest.json for a build."""
-    return json.dumps({"schema": SCHEMA, "product": PRODUCT, "channel": channel, "build": build,
-                       "commit": commit, "published": published, "expires": expires,
-                       "asset": {"name": ASSET_NAME, "size": size, "sha256": sha256, "url": url}},
-                      indent=2, sort_keys=True).encode("utf-8")
+def release_entry(tag: str, size: int, prerelease: bool, commit: str = "", digest: str = "",
+                  published: str = "2026-12-12T00:00:00Z", repo: str = REPO) -> dict:
+    """One item of a GitHub "list releases" answer for a GameNow build."""
+    exe = {"name": ASSET_NAME, "size": size, "browser_download_url": download_url(tag, ASSET_NAME, repo)}
+    if digest:
+        exe["digest"] = "sha256:" + digest
+    return {"tag_name": tag, "draft": False, "prerelease": prerelease, "target_commitish": commit,
+            "published_at": published,
+            "assets": [exe, {"name": CHECKSUM_NAME, "size": 96,
+                             "browser_download_url": download_url(tag, CHECKSUM_NAME, repo)}]}
+
+
+def checksum_line(digest: str) -> bytes:
+    return f"{digest}  {ASSET_NAME}\n".encode("ascii")

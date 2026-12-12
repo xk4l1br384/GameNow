@@ -83,7 +83,7 @@ def self_test(report: Path) -> int:
             check("build stamp", _build_stamp_check)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
-            check("in-app updates off outside the lab; signature check works", _update_lab_check)
+            check("in-app updates read this repository's GitHub releases; release check works", _update_lab_check)
             check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
                    ("shutdown", "restart", "sleep", "resolution", "refresh", "hdr", "switch", "open-page", "exit"))
                    and not preview_mode.blocked_setting("wifi") and not preview_mode.blocked_setting("bt-pair"))
@@ -107,18 +107,23 @@ def _build_stamp_check():
 
 
 def _update_lab_check():
-    """A packaged preview trusts no production update key or feed yet, so it can't update
-    without the isolated lab's environment variable (issue #22, D-71). The bundled signature
-    library must still work: verify a known Ed25519 signature (RFC 8032, test 2)."""
+    """A packaged preview updates from this repository's GitHub releases (issue #22, D-71):
+    outside the lab it reads the GitHub feed, and the bundled release parser picks the right
+    build per channel and reads the workflow's SHA256.txt."""
     from . import update_feed, update_offer
-    if update_feed.any_production_trust() or update_feed.source({}).kind != "none":
-        raise ValueError("the in-app updater is enabled outside the lab")
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    Ed25519PublicKey.from_public_bytes(bytes.fromhex(
-        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")).verify(bytes.fromhex(
-        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
-        "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"), b"\x72")
-    update_offer.parse_public_key("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")
+    found = update_feed.source({})
+    if found.kind != "github" or update_feed.RELEASES_URL != (
+            f"https://api.github.com/repos/{update_offer.REPO}/releases?per_page=30"):
+        raise ValueError("the in-app updater is not reading this repository's releases")
+    digest = "ab" * 32
+    releases = update_offer.parse_releases([
+        update_offer.release_entry(update_offer.tag_for(7), 10, prerelease=False),
+        update_offer.release_entry(update_offer.tag_for(9), 10, prerelease=True)])
+    picks = (update_offer.pick(releases, update_offer.STABLE).build, update_offer.pick(releases, update_offer.PREVIEW).build)
+    if picks != (7, 9):
+        raise ValueError(f"wrong channel picks: {picks}")
+    if update_offer.parse_checksum(update_offer.checksum_line(digest)) != digest:
+        raise ValueError("SHA256.txt not read")
     return True
 
 

@@ -1,6 +1,6 @@
 """In-app updates for GameNow Obsidian Preview: Settings cards, checks and Update & Restart
-(issue #22, D-71). The pieces it drives are pure or file-level modules: update_offer (signed
-manifests), update_policy (when to check), update_feed (per-channel feeds and keys) and
+(issue #22, D-71). The pieces it drives are pure or file-level modules: update_offer (which
+GitHub release is an update), update_policy (when to check), update_feed (GitHub or the lab) and
 update_install (staging, helper, trial and rollback).
 
 The older GitHub "latest release" updater (updater.py) stays blocked in the preview (D-54).
@@ -106,7 +106,7 @@ class UpdatesMixin:
             return {"refresh": False, "confirm": {
                 "title": "Update & Restart?",
                 "text": f"Build {offer.build} ({update_offer.CHANNEL_NAMES[offer.channel]}) is ready. GameNow "
-                        "downloads it and checks its signature, then closes and starts the new build. "
+                        "downloads it and checks it against the release checksum, then closes and starts the new build. "
                         "If a game is running, it waits until you finish. Your games and settings stay.",
                 "yes": "Update & Restart", "then": "action:update-restart-confirm"}}
         if action == "update-restart-confirm":
@@ -184,31 +184,22 @@ class UpdatesMixin:
             manual = True
 
     def _upd_query(self, channel: str) -> tuple[str, update_offer.Offer | None]:
-        """Read and verify the channel's offer. Returns the status line and the offer when it
-        is an update for this installation."""
-        source = self._upd_source
+        """Read the channel's newest release and its checksum. Returns the status line and the
+        offer when it is an update for this installation."""
         name = update_offer.CHANNEL_NAMES[channel]
-        keys = source.keys.get(channel) or {}
-        if not keys:
-            return f"{name} updates aren't set up for this build yet", None
         try:
-            meta, sig = source.feed.read(channel)
+            offer = self._upd_source.feed.read(channel)
         except update_feed.FeedError as exc:
             log.write(f"update: {channel} feed: {exc}")
             if exc.kind == update_feed.NO_RELEASE:
-                return f"No compatible {name} release yet", None
+                return f"No {name} release yet", None
             return "Update feed unavailable", None
-        try:
-            offer = update_offer.verify(meta, sig, keys)
-            outcome = update_offer.classify(offer, channel, BUILD_NUMBER, self._upd_failed)
         except update_offer.OfferError as exc:
-            log.write(f"update: {channel} manifest refused ({exc.kind}): {exc}")
-            return {update_offer.BAD_SIGNATURE: "Update refused: the signature isn't trusted",
-                    update_offer.WRONG_CHANNEL: f"Update refused: not a {name} release",
-                    update_offer.EXPIRED: f"Update refused: the {name} release info has expired",
-                    }.get(exc.kind, "Update refused: the release info isn't valid"), None
+            log.write(f"update: {channel} release refused: {exc}")
+            return "Update refused: the release's checksum file isn't valid", None
+        outcome = update_offer.classify(offer.build, BUILD_NUMBER, self._upd_failed)
         if outcome == update_offer.AVAILABLE:
-            log.write(f"update: build {offer.build} available on {channel}")
+            log.write(f"update: build {offer.build} ({offer.tag}) available on {channel}")
             return f"Build {offer.build} is ready to install", offer
         if outcome == update_offer.SKIPPED:
             log.write(f"update: build {offer.build} failed here before; not offered again")
@@ -231,8 +222,8 @@ class UpdatesMixin:
             if toast:
                 self._toast(toast)
 
-        # The offer may be hours old: read and verify the channel's manifest again, and install
-        # only if it still offers exactly this build (not withdrawn, not expired).
+        # The offer may be hours old: read the channel's release and checksum again, and install
+        # only if it still offers exactly this build and file (not withdrawn or replaced).
         self._upd_set_status("Checking...")
         status, fresh = self._upd_query(offer.channel)
         if fresh is None or (fresh.build, fresh.asset) != (offer.build, offer.asset):
