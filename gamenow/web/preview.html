@@ -17,9 +17,12 @@
     <div class="bg-scrim"></div>
   </div>
   <header class="topbar">
-    <div class="brand" aria-label="GameNow">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 19 12 7 19.5z"/><path d="M4 8v8"/></svg>
-      <span>GameNow</span>
+    <div class="brand-block">
+      <div class="brand" aria-label="GameNow">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 19 12 7 19.5z"/><path d="M4 8v8"/></svg>
+        <span>GameNow</span>
+      </div>
+      <div class="build-stamp" id="buildStamp" hidden></div>
     </div>
     <nav class="tabs" id="rail" aria-label="Sections"></nav>
     <div class="status" id="hud" aria-label="Status">
@@ -112,6 +115,7 @@
   <script src="ccgrid.js"></script>
   <script src="menu.js"></script>
   <script src="nav.js"></script>
+  <script src="buildinfo.js"></script>
   <script src="osk.js"></script>
   <script src="search.js"></script>
   <script src="pick.js"></script>

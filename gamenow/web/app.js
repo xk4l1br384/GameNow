@@ -214,6 +214,7 @@
       const shelfId = selectedShelf && selectedShelf.id;
       data = fresh;
       document.body.dataset.preview = data.preview ? 'yes' : 'no';
+      renderBuildStamp(data.build);
       syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
       if (firstLoad) {
@@ -375,6 +376,17 @@
       ev.preventDefault();
       ev.stopImmediatePropagation();
     }, { capture: true, passive: false });
+  }
+
+  // Build number, commit and build time under the logo (issue #32). Information only: never a
+  // focus target, so controller movement is unchanged.
+  function renderBuildStamp(build) {
+    const box = $('buildStamp');
+    if (!box) return;
+    const text = window.GN_BUILD ? window.GN_BUILD.label(build) : '';
+    box.textContent = text;
+    box.title = text && window.GN_BUILD ? window.GN_BUILD.detail(build) : '';
+    box.hidden = !text;
   }
 
   function clockText() {

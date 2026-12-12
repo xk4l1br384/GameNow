@@ -179,9 +179,9 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 
 ## Current delivery build, CI and release
 
-`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, packages `GameNow-Obsidian-Preview.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI and config without bundling the supervisor.
+`.github/workflows/build-obsidian-preview.yml` runs for qualifying code, test, tooling and build-input pushes to `ui-obsidian-chatgpt`, or manual dispatch with that ref. The pinned Windows job uses Python 3.12, hash-locked dependencies and checksum-verified SDL3. It runs both suites, stamps the commit, run number and UTC build time (`build_info.py`, shown under the logo by D-70), packages `GameNow-Obsidian-Preview.exe` and runs its self-test. The test covers imports, web assets, SDL, DPAPI, config and a complete build stamp without bundling the supervisor; the report includes the stamp as `buildInfo`.
 
-The dependent release job verifies the checksum and publishes `obsidian-preview-<run-id>-<sha7>` as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
+The dependent release job verifies the checksum and publishes `obsidian-preview-<run-id>-<sha7>` (notes name the build number) as a prerelease with GitHub's latest flag disabled. It attaches the executable, checksum and self-test report. Only the release job needs write permission. The current build has manual updates and isolated data. See [HANDOFF.md](HANDOFF.md) for the verified artifact.
 
 Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
 
@@ -216,8 +216,8 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
-| `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
-| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
+| `gamenow/updater.py`, `build_info.py`, `buildmeta.py`, `log.py` | Updates; build stamp (CI-written) and its checked page form `state().build` (issue #32); `gamenow.log` |
+| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `buildinfo.js` (build stamp under the logo, D-70), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
 

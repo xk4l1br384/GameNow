@@ -180,6 +180,7 @@
       items,
       ...look,
       preview: true,
+      build: { dev: false, number: 142, commit: 'b2d7d26', time: '2026-12-12T15:40:00Z' },
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,

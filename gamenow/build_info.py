@@ -1,4 +1,6 @@
-"""Build stamp. CI overwrites both: BUILD_ID with the commit SHA and BUILD_NUMBER with the
-workflow run number (which only ever grows). "dev" / 0 mean a source run."""
+"""Build stamp. CI overwrites this file: BUILD_ID with the commit SHA, BUILD_NUMBER with the
+workflow run number (which only ever grows) and, where the workflow stamps it, BUILD_TIME with
+the UTC time the package was built ("2026-12-12T15:40:00Z"). "dev" / 0 / "" mean a source run."""
 BUILD_ID = "dev"
 BUILD_NUMBER = 0
+BUILD_TIME = ""
