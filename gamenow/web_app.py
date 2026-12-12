@@ -78,7 +78,8 @@ def self_test(report: Path) -> int:
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
-            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview" + (
+                "-" + preview_mode.test_profile() if preview_mode.test_profile() else ""))
             check("no bundled supervisor", lambda: supervision.bundled() is None)
             check("build stamp", _build_stamp_check)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in

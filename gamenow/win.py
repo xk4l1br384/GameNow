@@ -69,7 +69,9 @@ class ShellProcess:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         kernel32.WaitForSingleObject.restype = wintypes.DWORD
-        return None if kernel32.WaitForSingleObject(self.handle, 0) == 0x102 else 0   # WAIT_TIMEOUT
+        # Only WAIT_OBJECT_0 means it ended; a failed wait counts as still running (the trial's
+        # time limit still applies).
+        return 0 if kernel32.WaitForSingleObject(self.handle, 0) == 0 else None
 
 
 def shell_start(exe: Path, args: list[str]) -> ShellProcess:

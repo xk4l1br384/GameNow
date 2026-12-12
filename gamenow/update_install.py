@@ -209,11 +209,24 @@ def internet_mark(url: str) -> str:
             f"HostUrl={url}\r\n")
 
 
-def mark_from_internet(path: Path, url: str) -> None:
+def _write_zone(path: Path, mark: bytes, sleep: Callable[[float], None] | None = None) -> None:
+    """Write a file's mark, retrying while antivirus briefly holds a fresh file."""
+    sleep = sleep or time.sleep
+    for attempt in range(REPLACE_TRIES):
+        try:
+            _zone(path).write_bytes(mark)
+            return
+        except OSError:
+            if attempt == REPLACE_TRIES - 1:
+                raise
+            sleep(0.5)
+
+
+def mark_from_internet(path: Path, url: str, sleep: Callable[[float], None] | None = None) -> None:
     """Write the Mark of the Web on a downloaded file. Raises ProtectionError when it can't be
     kept (for example a drive without alternate data streams): GameNow then installs nothing."""
     try:
-        _zone(path).write_bytes(internet_mark(url).encode("ascii"))
+        _write_zone(path, internet_mark(url).encode("ascii"), sleep)
     except (OSError, UnicodeError) as exc:
         raise ProtectionError(f"could not mark the download as coming from the internet ({exc})") from exc
     if not marked_from_internet(path):
@@ -230,7 +243,7 @@ def marked_from_internet(path: Path) -> bool:
     return bool(found) and int(found.group(1)) >= INTERNET_ZONE
 
 
-def _copy_zone(src: Path, dest: Path) -> None:
+def _copy_zone(src: Path, dest: Path, ops: "Ops") -> None:
     """Give dest the same Mark of the Web as src (or none, if src has none)."""
     try:
         mark = _zone(src).read_bytes()
@@ -240,7 +253,7 @@ def _copy_zone(src: Path, dest: Path) -> None:
         if mark is None:
             _zone(dest).unlink(missing_ok=True)
         else:
-            _zone(dest).write_bytes(mark)
+            _write_zone(dest, mark, ops.sleep)
     except OSError as exc:
         log.write(f"update: could not carry the internet mark from {src.name} to {dest.name}: {exc}")
 
@@ -411,7 +424,7 @@ def _copy_verified(src: Path, dest: Path, size: int, sha256: str, ops: Ops) -> N
         _replace(tmp, dest, ops)
     finally:
         tmp.unlink(missing_ok=True)
-    _copy_zone(src, dest)   # a copy keeps only the file's bytes; keep its internet mark too
+    _copy_zone(src, dest, ops)   # a copy keeps only the file's bytes; keep its internet mark too
 
 
 def _wait(condition: Callable[[], bool], seconds: float, ops: Ops, step: float = 0.5) -> bool:
@@ -470,7 +483,8 @@ def run_helper(folder: Path | None = None, ops: Ops | None = None,
             return _roll_back(folder, plan, ops, None, f"swap failed ({exc})")
         return keep_old(f"could not replace the executable ({exc})", relaunch=True)
     if not marked_from_internet(target):
-        return _roll_back(folder, plan, ops, None, "the new build could not keep its internet mark")
+        return _roll_back(folder, plan, ops, None, "the new build could not keep its internet mark",
+                          blame_build=False)
     _set_plan(folder, state="trial")
     log.write(f"update helper: build {plan.build} in place; starting it on trial through Windows' checks")
     try:
@@ -496,7 +510,10 @@ def run_helper(folder: Path | None = None, ops: Ops | None = None,
     return _roll_back(folder, plan, ops, trial_pid, why)
 
 
-def _roll_back(folder: Path, plan: Plan, ops: Ops, trial_pid: int | None, why: str) -> str:
+def _roll_back(folder: Path, plan: Plan, ops: Ops, trial_pid: int | None, why: str,
+               blame_build: bool = True) -> str:
+    """Put the previous build back. blame_build=False when the problem was this PC (the mark
+    couldn't be kept), not the new build: it is then offered again later."""
     log.write(f"update helper: {why}; restoring build {plan.from_build}")
     target = Path(plan.target)
     keep = folder / KEEP_NAME
@@ -516,7 +533,7 @@ def _roll_back(folder: Path, plan: Plan, ops: Ops, trial_pid: int | None, why: s
     keep.unlink(missing_ok=True)
     discard_staged(folder)
     _set_plan(folder, state="rolled-back")
-    record_result(folder, "rolled-back", plan.build, plan.from_build, failed=True)
+    record_result(folder, "rolled-back", plan.build, plan.from_build, failed=blame_build)
     ops.start(target, [])
     log.write(f"update helper: build {plan.from_build} restored and started")
     return "rolled-back"

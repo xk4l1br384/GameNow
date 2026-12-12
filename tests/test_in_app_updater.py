@@ -6,6 +6,7 @@ GitHub feed is driven through a fake open_url.
 """
 import hashlib
 import io
+import itertools
 import json
 import tempfile
 import sys
@@ -448,7 +449,8 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(ops.checked, [(self.app, [update_install.TRIAL_ARG, token])])   # through the shell
 
     def test_without_the_internet_mark_nothing_is_installed(self):
-        with patch.object(update_install, "_zone", side_effect=lambda p: Path("/nonexistent/dir/x")):
+        with patch.object(update_install, "_zone", side_effect=lambda p: Path("/nonexistent/dir/x")), \
+                patch("gamenow.update_install.time.sleep"):
             with self.assertRaises(update_install.ProtectionError):
                 self.staged()
         self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
@@ -471,6 +473,38 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.zone(self.app), old_mark)
         self.assertEqual(ops.started, [(self.app, [])])     # only the previous build, normally
         self.assertEqual(update_install.read_state(self.updates)["failed_builds"], [301])
+
+    def test_a_mark_that_wont_stay_on_the_installed_build_rolls_back_without_skipping_it(self):
+        self.plan()
+        ops = FakeOps()
+        real = update_install._write_zone
+
+        def write(path, mark, sleep):
+            if Path(path) == self.app:
+                raise PermissionError("held by antivirus")
+            return real(path, mark, sleep)
+        with patch.object(update_install, "_write_zone", side_effect=write):
+            self.assertEqual(update_install.run_helper(self.updates, ops), "rolled-back")
+        self.assertEqual(self.app.read_bytes(), self.OLD)
+        self.assertIsNone(ops.checked)                                    # the new build never ran
+        self.assertEqual(update_install.read_state(self.updates)["failed_builds"], [])   # offered again
+
+    def test_mark_writes_wait_out_a_brief_lock(self):
+        calls = []
+        real = Path.write_bytes
+
+        def flaky(path, data):
+            calls.append(path)
+            if len(calls) < 3:
+                raise PermissionError("held")
+            return real(path, data)
+        target = self.updates / "x.exe"
+        self.updates.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"x")
+        with patch.object(Path, "write_bytes", flaky):
+            update_install.mark_from_internet(target, "https://github.com/xk4l1br384/GameNow/releases/download/t/x.exe",
+                                              sleep=lambda s: None)
+        self.assertTrue(update_install.marked_from_internet(target))
 
     def test_new_build_that_exits_is_rolled_back_without_waiting(self):
         self.plan()
@@ -784,6 +818,7 @@ class SettingsFlowTests(unittest.TestCase):
         with patch.object(update_install, "is_frozen", return_value=True), \
                 patch("gamenow.services.updates.sys.executable", str(exe)), \
                 patch("gamenow.services.updates.AFTER_GAME_GRACE", 0.0), \
+                patch("gamenow.services.updates.GONE_CONFIRM", 0.0), \
                 patch.object(update_install, "start_helper") as start, \
                 patch("gamenow.services.updates.time.sleep", side_effect=sleep), \
                 patch.object(launcher, "running_pids", side_effect=pids), \
@@ -798,7 +833,7 @@ class SettingsFlowTests(unittest.TestCase):
         publish(self.feed, b"new", prerelease=False, build=5)
         self.api._upd_check(manual=True)
         self.api._upd_phase = "downloading"
-        answers = iter([[4242]] * 4 + [[]] * 50)   # Hades runs for a while, then the player quits
+        answers = itertools.chain([[4242]] * 4, itertools.repeat([]))   # runs a while, then the player quits
         statuses = []
         real = self.api._upd_set_status
         self.api._upd_set_status = lambda text: (statuses.append(text), real(text))
@@ -856,15 +891,56 @@ class SettingsFlowTests(unittest.TestCase):
             starts, exits, _ = self._install_packaged(lambda: [])
         self.assertEqual((starts, exits), (1, 1))
 
-    def test_a_just_launched_game_counts_as_running_until_it_shows_or_times_out(self):
+    def test_a_game_counts_as_closed_only_after_it_was_seen_and_stayed_gone(self):
         self._launch_hades_then_return_home()
         item = next(iter(self.api._upd_games.values()))
+        t = item.since
         with patch.object(launcher, "running_pids", return_value=[]):
-            self.assertEqual(self.api._upd_game_state(item, item.since + 10), "running")
-            self.assertEqual(self.api._upd_game_state(item, item.since + 121), "closed")
-        item.seen = True
+            self.assertEqual(self.api._upd_game_state(item, t + 10), "running")    # still starting
+            self.assertEqual(self.api._upd_game_state(item, t + 121), "unsure")    # never found: wait
+        with patch.object(launcher, "running_pids", return_value=[4242]):
+            self.assertEqual(self.api._upd_game_state(item, t + 130), "running")
         with patch.object(launcher, "running_pids", return_value=[]):
-            self.assertEqual(self.api._upd_game_state(item, item.since + 10), "closed")
+            self.assertEqual(self.api._upd_game_state(item, t + 132), "running")   # gone just now
+        with patch.object(launcher, "running_pids", return_value=[4243]):          # relaunched itself
+            self.assertEqual(self.api._upd_game_state(item, t + 135), "running")
+        with patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api._upd_game_state(item, t + 140), "running")
+            self.assertEqual(self.api._upd_game_state(item, t + 156), "closed")    # gone 16 s
+
+    def test_nothing_starts_while_gamenow_restarts_and_a_late_start_is_waited_for(self):
+        hades = self._launch_hades_then_return_home()
+        self.api._upd_games.clear()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "restarting"
+        self.assertIn("restarting", self.api.activate(hades.id)["message"])
+        # A game that started in the moment before the restart is caught by the last look.
+        self.api._upd_phase = "downloading"
+        looks = []
+        real = self.api._upd_busy
+
+        def busy():
+            looks.append(self.api._upd_phase)
+            if self.api._upd_phase == "restarting" and looks.count("restarting") == 1:
+                self.api._upd_track_game(hades, seen=True)
+            return real()
+        self.api._upd_busy = busy
+        answers = itertools.chain([[4242]] * 3, itertools.repeat([]))
+        starts, exits, _ = self._install_packaged(lambda: next(answers))
+        self.assertEqual((starts, exits), (1, 1))
+        self.assertGreaterEqual(looks.count("restarting"), 2)   # waited, then looked again
+
+    def test_test_packages_install_only_from_the_lab(self):
+        from gamenow import build_info
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        self.api._upd_source = update_feed.Source("github", self.api._upd_source.feed, "")
+        with patch.object(build_info, "TEST_PROFILE", "test-stable", create=True):
+            starts, exits, _ = self._install_packaged(lambda: [])
+        self.assertEqual((starts, exits), (0, 0))
+        self.assertIn("test feed", self.toasts[-1])
 
     def test_no_internet_mark_means_no_install(self):
         publish(self.feed, b"new", prerelease=False, build=5)
