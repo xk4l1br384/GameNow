@@ -270,6 +270,7 @@ class SessionMixin:
             return
         if not cover.ended:
             self._cover_sample(cover, now)
+            self._cover_early_focus(cover, now)
             watch = self.watch
             if watch is not None and not watch.poll():
                 return
@@ -289,6 +290,39 @@ class SessionMixin:
         elif reason != cover.waiting_reason:
             cover.waiting_reason = reason
             log.write(f"launch: GameNow is ready underneath ({reason}); recall brings it forward")
+
+    def _cover_early_focus(self, cover: steamcover.Cover, now: float) -> None:
+        """Windows keeps the always-on-top taskbar above a full-screen window unless that
+        window is active. Once the game window has stayed gone for EARLY_FOCUS_STREAK samples,
+        and nothing that appeared during play is in front, make GameNow the active window
+        (still not always-on-top, page input still blocked), then let any app take the
+        foreground back. If the game shows a window again, follow it and allow this again."""
+        try:
+            fg_hwnd, fg_pid, _ = system.foreground()
+            if fg_pid and fg_pid == cover.game_pid and fg_hwnd:
+                cover.game_hwnd = fg_hwnd   # the game recreated or re-showed its window
+                cover.activated = False
+                cover.lost_streak = 0
+                return
+            state = system.window_state(cover.game_hwnd)
+            cover.lost_streak = cover.lost_streak + 1 if state in ("gone", "hidden") else 0
+            if cover.activated or cover.lost_streak < steamcover.EARLY_FOCUS_STREAK:
+                return
+            fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
+            ok, reason = steamcover.early_focus_decision(fg_hwnd, fg_pid, fg_class, self._pids(), cover)
+            if not ok:
+                if reason != cover.waiting_reason:
+                    cover.waiting_reason = reason
+                    log.write(f"launch: game window gone; GameNow stays inactive ({reason})")
+                return
+            cover.activated = True
+            if not (fg_pid and fg_pid in self._pids()):
+                system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+            system.allow_any_foreground()   # the game or Steam may still take the front
+            cover.timing.mark("early_focus", now)
+            log.write(f"launch: game window gone; GameNow took focus so the taskbar stays hidden ({reason})")
+        except Exception as exc:   # noqa: BLE001 (coverage is best effort; the return still works)
+            log.write(f"launch: could not activate GameNow early: {type(exc).__name__}")
 
     def _cover_sample(self, cover: steamcover.Cover, now: float) -> None:
         """Diagnostics only: when each exit signal was first seen. Cheap window checks while

@@ -375,6 +375,87 @@ class CoverSessionTests(unittest.TestCase):
         self.end_game(watch)
         self.assertIsNone(self.api._cover)
 
+    def gone(self, *times):
+        web_app.system.window_state.return_value = "gone"
+        for t in times:
+            self.api._cover_step(t)
+
+    def test_gone_game_window_makes_gamenow_active_without_going_on_top(self):
+        for fg in ((0, 0, ""), (STEAM_LIBRARY, 650, "Steam"), (6, 600, "")):
+            with self.subTest(fg=fg):
+                self.js.clear()
+                self.front.reset_mock()
+                web_app.system.allow_any_foreground.reset_mock()
+                self.api.hidden, self.api.watch = False, None
+                self.api.window = mock.Mock(on_top=True)
+                self.classes[6] = "Progman"
+                self.start_and_confirm()
+                web_app.system.window_state.return_value = "visible"
+                self.fg[0] = fg
+                self.gone(5.0)
+                self.front.assert_not_called()          # one sample is not enough
+                self.gone(5.25, 5.5, 5.75)
+                self.front.assert_called_once_with(555)
+                web_app.system.allow_any_foreground.assert_called()
+                self.assertFalse(self.api.window.on_top)
+                self.assertTrue(self.api.hidden)
+                self.assertFalse(self.api._cover.ended)
+                self.assertEqual(self.js_calls("restored"), [])
+                self.assertIsNotNone(self.api._cover.timing.get("early_focus"))
+                self.api._restore()
+
+    def test_gone_game_window_never_takes_focus_from_new_or_unknown_windows(self):
+        self.start_and_confirm()
+        self.fg[0] = (PROMPT, 650, "Steam Cloud")
+        self.gone(5.0, 5.25, 5.5)
+        self.classes.pop(PROMPT)
+        self.gone(5.75, 6.0)
+        self.front.assert_not_called()
+        self.assertFalse(self.api._cover.activated)
+
+    def test_minimized_or_alt_tabbed_game_never_triggers_focus(self):
+        self.start_and_confirm()
+        self.fg[0] = (0, 0, "")
+        web_app.system.window_state.return_value = "minimized"
+        for t in range(10):
+            self.api._cover_step(5.0 + t / 4)
+        self.front.assert_not_called()
+
+    def test_recreated_game_window_is_followed(self):
+        self.start_and_confirm()
+        self.fg[0] = (0, 0, "")
+        self.gone(5.0, 5.25)
+        self.assertEqual(self.front.call_count, 1)
+        # The game shows a new window and takes the front back (allowed by ASFW_ANY).
+        self.fg[0] = (GAME_HWND + 1, GAME_PID, "Fixture Game")
+        web_app.system.window_state.return_value = "visible"
+        self.api._cover_step(6.0)
+        self.assertEqual(self.api._cover.game_hwnd, GAME_HWND + 1)
+        self.assertFalse(self.api._cover.activated)
+        self.api._cover_step(6.25)
+        self.assertEqual(self.front.call_count, 1)
+        # It goes again (real quit): GameNow takes focus again.
+        self.fg[0] = (0, 0, "")
+        self.gone(7.0, 7.25)
+        self.assertEqual(self.front.call_count, 2)
+
+    def test_gamenow_already_in_front_needs_no_focus_call(self):
+        self.start_and_confirm()
+        self.fg[0] = (555, 500, "GameNow")
+        self.gone(5.0, 5.25)
+        self.front.assert_not_called()
+        self.assertTrue(self.api._cover.activated)
+
+    def test_early_focus_errors_never_break_the_session(self):
+        watch = self.start_and_confirm()
+        self.fg[0] = (0, 0, "")
+        self.front.side_effect = OSError("denied")
+        self.gone(5.0, 5.25)
+        self.front.side_effect = None
+        self.fg[0] = (555, 500, "GameNow")
+        self.end_game(watch, 9.0)
+        self.assertIsNone(self.api._cover)
+
     def test_non_steam_launch_still_hides_natively(self):
         self.api.add_tile("program", r"C:\Kodi\Kodi.exe", "Kodi")
         kodi = next(t for t in self.api.tiles if t.name == "Kodi")

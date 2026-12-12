@@ -18,7 +18,7 @@ BLANK_SETTLE = 1.0
 DIAG_SAMPLE_LIMIT = 6 * 60 * 60.0
 
 # The transitions that are timed, in the order they are reported.
-MARKS = ("window_lost", "process_exit", "steam_flag_clear", "folder_clear",
+MARKS = ("window_lost", "early_focus", "process_exit", "steam_flag_clear", "folder_clear",
          "return_decision", "page_restored", "coverage_confirmed", "focused")
 
 
@@ -62,6 +62,8 @@ class Cover:
     blank_since: float | None = None
     waiting_reason: str = ""               # last reason for staying underneath (logged once each)
     window_lost_count: int = 0
+    lost_streak: int = 0                   # consecutive samples with the game window gone
+    activated: bool = False                # GameNow took focus (not on top) after the window went
     _window_was_lost: bool = field(default=False, repr=False)
 
 
@@ -88,6 +90,33 @@ def focus_decision(fg_hwnd: int, fg_pid: int, fg_class: str | None, own_pids: se
     if fg_class in SHELL_CLASSES:
         return True, "desktop in front"
     if fg_hwnd == cover.game_hwnd:
+        return False, "game window in front"
+    if fg_hwnd in cover.before:
+        return True, "window from before play in front"
+    return False, "new window in front"
+
+
+# Samples (WATCH_EVERY apart) the game window must stay gone before GameNow takes focus.
+EARLY_FOCUS_STREAK = 2
+
+
+def early_focus_decision(fg_hwnd: int, fg_pid: int, fg_class: str | None, own_pids: set[int],
+                         cover: Cover) -> tuple[bool, str]:
+    """The game window has gone but the game has not been declared ended. May GameNow become
+    the active window (never always-on-top), so Windows puts the taskbar behind it?
+
+    Same rule as the return, except that an empty foreground needs no settling time: GameNow
+    stays below any window that opens afterwards, so a later prompt still comes up on top.
+    """
+    if not fg_hwnd:
+        return True, "no window in front"
+    if fg_pid and fg_pid in own_pids:
+        return True, "GameNow in front"
+    if fg_class is None:
+        return False, "unreadable window in front"
+    if fg_class in SHELL_CLASSES:
+        return True, "desktop in front"
+    if fg_hwnd == cover.game_hwnd or (fg_pid and fg_pid == cover.game_pid):
         return False, "game window in front"
     if fg_hwnd in cover.before:
         return True, "window from before play in front"
