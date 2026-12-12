@@ -459,6 +459,17 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
   transition: opacity var(--t-modal) ease, transform var(--t-modal) var(--ease);
 }
 .toast.show { opacity: 1; transform: none; }
+.holdexit {
+  position: fixed; left: 50%; top: calc(120 * var(--px)); z-index: 30; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: var(--s-1); min-width: var(--card-w);
+  padding: var(--s-2) var(--s-3); border-radius: var(--r-4);
+  background: var(--raised); color: var(--text); border: 1px solid var(--danger);
+  box-shadow: 0 16px 40px var(--shadow); font-size: var(--fs-body); text-align: center;
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
+.holdexit.show { opacity: 1; visibility: visible; }
+.holdexit-track { display: block; height: var(--s-1); border-radius: var(--r-pill); background: var(--line-strong); overflow: hidden; }
+.holdexit-track b { display: block; height: 100%; background: var(--danger); transform: scaleX(0); transform-origin: left; }
 .padlost {
   position: fixed; left: 50%; top: calc(120 * var(--px)); z-index: 30; transform: translateX(-50%);
   display: flex; gap: var(--s-2); align-items: center; max-width: calc(980 * var(--px));

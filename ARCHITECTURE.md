@@ -217,7 +217,7 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `log.py` | Updates, build stamp, `gamenow.log` |
-| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
+| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
 

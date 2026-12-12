@@ -52,6 +52,7 @@
   </main>
   <footer class="hintbar"><div class="hint" id="hint"></div></footer>
   <div class="toast" id="toast" role="status"></div>
+  <div class="holdexit" id="holdExit" role="status"><span id="holdExitText"></span><i class="holdexit-track"><b id="holdExitBar"></b></i></div>
   <div class="padlost hidden" id="padLost" role="alert">
     <svg class="padlost-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3M3 3l18 18"/></svg>
     <div>
@@ -114,6 +115,7 @@
   <script src="osk.js"></script>
   <script src="search.js"></script>
   <script src="pick.js"></script>
+  <script src="escape.js"></script>
   <script src="app.js"></script>
   <script>document.addEventListener("keydown", e => { if(e.key==="F2"){e.preventDefault();window.ov.open();} });</script>
 </body>

@@ -603,6 +603,12 @@
       setFieldValue(modal.osk.field, modal.osk.state.value);
       return renderModal();
     }
+    // Escape outside dialogs: tap for the Control Centre, hold to exit (issue #28). In a
+    // dialog it still cancels; Backspace stays Back everywhere.
+    if (ev.key === 'Escape' && !modal) {
+      ev.preventDefault();
+      return escapeDown(ev.repeat);
+    }
     if (!modal && (ev.key === '/' || (ev.ctrlKey && (ev.key === 'f' || ev.key === 'F')))) {
       ev.preventDefault();
       return openSearch();
@@ -617,6 +623,77 @@
       handle(name);
     }
   });
+
+  // --- Escape: tap for the Control Centre, hold three seconds to exit (issue #28) -------
+  // The gesture logic is in escape.js. Only keys that reach this page count: Escape in a game
+  // or another app never comes here. While the Control Centre is open, menu.js takes Escape
+  // first (Back, or close at the top level).
+  const ESC = window.GN_ESCAPE;
+  let escState = ESC.initial();
+  let escTimer = null;
+  let exitRequested = false;
+  const escapeReady = () => Boolean(data) && !modal && !splashName && !coveredName && !exitRequested
+    && !document.body.classList.contains('prism-open');
+  function escapeDown(repeat) {
+    if (!escapeReady()) return;
+    escState = ESC.press(escState, performance.now(), repeat).state;
+    if (escState.down && escTimer === null) escTimer = setInterval(escapeTick, 50);
+  }
+  function escapeTick() {
+    if (!escapeReady()) return escapeCancel();
+    const now = performance.now();
+    const r = ESC.tick(escState, now);
+    escState = r.state;
+    showEscapeHold(ESC.progress(escState, now));
+    if (r.action) escapeAct(r.action);
+  }
+  function escapeUp() {
+    if (!escState.down) return false;
+    const ready = escapeReady();
+    const r = ESC.release(escState, performance.now());
+    escState = r.state;
+    escapeStop();
+    if (r.action && ready) escapeAct(r.action);
+    return true;
+  }
+  function escapeStop() {
+    if (escTimer !== null) clearInterval(escTimer);
+    escTimer = null;
+    showEscapeHold(null);
+  }
+  function escapeCancel() {
+    escState = ESC.cancel();
+    escapeStop();
+  }
+  function escapeAct(action) {
+    if (action === 'exit') {
+      // The same path as Settings > Exit GameNow; asked for once only.
+      if (exitRequested) return;
+      exitRequested = true;
+      escapeStop();
+      showEscapeHold(1, 'Exiting GameNow');
+      bridge().activate('action:exit').then((r) => {
+        if (r && r.message) { exitRequested = false; showEscapeHold(null); toast(r.message); }
+      }, () => { exitRequested = false; showEscapeHold(null); });
+      return;
+    }
+    lastInput = Date.now();
+    bridge().activate('action:controlcentre').then((r) => { if (r && r.message) toast(r.message); });
+  }
+  function showEscapeHold(value, text) {
+    const box = $('holdExit');
+    if (!box) return;
+    box.classList.toggle('show', value !== null);
+    if (value === null) return;
+    $('holdExitText').textContent = text || 'Keep holding Esc to exit GameNow';
+    $('holdExitBar').style.transform = `scaleX(${value})`;
+  }
+  document.addEventListener('keyup', (ev) => {
+    if (ev.key === 'Escape' && escapeUp()) ev.preventDefault();
+  });
+  // Focus loss cancels an unfinished hold: its keyup may never arrive here.
+  window.addEventListener('blur', escapeCancel);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) escapeCancel(); });
 
   // --- rendering -----------------------------------------------------------------------
 
