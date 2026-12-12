@@ -312,13 +312,59 @@ class SessionFlowTests(unittest.TestCase):
         self.assertTrue(self.api._steam_ontop_deferred)
 
     def test_always_on_top_returns_once_gamenow_is_in_front(self):
-        self._steam_time_limit_with_prompt_in_front()
+        fake = self._steam_time_limit_with_prompt_in_front()
+        fake["now"] = 121.0   # Steam never reported the game; the watch runs out
+        self.api._steam_ontop_step(121.0)
+        self.assertIsNone(self.api.watch)
+        self.assertFalse(self.api.window.on_top)   # nothing forced while Steam is in front
+        self.assertTrue(self.api._steam_ontop_deferred)
         web_app.system.foreground.return_value = (5, 777, "GameNow")
-        self.api._steam_ontop_step(27.0)
+        self.api._steam_ontop_step(122.0)
         self.assertTrue(self.api.window.on_top)
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertFalse(self.api._steam_splash_lowered)
         self.assertIsNone(self.api.watch)
+
+    def test_focus_on_gamenow_before_steam_reports_the_game_keeps_the_late_handoff(self):
+        # Re-review of #34: prompt accepted, focus passes through GameNow, and only then does
+        # Steam report the game and show its window.
+        fake = self._steam_time_limit_with_prompt_in_front(running=False)
+        web_app.system.foreground.return_value = (5, 777, "GameNow")
+        self.api._steam_ontop_step(26.0)
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api._steam_covered)   # GameNow's page may take input meanwhile
+        self.assertIsNotNone(self.api.watch)
+        fake["running"] = True
+        fake["now"] = 27.0
+        launcher.running_pids.return_value = [4242]
+        web_app.system.foreground.return_value = (88, 4242, "Hades")
+        self.top.return_value = [(88, 4242, "Hades")]
+        self.api._steam_ontop_step(27.0)
+        self.api._steam_ontop_step(27.3)
+        self.assertTrue(self.api.hidden)
+        self.assertFalse(self.api.window.on_top)
+        fake["running"] = False
+        fake["now"] = 60.0
+        self.api.watch.poll()
+        fake["now"] = 63.0
+        self.assertTrue(self.api.watch.poll())   # the normal hidden-loop return
+        with mock.patch.object(web_app.system, "force_foreground"), mock.patch.object(session.threading, "Thread"):
+            self.api._restore()
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_call("restored"), "steam-1234")
+
+    def test_cancel_before_steam_ever_reports_the_game_forces_nothing(self):
+        # Re-review of #34: no reliable cancel signal when the game was never seen.
+        fake = self._steam_time_limit_with_prompt_in_front(running=False)
+        with mock.patch.object(web_app.system, "force_foreground") as front:
+            for t in (30.0, 60.0, 121.0, 125.0):
+                fake["now"] = t
+                self.api._steam_ontop_step(t)
+        front.assert_not_called()
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertIn("home", [i["id"] for i in self.api.menu_state()["items"]])   # recovery route
 
     def test_never_on_top_while_steam_reports_the_game_running(self):
         # The player answered the prompt; focus passes through GameNow before the game window.
@@ -443,7 +489,7 @@ class SessionFlowTests(unittest.TestCase):
         def gamenow_in_front():
             web_app.system.foreground.return_value = (5, 777, "GameNow")
         emitted = self._run_input_loop([0, (a, gamenow_in_front), a, a, 0, 0, a, 0])
-        self.assertTrue(self.api.window.on_top)
+        self.assertFalse(self.api._steam_covered)
         self.assertEqual(emitted, ["a"])   # only the fresh press after everything was let go
 
     def test_steam_back_dismisses_splash_without_hiding(self):

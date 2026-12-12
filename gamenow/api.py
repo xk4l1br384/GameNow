@@ -98,7 +98,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_front_since: float | None = None
         self._steam_front_matched = False
         self._steam_splash_lowered = False
-        self._steam_ontop_deferred = False   # waiting for GameNow to be in front (#33)
+        self._steam_ontop_deferred = False   # lowered after a Steam time limit (#33)
+        self._steam_covered = False   # ...and GameNow is not known to be in front
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
         # Quick menu

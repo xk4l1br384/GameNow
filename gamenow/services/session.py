@@ -137,7 +137,7 @@ class SessionMixin:
         self._steam_front_since = None
         self._steam_front_matched = False
         self.launching = tile
-        self._steam_ontop_deferred = False   # a new launch screen owns the window order now
+        self._steam_ontop_deferred = self._steam_covered = False   # a new launch owns the order
         if tile.kind == config.STEAM and self.window is not None and self.window.on_top:
             # Leave GameNow visible behind the game and Steam dialogs. This changes
             # only our own z-order, not Windows Explorer, taskbar or other apps.
@@ -153,14 +153,16 @@ class SessionMixin:
             return False
 
     def _steam_ontop_step(self, now: float, recall: bool = False) -> None:
-        """After a Steam time limit left GameNow underneath another window (#33, D-68).
+        """After a Steam time limit left GameNow lowered (#33, D-68).
 
         - Recall (Ctrl+Alt+G or the quick menu's Back to GameNow): bring GameNow forward now.
-        - The prompt was answered and the game's window is in front: hand over to the normal
-          running state, so its exit, recall and the quick menu work as for any game.
-        - The game (or the launch Steam reported) ended: return to GameNow.
-        - While Steam reports the game running, never go back on top over it.
-        - Otherwise turn always-on-top back on only once GameNow is positively in front."""
+        - While the launch is still being watched, GameNow never goes back on top, even when
+          it is in front: Steam may start the game a moment after the prompt is answered.
+          The page takes input only while GameNow is positively in front.
+        - The game's own window comes to the front: hand over to the normal running state.
+        - Steam reported the game running and then stopped: return to GameNow.
+        - The watch runs out without the game ever being seen: stop watching, force nothing,
+          and go back on top once GameNow is positively in front."""
         if not self._steam_ontop_deferred or self._shutdown.is_set():
             return
         if recall:
@@ -169,29 +171,33 @@ class SessionMixin:
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
             self._reset_steam_splash_order()
             return
+        in_front = self._gamenow_in_front()
+        self._steam_covered = not in_front
         watch, tile = self.watch, self.active_tile
         if watch is not None and tile is not None:
-            if watch.poll():
-                if watch.seen:
-                    log.write("launch: Steam game ended after the time limit; returning to GameNow")
-                    self._restore()
-                    return
-                self.watch = self.active_tile = None   # never started: wait for GameNow in front
-            elif watch.running:
+            if not watch.poll():
                 if self._late_game_in_front(tile, now):
                     log.write("launch: Steam game in front after the time limit; GameNow steps aside")
-                    self._steam_ontop_deferred = False   # the order is reset on return
+                    self._steam_ontop_deferred = self._steam_covered = False   # reset on return
                     self._hide()
                     self._run_js("window.gn && window.gn.launchFailed(null)")
                 return
-        if self._gamenow_in_front():
-            log.write("launch: GameNow is in front again; always-on-top restored")
+            if watch.seen:
+                log.write("launch: Steam game ended after the time limit; returning to GameNow")
+                self._restore()
+                return
+            log.write("launch: Steam never reported the game after the time limit; no longer watching")
             self.watch = self.active_tile = None
+        if in_front:
+            log.write("launch: GameNow is in front again; always-on-top restored")
             self._reset_steam_splash_order()
 
     def _late_game_in_front(self, tile: config.Tile, now: float) -> bool:
         """The game's own visible window has been in front for two samples in a row."""
-        hwnd, pid, _ = system.foreground()
+        try:
+            hwnd, pid, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            hwnd = pid = 0
         candidate = (hwnd, pid) if hwnd and pid and pid not in self._pids() else None
         if candidate is None or candidate != self._steam_front_candidate:
             self._steam_front_candidate, self._steam_front_since = candidate, None
@@ -213,7 +219,7 @@ class SessionMixin:
         return now - self._steam_front_since >= STEAM_WINDOW_STABLE
 
     def _reset_steam_splash_order(self) -> None:
-        self._steam_ontop_deferred = False
+        self._steam_ontop_deferred = self._steam_covered = False
         if self._steam_splash_lowered:
             self._steam_splash_lowered = False
             if self.window is not None:
@@ -302,7 +308,7 @@ class SessionMixin:
                 self.launching = None
                 self._steam_front_candidate = None
                 self._steam_front_since = None
-                self._steam_ontop_deferred = True
+                self._steam_ontop_deferred = self._steam_covered = True
                 log.write("launch: Steam time limit; GameNow not in front, it stays underneath")
                 self._run_js("window.gn && window.gn.splash(null)")
             else:
