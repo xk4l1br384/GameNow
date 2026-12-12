@@ -1,102 +1,129 @@
 """Signed in-app updates for GameNow Obsidian Preview (issue #22, D-71).
 
 Everything here uses throwaway test keys and fake executables in temporary folders. Nothing
-is downloaded, started, replaced or closed: process operations are a fake (FakeOps).
+is downloaded, started, replaced or closed: process operations are a fake (FakeOps) and the
+https feed is driven through a fake open_url.
 """
 import hashlib
+import io
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gamenow import ed25519, preview_mode, update_install, update_lab, update_offer, update_policy
+from gamenow import preview_mode, safefetch, update_feed, update_install, update_offer, update_policy
 
-TEST_SEED = bytes(range(32))           # a test key; never used for anything real
-OTHER_SEED = bytes(range(32, 64))
-TEST_KEY = ed25519.public_key(TEST_SEED)
-KEYS = {"lab-test-1": TEST_KEY}
+STABLE_SEED = bytes(range(32))           # test keys; never used for anything real
+PREVIEW_SEED = bytes(range(32, 64))
+OTHER_SEED = bytes(range(64, 96))
+SEEDS = {"stable": STABLE_SEED, "preview": PREVIEW_SEED}
+KEY_IDS = {"stable": "lab-stable-1", "preview": "lab-preview-1"}
+KEYS = {c: {KEY_IDS[c]: update_offer.public_key(SEEDS[c])} for c in SEEDS}
 COMMIT = "a" * 40
-WHEN = "2026-12-12T15:40:00Z"
+DAY = 86400
 
 
-def make_offer(body: bytes, channel="preview", build=300, seed=TEST_SEED, key_id="lab-test-1",
-               size=None, digest=None):
-    meta = update_offer.metadata_bytes(channel, build, COMMIT, WHEN, len(body) if size is None else size,
-                                       hashlib.sha256(body).hexdigest() if digest is None else digest)
-    return meta, update_offer.sign_offer(seed, key_id, meta)
+def utc(when):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
+
+
+def make_offer(body: bytes, channel="preview", build=300, seed=None, key_id=None, size=None, digest=None,
+               published=None, expires=None, url=update_offer.ASSET_NAME):
+    now = time.time()
+    meta = update_offer.metadata_bytes(channel, build, COMMIT, utc(now - 60 if published is None else published),
+                                       utc(now + 30 * DAY if expires is None else expires),
+                                       len(body) if size is None else size,
+                                       hashlib.sha256(body).hexdigest() if digest is None else digest, url)
+    return meta, update_offer.sign_offer(SEEDS[channel] if seed is None else seed,
+                                         KEY_IDS[channel] if key_id is None else key_id, meta)
+
+
+def write_manifest(feed: Path, folder_channel: str, meta: bytes, sig: bytes):
+    folder = feed / folder_channel
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / update_offer.MANIFEST_NAME).write_bytes(meta)
+    (folder / update_offer.SIGNATURE_NAME).write_bytes(sig)
 
 
 def publish(feed: Path, body: bytes, **kw):
     channel = kw.get("channel", "preview")
-    folder = feed / channel
-    folder.mkdir(parents=True, exist_ok=True)
     meta, sig = make_offer(body, **kw)
-    (folder / "offer.json").write_bytes(meta)
-    (folder / "offer.sig").write_bytes(sig)
-    (folder / update_offer.ASSET_NAME).write_bytes(body)
-    return update_offer.verify(meta, sig, KEYS)
+    write_manifest(feed, channel, meta, sig)
+    (feed / channel / update_offer.ASSET_NAME).write_bytes(body)
+    return update_offer.verify(meta, sig, KEYS[channel])
 
 
-class Ed25519Tests(unittest.TestCase):
-    # RFC 8032 section 7.1, tests 1 and 2.
-    VECTORS = [
-        ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
-         "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
-         "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
-        ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
-         "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
-         "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
-    ]
+def lab_json(feed: Path) -> str:
+    return json.dumps({"feed": str(feed), "keys": {c: {k: v.hex() for k, v in KEYS[c].items()} for c in KEYS}})
 
-    def test_rfc_8032_vectors(self):
-        for seed, pub, msg, sig in self.VECTORS:
-            with self.subTest(pub=pub[:8]):
-                self.assertEqual(ed25519.public_key(bytes.fromhex(seed)).hex(), pub)
-                self.assertEqual(ed25519.sign(bytes.fromhex(seed), bytes.fromhex(msg)).hex(), sig)
-                self.assertTrue(ed25519.verify(bytes.fromhex(pub), bytes.fromhex(msg), bytes.fromhex(sig)))
 
-    def test_rejects_changes_and_malformed_input(self):
-        sig = ed25519.sign(TEST_SEED, b"offer")
-        self.assertFalse(ed25519.verify(TEST_KEY, b"offer!", sig))
-        self.assertFalse(ed25519.verify(ed25519.public_key(OTHER_SEED), b"offer", sig))
-        flipped = bytearray(sig)
-        flipped[5] ^= 1
-        self.assertFalse(ed25519.verify(TEST_KEY, b"offer", bytes(flipped)))
-        self.assertFalse(ed25519.verify(TEST_KEY, b"offer", sig[:63]))
-        self.assertFalse(ed25519.verify(TEST_KEY[:31], b"offer", sig))
-        # S must be below the group order (no malleable second form of a signature).
-        s = int.from_bytes(sig[32:], "little") + ed25519._Q
-        self.assertFalse(ed25519.verify(TEST_KEY, b"offer", sig[:32] + s.to_bytes(32, "little")))
+class SignatureTests(unittest.TestCase):
+    """The maintained library (cryptography) does the Ed25519 work; these pin the behaviour."""
+    # RFC 8032 section 7.1, test 2.
+    SEED = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"
+    PUB = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+    SIG = ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+           "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
+
+    def test_rfc_8032_vector(self):
+        seed = bytes.fromhex(self.SEED)
+        self.assertEqual(update_offer.public_key(seed).hex(), self.PUB)
+        sig = json.loads(update_offer.sign_offer(seed, "k", b"\x72"))["sig"]
+        self.assertEqual(__import__("base64").b64decode(sig).hex(), self.SIG)
+
+    def test_malleable_and_malformed_signatures_are_refused(self):
+        meta, sig = make_offer(b"x", channel="stable")
+        raw = __import__("base64").b64decode(json.loads(sig)["sig"])
+        order = 2 ** 252 + 27742317777372353535851937790883648493
+        high_s = raw[:32] + (int.from_bytes(raw[32:], "little") + order).to_bytes(32, "little")
+        for name, bad in {"S above the group order": high_s, "short": raw[:63], "long": raw + b"\0"}.items():
+            doc = json.dumps({"key": "lab-stable-1", "sig": __import__("base64").b64encode(bad).decode()}).encode()
+            with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
+                update_offer.verify(meta, doc, KEYS["stable"])
+            self.assertEqual(caught.exception.kind, update_offer.BAD_SIGNATURE)
+
+    def test_public_keys_must_be_well_formed(self):
+        self.assertEqual(update_offer.parse_public_key(self.PUB.upper()), bytes.fromhex(self.PUB))
+        for bad in ("", "zz", self.PUB[:62], self.PUB + "00"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                update_offer.parse_public_key(bad)
 
 
 class OfferTests(unittest.TestCase):
-    def test_valid_offer_binds_channel_build_and_bytes(self):
+    def test_valid_manifest_binds_channel_build_bytes_and_expiry(self):
         meta, sig = make_offer(b"new build")
-        offer = update_offer.verify(meta, sig, KEYS)
-        self.assertEqual((offer.channel, offer.build, offer.key_id), ("preview", 300, "lab-test-1"))
+        offer = update_offer.verify(meta, sig, KEYS["preview"])
+        self.assertEqual((offer.channel, offer.build, offer.key_id), ("preview", 300, "lab-preview-1"))
         self.assertEqual(offer.asset.size, 9)
         self.assertEqual(offer.asset.sha256, hashlib.sha256(b"new build").hexdigest())
+        self.assertEqual(offer.asset.url, update_offer.ASSET_NAME)
+        self.assertTrue(offer.expires.endswith("Z"))
 
     def test_signature_failures_fail_closed(self):
         meta, sig = make_offer(b"x")
         cases = {
             "no trusted keys": (meta, sig, {}),
-            "metadata changed after signing": (meta.replace(b"300", b"301"), sig, KEYS),
-            "signed by an untrusted key": make_offer(b"x", seed=OTHER_SEED) + (KEYS,),
-            "unknown key id": make_offer(b"x", key_id="lab-other") + (KEYS,),
-            "signature file not JSON": (meta, b"not json", KEYS),
-            "signature not base64": (meta, b'{"key": "lab-test-1", "sig": "!!"}', KEYS),
-            "empty signature file": (meta, b"", KEYS),
+            "manifest changed after signing": (meta.replace(b"300", b"301"), sig, KEYS["preview"]),
+            "signed by an untrusted key": make_offer(b"x", seed=OTHER_SEED) + (KEYS["preview"],),
+            "unknown key id": make_offer(b"x", key_id="lab-other") + (KEYS["preview"],),
+            "signed with the Stable key, checked as Preview": make_offer(b"x", seed=STABLE_SEED,
+                                                                          key_id="lab-stable-1") + (KEYS["preview"],),
+            "signature file not JSON": (meta, b"not json", KEYS["preview"]),
+            "signature not base64": (meta, b'{"key": "lab-preview-1", "sig": "!!"}', KEYS["preview"]),
+            "empty signature file": (meta, b"", KEYS["preview"]),
         }
         for name, (m, s, keys) in cases.items():
             with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
                 update_offer.verify(m, s, keys)
             self.assertEqual(caught.exception.kind, update_offer.BAD_SIGNATURE, name)
 
-    def test_signed_but_invalid_offers_are_refused(self):
-        good = json.loads(update_offer.metadata_bytes("preview", 300, COMMIT, WHEN, 5, "b" * 64))
+    def test_signed_but_invalid_manifests_are_refused(self):
+        now = time.time()
+        good = json.loads(make_offer(b"12345")[0])
+        asset = good["asset"]
         changes = {
             "older schema": {"schema": 0},
             "newer schema": {"schema": 2},
@@ -107,30 +134,43 @@ class OfferTests(unittest.TestCase):
             "string build": {"build": "300"},
             "short commit": {"commit": "abc1234"},
             "local time": {"published": "2026-12-12 15:40"},
-            "extra field": {"url": "https://example.invalid/x.exe"},
-            "other asset name": {"asset": {"name": "GameNow.exe", "size": 5, "sha256": "b" * 64}},
-            "zero size": {"asset": {"name": update_offer.ASSET_NAME, "size": 0, "sha256": "b" * 64}},
-            "md5 digest": {"asset": {"name": update_offer.ASSET_NAME, "size": 5, "sha256": "b" * 32}},
+            "no expiry": {"expires": None},
+            "expires before published": {"expires": utc(now - 3600)},
+            "valid for more than 90 days": {"expires": utc(now + 91 * DAY)},
+            "extra field": {"mirror": "https://example.invalid/x.exe"},
+            "other asset name": {"asset": {**asset, "name": "GameNow.exe"}},
+            "zero size": {"asset": {**asset, "size": 0}},
+            "md5 digest": {"asset": {**asset, "sha256": "b" * 32}},
+            "http address": {"asset": {**asset, "url": "http://example.invalid/x.exe"}},
+            "address with a user name": {"asset": {**asset, "url": "https://me@example.invalid/x.exe"}},
+            "relative path": {"asset": {**asset, "url": "../GameNow-Obsidian-Preview.exe"}},
+            "no address": {"asset": {k: v for k, v in asset.items() if k != "url"}},
         }
         for name, change in changes.items():
             doc = {**good, **change}
             meta = json.dumps(doc).encode()
             with self.subTest(name), self.assertRaises(update_offer.OfferError) as caught:
-                update_offer.verify(meta, update_offer.sign_offer(TEST_SEED, "lab-test-1", meta), KEYS)
+                update_offer.verify(meta, update_offer.sign_offer(PREVIEW_SEED, "lab-preview-1", meta), KEYS["preview"])
             self.assertEqual(caught.exception.kind, update_offer.INVALID, name)
 
-    def test_classify_channel_order_and_failed_builds(self):
-        offer = update_offer.verify(*make_offer(b"x", channel="preview", build=300), KEYS)
+    def test_classify_channel_expiry_order_and_failed_builds(self):
+        offer = update_offer.verify(*make_offer(b"x", channel="preview", build=300), KEYS["preview"])
         self.assertEqual(update_offer.classify(offer, "preview", 299), update_offer.AVAILABLE)
         self.assertEqual(update_offer.classify(offer, "preview", 300), update_offer.UP_TO_DATE)
-        # Replay of an older validly signed offer is never an update.
+        # Replay of an older validly signed manifest is never an update.
         self.assertEqual(update_offer.classify(offer, "preview", 310), update_offer.UP_TO_DATE)
         self.assertEqual(update_offer.classify(offer, "preview", 299, [300]), update_offer.SKIPPED)
         with self.assertRaises(update_offer.OfferError) as caught:
             update_offer.classify(offer, "stable", 299)   # never a fallback to another channel
         self.assertEqual(caught.exception.kind, update_offer.WRONG_CHANNEL)
+        # An expired manifest no longer says what is current: refused, even when up to date.
+        later = time.time() + 31 * DAY
+        for installed in (299, 300):
+            with self.subTest(installed=installed), self.assertRaises(update_offer.OfferError) as caught:
+                update_offer.classify(offer, "preview", installed, now=later)
+            self.assertEqual(caught.exception.kind, update_offer.EXPIRED)
         # Switching to Stable never downgrades a newer preview: one build order for both.
-        stable = update_offer.verify(*make_offer(b"x", channel="stable", build=280), KEYS)
+        stable = update_offer.verify(*make_offer(b"x", channel="stable", build=280), KEYS["stable"])
         self.assertEqual(update_offer.classify(stable, "stable", 300), update_offer.UP_TO_DATE)
 
 
@@ -183,7 +223,16 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(policy.set_channel("preview"))
 
 
-class LabTests(unittest.TestCase):
+class FakeResponse(io.BytesIO):
+    def __init__(self, body: bytes, length=None):
+        super().__init__(body)
+        self.length = str(len(body) if length is None else length)
+
+    def getheader(self, name):
+        return self.length if name == "Content-Length" else None
+
+
+class FeedTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -194,35 +243,119 @@ class LabTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def write_lab(self, keys=None, feed=None):
-        (self.root / "lab.json").write_text(json.dumps({
-            "feed": str(feed or self.feed), "keys": keys if keys is not None else {"lab-test-1": TEST_KEY.hex()}}))
-        return {update_lab.LAB_ENV: str(self.root)}
+        doc = json.loads(lab_json(feed or self.feed))
+        if keys is not None:
+            doc["keys"] = keys
+        (self.root / "lab.json").write_text(json.dumps(doc))
+        return {update_feed.LAB_ENV: str(self.root)}
 
-    def test_off_without_the_lab_and_no_production_keys(self):
-        self.assertEqual(update_lab.PRODUCTION_KEYS, {})
-        source = update_lab.source({})
+    def test_off_without_the_lab_and_no_production_keys_or_feeds(self):
+        self.assertEqual(update_feed.PRODUCTION_KEYS, {"stable": {}, "preview": {}})
+        self.assertEqual(update_feed.PRODUCTION_FEEDS, {"stable": "", "preview": ""})
+        self.assertFalse(update_feed.any_production_trust())
+        source = update_feed.source({})
         self.assertEqual(source.kind, "none")
         self.assertIn("aren't set up", source.reason)
 
-    def test_lab_turns_on_with_valid_configuration_only(self):
-        source = update_lab.source(self.write_lab())
-        self.assertEqual((source.kind, source.feed, dict(source.keys)), ("lab", self.feed, KEYS))
-        for keys, feed in (({}, None), ({"release-1": TEST_KEY.hex()}, None),
-                           ({"lab-test-1": "zz"}, None), (None, self.root / "missing")):
-            with self.subTest(keys=keys, feed=feed):
-                self.assertEqual(update_lab.source(self.write_lab(keys, feed)).kind, "none")
-        self.assertEqual(update_lab.source({update_lab.LAB_ENV: str(self.root / "nowhere")}).kind, "none")
+    def test_lab_turns_on_with_valid_per_channel_keys_only(self):
+        source = update_feed.source(self.write_lab())
+        self.assertEqual((source.kind, source.feed.folder), ("lab", self.feed))
+        self.assertEqual({c: dict(k) for c, k in source.keys.items()}, KEYS)
+        stable_hex = KEYS["stable"]["lab-stable-1"].hex()
+        bad = {
+            "no keys": {},
+            "flat key list (old format)": {"lab-test-1": stable_hex},
+            "not a lab key id": {"stable": {"release-1": stable_hex}},
+            "malformed key": {"stable": {"lab-stable-1": "zz"}},
+            "one key for both channels": {"stable": {"lab-a": stable_hex}, "preview": {"lab-b": stable_hex}},
+            "same id in both channels": {"stable": {"lab-a": stable_hex},
+                                         "preview": {"lab-a": KEYS["preview"]["lab-preview-1"].hex()}},
+            "unknown channel": {"stable": {"lab-a": stable_hex}, "nightly": {"lab-n": OTHER_SEED.hex()}},
+        }
+        for name, keys in bad.items():
+            with self.subTest(name):
+                self.assertEqual(update_feed.source(self.write_lab(keys)).kind, "none")
+        self.assertEqual(update_feed.source(self.write_lab(feed=self.root / "missing")).kind, "none")
+        self.assertEqual(update_feed.source({update_feed.LAB_ENV: str(self.root / "nowhere")}).kind, "none")
+        # One channel only is allowed: the other simply has no keys.
+        only = update_feed.source(self.write_lab({"preview": {"lab-p": KEYS["preview"]["lab-preview-1"].hex()}}))
+        self.assertEqual((only.kind, dict(only.keys.get("stable", {}))), ("lab", {}))
 
-    def test_feed_reports_no_release_apart_from_unavailable(self):
-        with self.assertRaises(update_lab.FeedError) as caught:
-            update_lab.read_offer(self.feed, "stable")
-        self.assertEqual(caught.exception.kind, update_lab.NO_RELEASE)
-        with self.assertRaises(update_lab.FeedError) as caught:
-            update_lab.read_offer(self.root / "gone", "stable")
-        self.assertEqual(caught.exception.kind, update_lab.UNAVAILABLE)
-        publish(self.feed, b"exe")
-        meta, sig = update_lab.read_offer(self.feed, "preview")
-        self.assertEqual(update_offer.verify(meta, sig, KEYS).build, 300)
+    def test_folder_feed_reports_no_release_apart_from_unavailable(self):
+        feed = update_feed.FolderFeed(self.feed)
+        with self.assertRaises(update_feed.FeedError) as caught:
+            feed.read("stable")
+        self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
+        with self.assertRaises(update_feed.FeedError) as caught:
+            update_feed.FolderFeed(self.root / "gone").read("stable")
+        self.assertEqual(caught.exception.kind, update_feed.UNAVAILABLE)
+        offer = publish(self.feed, b"exe")
+        meta, sig = feed.read("preview")
+        self.assertEqual(update_offer.verify(meta, sig, KEYS["preview"]).build, 300)
+        with feed.open_asset(offer) as f:
+            self.assertEqual(f.read(), b"exe")
+        remote = offer._replace(asset=offer.asset._replace(url="https://example.invalid/x.exe"))
+        with self.assertRaises(OSError), feed.open_asset(remote):
+            pass
+
+    def test_https_feed_reads_each_channel_from_its_own_address(self):
+        meta, sig = make_offer(b"exe", channel="stable", url="https://dl.example.invalid/s/GameNow.exe")
+        served = {"https://feeds.example.invalid/stable/manifest.json": meta,
+                  "https://feeds.example.invalid/stable/manifest.sig": sig,
+                  "https://dl.example.invalid/s/GameNow.exe": b"exe"}
+        asked = []
+
+        def open_url(url):
+            asked.append(url)
+            if url not in served:
+                error = safefetch.FetchError("HTTP 404")
+                error.status = 404
+                raise error
+            return FakeResponse(served[url]), url
+
+        feed = update_feed.HttpsFeed({"stable": "https://feeds.example.invalid/stable/manifest.json",
+                                      "preview": ""}, open_url=open_url)
+        self.assertEqual(feed.read("stable"), (meta, sig))
+        offer = update_offer.verify(meta, sig, KEYS["stable"])
+        with feed.open_asset(offer) as r:
+            self.assertEqual(r.read(), b"exe")
+        with self.assertRaises(update_feed.FeedError) as caught:
+            feed.read("preview")                       # no address for this channel in the build
+        self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
+        served.pop("https://feeds.example.invalid/stable/manifest.json")
+        with self.assertRaises(update_feed.FeedError) as caught:
+            feed.read("stable")                        # 404: nothing published
+        self.assertEqual(caught.exception.kind, update_feed.NO_RELEASE)
+        self.assertNotIn("https://feeds.example.invalid/preview/manifest.json", asked)
+
+    def test_https_feed_refuses_unsafe_answers(self):
+        meta, sig = make_offer(b"exe", channel="stable", url="https://dl.example.invalid/x.exe")
+        offer = update_offer.verify(meta, sig, KEYS["stable"])
+
+        def failing(url):
+            raise safefetch.FetchError("the address is not allowed")   # e.g. a home-network address
+
+        def to_http(url):
+            return FakeResponse(b"x"), "http://dl.example.invalid/x.exe"
+
+        def big(url):
+            return FakeResponse(b"x" * (update_offer.MAX_METADATA_BYTES + 1)), url
+
+        def wrong_length(url):
+            return FakeResponse(b"exe", length=999), url
+
+        feeds = {"stable": "https://feeds.example.invalid/stable/manifest.json"}
+        for name, opener in {"refused address": failing, "redirected to http": to_http, "too large": big}.items():
+            with self.subTest(name), self.assertRaises(update_feed.FeedError) as caught:
+                update_feed.HttpsFeed(feeds, open_url=opener).read("stable")
+            self.assertEqual(caught.exception.kind, update_feed.UNAVAILABLE)
+        for name, opener in {"redirected to http": to_http, "size differs": wrong_length}.items():
+            with self.subTest(name), self.assertRaises(OSError), \
+                    update_feed.HttpsFeed(feeds, open_url=opener).open_asset(offer):
+                pass
+        with self.assertRaises(update_feed.FeedError):
+            update_feed.HttpsFeed({"stable": "http://feeds.example.invalid/m.json"},
+                                  open_url=lambda u: (FakeResponse(meta), u)).read("stable")
 
 
 class FakeOps(update_install.Ops):
@@ -277,8 +410,11 @@ class InstallTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def opener(self):
+        return lambda: update_feed.FolderFeed(self.feed).open_asset(self.offer)
+
     def staged(self):
-        return update_install.stage(update_lab.asset_path(self.feed, self.offer), self.offer.asset, self.updates)
+        return update_install.stage(self.opener(), self.offer.asset, self.updates)
 
     def plan(self, app_pid=1):
         self.staged()
@@ -289,27 +425,27 @@ class InstallTests(unittest.TestCase):
 
     def test_stage_reports_progress_and_keeps_only_verified_bytes(self):
         seen = []
-        path = update_install.stage(update_lab.asset_path(self.feed, self.offer), self.offer.asset,
+        path = update_install.stage(self.opener(), self.offer.asset,
                                     self.updates, progress=lambda done, total: seen.append((done, total)))
         self.assertEqual(path.read_bytes(), self.NEW)
         self.assertEqual(seen[-1], (len(self.NEW), len(self.NEW)))
         self.assertEqual(self.app.read_bytes(), self.OLD)    # the running build is untouched
 
     def test_stage_refuses_changed_larger_and_cancelled_downloads(self):
-        asset = update_lab.asset_path(self.feed, self.offer)
+        asset = self.feed / self.offer.channel / self.offer.asset.name
         cases = {"same size, changed bytes": self.NEW[:-1] + b"?", "larger": self.NEW + b"more",
                  "smaller": self.NEW[:-1]}
         for name, body in cases.items():
             with self.subTest(name):
                 asset.write_bytes(body)
                 with self.assertRaises(update_install.InstallError):
-                    update_install.stage(asset, self.offer.asset, self.updates)
+                    update_install.stage(self.opener(), self.offer.asset, self.updates)
                 self.assertEqual(list(self.updates.glob("candidate*")), [])
         asset.write_bytes(self.NEW)
         cancel = threading.Event()
         cancel.set()
         with self.assertRaises(update_install.Cancelled):
-            update_install.stage(asset, self.offer.asset, self.updates, cancel=cancel)
+            update_install.stage(self.opener(), self.offer.asset, self.updates, cancel=cancel)
         self.assertEqual(list(self.updates.glob("candidate*")), [])
 
     def test_healthy_update_swaps_after_home_acknowledgement(self):
@@ -428,11 +564,11 @@ class SettingsFlowTests(unittest.TestCase):
         root = Path(self._tmp.name)
         self.feed = root / "feed"
         self.feed.mkdir()
-        (root / "lab.json").write_text(json.dumps({"feed": str(self.feed), "keys": {"lab-test-1": TEST_KEY.hex()}}))
+        (root / "lab.json").write_text(lab_json(self.feed))
         self.updates = root / "updates"
         self.patches = [patch.object(preview_mode, "ENABLED", True),
                         patch.object(update_install, "UPDATES_DIR", self.updates),
-                        patch.dict("os.environ", {update_lab.LAB_ENV: str(root)})]
+                        patch.dict("os.environ", {update_feed.LAB_ENV: str(root)})]
         for p in self.patches:
             p.start()
         from gamenow.web_app import Api
@@ -488,14 +624,28 @@ class SettingsFlowTests(unittest.TestCase):
             self.api._upd_check(manual=True)
             self.assertEqual(self.api._upd_status, "You're up to date")
         meta, _ = make_offer(b"x", channel="stable", build=50)
-        (self.feed / "stable" / "offer.json").write_bytes(meta)      # signature no longer matches
+        (self.feed / "stable" / update_offer.MANIFEST_NAME).write_bytes(meta)   # signature no longer matches
         self.api._upd_check(manual=True)
         self.assertEqual(self.api._upd_status, "Update refused: the signature isn't trusted")
-        meta, sig = make_offer(b"x", channel="preview", build=50)     # preview offer in the stable feed
-        (self.feed / "stable" / "offer.json").write_bytes(meta)
-        (self.feed / "stable" / "offer.sig").write_bytes(sig)
+        write_manifest(self.feed, "stable", *make_offer(b"x", channel="preview", build=50))  # Preview key
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "Update refused: the signature isn't trusted")
+        write_manifest(self.feed, "stable", *make_offer(b"x", channel="preview", build=50,
+                                                        seed=STABLE_SEED, key_id="lab-stable-1"))
         self.api._upd_check(manual=True)
         self.assertEqual(self.api._upd_status, "Update refused: not a Stable release")
+        now = time.time()
+        write_manifest(self.feed, "stable", *make_offer(b"x", channel="stable", build=50,
+                                                        published=now - 2 * DAY, expires=now - DAY))
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "Update refused: the Stable release info has expired")
+        write_manifest(self.feed, "stable", *make_offer(b"x", channel="stable", build=50,
+                                                        expires=now + 200 * DAY))
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "Update refused: the release info isn't valid")
+        (self.feed / "stable" / update_offer.SIGNATURE_NAME).unlink()
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_status, "Update feed unavailable")
         self.assertIsNone(self.api._upd_offer)
 
     def test_channel_switch_saves_clears_the_offer_and_rechecks(self):
@@ -561,8 +711,16 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertTrue(update_install.acknowledged(token, 0))
         self.assertEqual(len(self.toasts), 1)
 
+    def test_a_channel_without_keys_says_so(self):
+        (Path(self._tmp.name) / "lab.json").write_text(json.dumps(
+            {"feed": str(self.feed), "keys": {"stable": {k: v.hex() for k, v in KEYS["stable"].items()}}}))
+        from gamenow.web_app import Api
+        api = Api(config_path=Path(self._tmp.name) / "other.json", start_threads=False)
+        api._run_js = lambda script: None
+        self.assertEqual(api._upd_query("preview")[0], "Preview updates aren't set up for this build yet")
+
     def test_without_the_lab_the_preview_cannot_update(self):
-        with patch.dict("os.environ", {update_lab.LAB_ENV: ""}):
+        with patch.dict("os.environ", {update_feed.LAB_ENV: ""}):
             from gamenow.web_app import Api
             api = Api(config_path=Path(self._tmp.name) / "other.json", start_threads=False)
         card = {c["id"]: c for c in api._section_items("settings")}["action:update-check"]

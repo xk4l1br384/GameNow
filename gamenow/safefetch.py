@@ -111,7 +111,9 @@ def open_url(url: str, headers: dict | None = None, method: str = "GET", timeout
             status = response.status
             response.close()
             conn.close()
-            raise FetchError(f"HTTP {status}")
+            error = FetchError(f"HTTP {status}")
+            error.status = status
+            raise error
         return response, current
     raise FetchError("too many redirects")
 

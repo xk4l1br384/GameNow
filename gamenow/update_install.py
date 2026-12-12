@@ -3,7 +3,7 @@
 The running GameNow never touches its own executable. After the owner confirms Update &
 Restart:
 
-1. stage(): the offered file is copied from the feed into updates/ while GameNow stays open,
+1. stage(): the offered file is downloaded from the feed into updates/ while GameNow stays open,
    with progress and cancel, and must match the signed size and SHA-256 exactly.
 2. GameNow writes updates/plan.json, copies its own (trusted, current) executable to
    updates/GameNow-Update-Helper.exe, starts it with --update-helper, and exits through the
@@ -25,6 +25,7 @@ Preview data and the WebView2 profile are never moved or rewritten. Every wait i
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
 import secrets
@@ -34,7 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import BinaryIO, Callable, ContextManager, NamedTuple
 
 from . import config, log, safeio, update_offer
 
@@ -138,11 +139,12 @@ def matches(path: Path, size: int, sha256: str) -> bool:
         return False
 
 
-def stage(source: Path, asset: update_offer.Asset, folder: Path | None = None,
-          progress: Callable[[int, int], None] | None = None,
+def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.Asset,
+          folder: Path | None = None, progress: Callable[[int, int], None] | None = None,
           cancel: threading.Event | None = None) -> Path:
-    """Copy the offered file into the staging folder and check it against the signed size and
-    digest. The running executable is not touched. A partial file never survives."""
+    """Download the offered file (opener() gives a readable stream, from a feed folder or an
+    https response) into the staging folder and check it against the signed size and digest.
+    The running executable is not touched. A partial file never survives."""
     folder = UPDATES_DIR if folder is None else folder
     folder.mkdir(parents=True, exist_ok=True)
     part = folder / (CANDIDATE_NAME + ".part")
@@ -151,7 +153,7 @@ def stage(source: Path, asset: update_offer.Asset, folder: Path | None = None,
     digest = hashlib.sha256()
     done = 0
     try:
-        with open(source, "rb") as src, open(part, "wb") as out:
+        with opener() as src, open(part, "wb") as out:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled("cancelled")
@@ -170,7 +172,7 @@ def stage(source: Path, asset: update_offer.Asset, folder: Path | None = None,
         if done != asset.size or digest.hexdigest() != asset.sha256:
             raise InstallError("the download does not match the signed offer")
         os.replace(part, final)
-    except OSError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)
         raise InstallError(f"could not download the update: {exc}") from exc
     except InstallError:

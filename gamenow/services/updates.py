@@ -1,6 +1,6 @@
 """In-app updates for GameNow Obsidian Preview: Settings cards, checks and Update & Restart
 (issue #22, D-71). The pieces it drives are pure or file-level modules: update_offer (signed
-offers), update_policy (when to check), update_lab (trust and the test feed) and
+manifests), update_policy (when to check), update_feed (per-channel feeds and keys) and
 update_install (staging, helper, trial and rollback).
 
 The older GitHub "latest release" updater (updater.py) stays blocked in the preview (D-54).
@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import log, preview_mode, update_install, update_lab, update_offer, update_policy
+from .. import log, preview_mode, update_feed, update_install, update_offer, update_policy
 from ..build_info import BUILD_NUMBER
 
 LOOP_EVERY = 60.0        # how often the background loop looks at the schedule
@@ -26,7 +26,7 @@ class UpdatesMixin:
 
     def _upd_init(self) -> None:
         self._upd_enabled = preview_mode.ENABLED
-        self._upd_source = update_lab.source() if self._upd_enabled else None
+        self._upd_source = update_feed.source() if self._upd_enabled else None
         state = update_install.read_state() if self._upd_enabled else {"channel": update_offer.STABLE,
                                                                        "failed_builds": []}
         self._upd_channel = state["channel"]
@@ -188,21 +188,25 @@ class UpdatesMixin:
         is an update for this installation."""
         source = self._upd_source
         name = update_offer.CHANNEL_NAMES[channel]
+        keys = source.keys.get(channel) or {}
+        if not keys:
+            return f"{name} updates aren't set up for this build yet", None
         try:
-            meta, sig = update_lab.read_offer(source.feed, channel)
-        except update_lab.FeedError as exc:
+            meta, sig = source.feed.read(channel)
+        except update_feed.FeedError as exc:
             log.write(f"update: {channel} feed: {exc}")
-            if exc.kind == update_lab.NO_RELEASE:
+            if exc.kind == update_feed.NO_RELEASE:
                 return f"No compatible {name} release yet", None
             return "Update feed unavailable", None
         try:
-            offer = update_offer.verify(meta, sig, source.keys)
+            offer = update_offer.verify(meta, sig, keys)
             outcome = update_offer.classify(offer, channel, BUILD_NUMBER, self._upd_failed)
         except update_offer.OfferError as exc:
-            log.write(f"update: {channel} offer refused ({exc.kind}): {exc}")
+            log.write(f"update: {channel} manifest refused ({exc.kind}): {exc}")
             return {update_offer.BAD_SIGNATURE: "Update refused: the signature isn't trusted",
                     update_offer.WRONG_CHANNEL: f"Update refused: not a {name} release",
-                    }.get(exc.kind, "Update refused: the offer isn't valid"), None
+                    update_offer.EXPIRED: f"Update refused: the {name} release info has expired",
+                    }.get(exc.kind, "Update refused: the release info isn't valid"), None
         if outcome == update_offer.AVAILABLE:
             log.write(f"update: build {offer.build} available on {channel}")
             return f"Build {offer.build} is ready to install", offer
@@ -229,7 +233,7 @@ class UpdatesMixin:
 
         self._upd_set_status("Downloading 0%")
         try:
-            update_install.stage(update_lab.asset_path(self._upd_source.feed, offer), offer.asset,
+            update_install.stage(lambda: self._upd_source.feed.open_asset(offer), offer.asset,
                                  progress=progress, cancel=self._upd_cancel)
         except update_install.Cancelled:
             log.write("update: download cancelled")
