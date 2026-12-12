@@ -1,0 +1,391 @@
+"""Issue #24 Stage A: GameNow stays behind a confirmed Steam game and returns safely."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from gamenow import config, launcher, steamcover, system, web_app
+from gamenow.api import Api
+from gamenow.services import session
+
+GAME_HWND, GAME_PID = 88, 4242
+STEAM_LIBRARY = 70          # a Steam window that was open before the game took over
+PROMPT = 99                 # a window that appears during play (a Steam cloud prompt)
+
+
+def cover(**kw):
+    base = dict(tile_id="steam-1234", name="Fixture Game", appid=1234, game_hwnd=GAME_HWND,
+                game_pid=GAME_PID, before=frozenset({STEAM_LIBRARY, GAME_HWND}),
+                timing=steamcover.Timing(10.0))
+    base.update(kw)
+    return steamcover.Cover(**base)
+
+
+class FocusDecisionTests(unittest.TestCase):
+    own = {500, 501}
+
+    def decide(self, hwnd, pid, cls, c=None, now=20.0):
+        return steamcover.focus_decision(hwnd, pid, cls, self.own, c or cover(), now)
+
+    def test_gamenow_desktop_and_windows_from_before_play_are_safe(self):
+        self.assertTrue(self.decide(5, 500, "Chrome_WidgetWin_1")[0])
+        for cls in steamcover.SHELL_CLASSES:
+            self.assertTrue(self.decide(6, 600, cls)[0], cls)
+        self.assertEqual(self.decide(STEAM_LIBRARY, 700, "SDL_app"), (True, "window from before play in front"))
+
+    def test_new_unreadable_or_game_windows_are_not(self):
+        self.assertEqual(self.decide(PROMPT, 700, "SDL_app"), (False, "new window in front"))
+        self.assertEqual(self.decide(PROMPT, 700, None), (False, "unreadable window in front"))
+        self.assertEqual(self.decide(STEAM_LIBRARY, 700, None), (False, "unreadable window in front"))
+        self.assertEqual(self.decide(GAME_HWND, GAME_PID, "SDL_app"), (False, "game window in front"))
+
+    def test_no_window_in_front_must_settle_first(self):
+        c = cover()
+        self.assertFalse(self.decide(0, 0, None, c, now=20.0)[0])
+        self.assertFalse(self.decide(0, 0, None, c, now=20.5)[0])
+        self.assertTrue(self.decide(0, 0, None, c, now=21.0)[0])
+        # Something appearing resets the wait.
+        self.assertFalse(self.decide(PROMPT, 700, "x", c, now=21.1)[0])
+        self.assertFalse(self.decide(0, 0, None, c, now=21.2)[0])
+
+
+class TimingTests(unittest.TestCase):
+    def test_unobserved_marks_are_unknown_and_first_mark_wins(self):
+        t = steamcover.Timing(100.0)
+        t.mark("window_lost", 112.0)
+        t.mark("window_lost", 113.0)
+        t.mark("focused", 112.8)
+        text = t.summary()
+        self.assertIn("window_lost 12.00", text)
+        self.assertIn("process_exit unknown", text)
+        self.assertIn("window lost to focused 0.80s", text)
+        with self.assertRaises(ValueError):
+            t.mark("made_up", 1.0)
+
+    def test_gap_unknown_without_both_ends(self):
+        self.assertIn("window lost to focused unknown", steamcover.Timing(0.0).summary())
+
+
+class FolderClearProbeTests(unittest.TestCase):
+    def test_clear_running_and_unknown(self):
+        procs = [{"exe": r"D:\Steam\steamapps\common\Game\game.exe"}, {"exe": None}]
+        now = [0.0]
+        probe = launcher.folder_clear_probe(r"D:\Steam\steamapps\common\Game", lambda: procs, lambda: now[0])
+        self.assertIs(probe(), False)
+        procs[:] = [{"exe": None}]
+        self.assertIs(probe(), False)   # cached for a second
+        now[0] = 1.5
+        self.assertIs(probe(), True)
+        failing = launcher.folder_clear_probe(r"D:\Game", mock.Mock(side_effect=OSError), lambda: 0.0)
+        self.assertIsNone(failing())
+
+
+class OffWindowsHelpersTests(unittest.TestCase):
+    def test_helpers_report_unknown_off_windows(self):
+        with mock.patch.object(system, "IS_WINDOWS", False):
+            self.assertIsNone(system.window_class(5))
+            self.assertIsNone(system.window_state(5))
+            self.assertIsNone(system.top_of_screen(5))
+
+    def test_pid_state_never_reports_an_error_as_an_exit(self):
+        import psutil
+        with mock.patch.object(psutil, "pid_exists", side_effect=RuntimeError("boom")):
+            self.assertIsNone(system.pid_state(123))
+        with mock.patch.object(psutil, "pid_exists", return_value=False):
+            self.assertIs(system.pid_state(123), False)
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", side_effect=psutil.AccessDenied(123)):
+            self.assertIs(system.pid_state(123), True)
+
+
+class CoverSessionTests(unittest.TestCase):
+    """The Steam session from confirmed handoff to return, with Windows faked."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+        self.js = []
+        self.api._run_js = self.js.append
+        self.api.window = mock.Mock(on_top=True)
+        self.api._pids = lambda: {500}
+        self.api._hwnd = lambda title: 555
+        self.fg = [(0, 0, "")]
+        self.classes = {STEAM_LIBRARY: "SDL_app", PROMPT: "SDL_app", GAME_HWND: "SDL_app"}
+        self.tops = [(STEAM_LIBRARY, 650, "Steam"), (GAME_HWND, GAME_PID, "Fixture Game")]
+        patches = [
+            mock.patch.object(web_app.system, "foreground", side_effect=lambda: self.fg[0]),
+            mock.patch.object(web_app.system, "window_class", side_effect=lambda h: self.classes.get(h)),
+            mock.patch.object(web_app.system, "top_windows", side_effect=lambda: list(self.tops)),
+            mock.patch.object(web_app.system, "window_state", return_value="visible"),
+            mock.patch.object(web_app.system, "top_of_screen", return_value=None),
+            mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "force_foreground"),
+            mock.patch.object(web_app.system, "allow_any_foreground"),
+            mock.patch.object(launcher, "running_pids", return_value=[GAME_PID]),
+            mock.patch.object(launcher, "steam_folder", return_value=None),
+            mock.patch.object(session.win, "running_app_id", return_value=1234),
+            mock.patch.object(session.threading, "Thread"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.front = web_app.system.force_foreground
+        self.tile = config.Tile(config.STEAM, "Fixture Game", "1234", id="steam-1234")
+        self.api.tiles.append(self.tile)
+
+    def js_calls(self, name):
+        out = []
+        for script in self.js:
+            marker = f"window.gn.{name}("
+            start = 0
+            while (i := script.find(marker, start)) >= 0:
+                end = script.index(")", i)
+                out.append(json.loads(script[i + len(marker):end]))
+                start = end
+        return out
+
+    def start_and_confirm(self, running=True):
+        watch = mock.Mock(seen=True, age=3.0, played=60.0)
+        watch.poll.return_value = False
+        with mock.patch.object(launcher, "launch", return_value=(lambda: running, 120.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(self.tile.id)["splash"], self.tile.name)
+        self.api.watch = watch
+        self.fg[0] = (GAME_HWND, GAME_PID, "Fixture Game")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        return watch
+
+    def end_game(self, watch, now=30.0):
+        watch.poll.return_value = True
+        self.api._cover_step(now)
+
+    def test_confirmed_handoff_keeps_gamenow_visible_behind_the_game(self):
+        self.start_and_confirm()
+        self.assertIsNotNone(self.api._cover)
+        self.assertTrue(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        self.assertEqual(self.api.session_state, "running")
+        self.api.window.hide.assert_not_called()
+        self.api.window.show.assert_not_called()
+        self.assertFalse(self.api.window.on_top)
+        self.front.assert_not_called()
+        self.assertEqual(self.js_calls("covered"), ["Fixture Game"])
+        self.assertEqual(self.api._cover.before, frozenset({STEAM_LIBRARY, GAME_HWND}))
+
+    def test_already_running_steam_game_is_covered_too(self):
+        timers = []
+        with mock.patch.object(web_app.system, "main_window", return_value=GAME_HWND), \
+                mock.patch.object(web_app.system, "pid_alive", return_value=True), \
+                mock.patch.object(session.threading, "Timer",
+                                  side_effect=lambda _, fn, args: timers.append((fn, args)) or mock.Mock()), \
+                mock.patch.object(launcher, "launch") as launch:
+            self.api.activate(self.tile.id)
+            launch.assert_not_called()
+            for fn, args in timers:
+                fn(*args)
+            self.front.reset_mock()
+            self.fg[0] = (GAME_HWND, GAME_PID, "Fixture Game")
+            self.api._launch_step(1.0, cancel=False)
+            self.api._launch_step(1.3, cancel=False)
+        self.assertIsNotNone(self.api._cover)
+        self.api.window.hide.assert_not_called()
+        self.front.assert_not_called()
+
+    def test_transient_steam_dialog_back_and_timeout_never_cover(self):
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.api.activate(self.tile.id)
+        self.fg[0] = (PROMPT, 650, "Steam dialog")
+        launcher.running_pids.return_value = [GAME_PID]
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        self.assertIsNone(self.api._cover)
+        self.api._launch_step(1.6, cancel=True)
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+        self.assertTrue(self.api.window.on_top)
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.api.activate(self.tile.id)
+        self.api.watch = mock.Mock(seen=True, age=26.0)
+        self.api.watch.poll.return_value = False
+        self.api._launch_step(30.0, cancel=False)
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+
+    def test_exit_decision_is_still_runwatch(self):
+        watch = self.start_and_confirm()
+        # Window gone, minimised or replaced, someone else in front: still playing until
+        # RunWatch says otherwise.
+        for state in ("gone", "minimized", "hidden"):
+            web_app.system.window_state.return_value = state
+            self.fg[0] = (STEAM_LIBRARY, 650, "Steam")
+            self.api._cover_step(10.0)
+        self.assertIsNotNone(self.api._cover)
+        self.assertFalse(self.api._cover.ended)
+        self.front.assert_not_called()
+        self.assertEqual(self.js_calls("restored"), [])
+        self.assertTrue(watch.poll.called)
+
+    def test_real_runwatch_timing_is_unchanged(self):
+        clock = [0.0]
+        running = [True]
+        self.start_and_confirm()
+        self.api.watch = launcher.RunWatch(lambda: running[0], 120.0, clock=lambda: clock[0])
+        self.fg[0] = (0, 0, "")
+        self.api._cover_step(0.0)
+        running[0] = False
+        clock[0] = 1.0
+        self.api._cover_step(1.0)
+        clock[0] = 4.9
+        self.api._cover_step(4.9)
+        self.assertFalse(self.api._cover.ended)
+        clock[0] = 5.0
+        self.api._cover_step(5.0)
+        self.assertTrue(self.api._cover.ended)
+
+    def test_safe_return_restores_same_tile_and_focus(self):
+        for fg in ((0, 0, ""), (555, 500, "GameNow"), (STEAM_LIBRARY, 650, "Steam")):
+            with self.subTest(fg=fg):
+                self.js.clear()
+                self.front.reset_mock()
+                self.api.window = mock.Mock(on_top=True)
+                watch = self.start_and_confirm()
+                self.fg[0] = fg
+                self.end_game(watch, 30.0)
+                if fg[0] == 0:
+                    self.assertIsNotNone(self.api._cover)   # empty foreground settles first
+                    self.api._cover_step(31.0)
+                self.assertIsNone(self.api._cover)
+                self.assertFalse(self.api.hidden)
+                self.assertEqual(self.api.session_state, "idle")
+                self.front.assert_called_once_with(555)
+                self.assertTrue(self.api.window.on_top)
+                self.api.window.show.assert_not_called()
+                self.assertEqual(self.js_calls("restored"), ["steam-1234"])
+                self.assertEqual(self.js_calls("covered"), ["Fixture Game", None])
+                self.assertGreaterEqual(self.api.item_state.get("steam-1234").play_count, 1)
+
+    def test_prompt_at_the_restore_deadline_keeps_gamenow_underneath(self):
+        watch = self.start_and_confirm()
+        self.fg[0] = (PROMPT, 650, "Steam Cloud")
+        self.end_game(watch, 30.0)
+        self.assertIsNotNone(self.api._cover)
+        self.assertTrue(self.api.hidden)                # controller still does not drive GameNow
+        self.assertFalse(self.api.window.on_top)
+        self.front.assert_not_called()
+        self.api.window.show.assert_not_called()
+        self.assertEqual(self.js_calls("restored"), ["steam-1234"])   # ready underneath
+        self.assertEqual(self.js_calls("covered"), ["Fixture Game", None])
+        # The prompt goes, but another app that appeared during play takes focus: still wait.
+        self.fg[0] = (PROMPT + 1, 800, "Other app")
+        self.api._cover_step(31.0)
+        self.front.assert_not_called()
+        # Windows hands focus to GameNow (next in line): now it finishes returning, once.
+        self.fg[0] = (555, 500, "GameNow")
+        self.api._cover_step(32.0)
+        self.front.assert_called_once_with(555)
+        self.assertTrue(self.api.window.on_top)
+        self.assertIsNone(self.api._cover)
+        self.assertEqual(self.js_calls("restored"), ["steam-1234"])
+        self.api._cover_step(33.0)                      # stale step: nothing happens
+        self.front.assert_called_once()
+
+    def test_unknown_foreground_keeps_gamenow_underneath(self):
+        watch = self.start_and_confirm()
+        self.fg[0] = (PROMPT, 0, "")
+        self.classes.pop(PROMPT)
+        self.end_game(watch)
+        self.front.assert_not_called()
+        self.assertIsNotNone(self.api._cover)
+
+    def test_recall_brings_gamenow_forward_over_a_prompt(self):
+        watch = self.start_and_confirm()
+        self.fg[0] = (PROMPT, 650, "Steam Cloud")
+        self.end_game(watch)
+        self.api._restore()                             # what the recall hotkey and Guide call
+        self.front.assert_called_once_with(555)
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+
+    def test_recall_during_play_restores_page_fully(self):
+        self.start_and_confirm()
+        self.api._restore()
+        self.front.assert_called_once_with(555)
+        self.api.window.show.assert_not_called()
+        self.assertEqual(self.js_calls("restored"), ["steam-1234"])
+        self.assertIn(None, self.js_calls("covered"))
+
+    def test_cleanup_on_hide_close_and_shutdown(self):
+        self.start_and_confirm()
+        self.api._hide = session.SessionMixin._hide.__get__(self.api)
+        self.api._hide()
+        self.assertIsNone(self.api._cover)
+        self.api.window.hide.assert_called_once()
+        self.start_and_confirm_after_reset()
+        self.api._close_auxiliary_windows()
+        self.assertIsNone(self.api._cover)
+        self.start_and_confirm_after_reset()
+        self.api._shutdown.set()
+        self.api._cover_step(40.0)
+        self.front.assert_not_called()
+
+    def start_and_confirm_after_reset(self):
+        self.api.hidden = False
+        self.api.watch = None
+        self.api.window = mock.Mock(on_top=True)
+        self.start_and_confirm()
+        self.assertIsNotNone(self.api._cover)
+
+    def test_diagnostics_record_transitions_without_private_details(self):
+        logs = []
+        watch = self.start_and_confirm()
+        self.api._cover.folder_clear = lambda: True
+        with mock.patch.object(session.log, "write", side_effect=logs.append):
+            self.api._cover_step(5.0)                   # game still up: nothing timed
+            self.assertEqual(self.api._cover.timing.marks, {})
+            web_app.system.window_state.return_value = "gone"
+            web_app.system.top_of_screen.return_value = True
+            self.api._cover_step(6.0)
+            web_app.system.pid_state.return_value = False
+            session.win.running_app_id.return_value = 0
+            self.api._cover_step(7.0)
+            self.fg[0] = (555, 500, "GameNow")
+            with mock.patch.object(session.time, "monotonic", return_value=11.5):
+                self.end_game(watch, 11.0)
+        summary = next(line for line in logs if line.startswith("steam return timing"))
+        self.assertIn("window_lost 4.70", summary)      # handoff was at 1.3
+        self.assertIn("coverage_confirmed 4.70", summary)
+        self.assertIn("process_exit 5.70", summary)
+        self.assertIn("steam_flag_clear 5.70", summary)
+        self.assertIn("folder_clear 4.70", summary)
+        self.assertIn("return_decision 9.70", summary)
+        self.assertIn("window lost to focused 5.50s", summary)
+        self.assertIn("game window lost 1 time(s)", summary)
+        for line in logs:
+            self.assertNotIn("Fixture Game", line)
+            self.assertNotIn("Steam Cloud", line)
+
+    def test_diagnostic_errors_never_break_the_session(self):
+        watch = self.start_and_confirm()
+        web_app.system.window_state.side_effect = OSError("boom")
+        self.api._cover_step(5.0)
+        self.fg[0] = (555, 500, "GameNow")
+        self.end_game(watch)
+        self.assertIsNone(self.api._cover)
+
+    def test_non_steam_launch_still_hides_natively(self):
+        self.api.add_tile("program", r"C:\Kodi\Kodi.exe", "Kodi")
+        kodi = next(t for t in self.api.tiles if t.name == "Kodi")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)):
+            self.api.activate(kodi.id)
+        self.fg[0] = (77, 900, "Kodi")
+        self.api._launch_step(1.0, cancel=False)
+        self.api.window.hide.assert_called_once()
+        self.assertIsNone(self.api._cover)
+        self.assertEqual(self.js_calls("covered"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

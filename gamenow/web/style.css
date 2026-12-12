@@ -661,6 +661,14 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 .splash-hint { color: var(--text-2); font-size: var(--fs-hint); }
 .spinner { width: calc(64 * var(--px)); height: calc(64 * var(--px)); min-width: 40px; min-height: 40px; border-radius: 50%;
   border: calc(5 * var(--px)) solid var(--raised); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+/* While a Steam game is played, GameNow stays behind it with a still backdrop (issue #24).
+   Everything else stops painting and animating; audio (podcasts) keeps playing. */
+.play-cover { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2);
+  background: radial-gradient(70% 70% at 50% 45%, var(--bg-2), var(--bg)); color: var(--text); cursor: default; }
+.play-cover-text { font-size: var(--fs-page); font-weight: 650; }
+.play-cover-hint { color: var(--text-2); font-size: var(--fs-hint); }
+body.is-covered > :not(.play-cover):not(script) { visibility: hidden; }
+body.is-covered *, body.is-covered *::before, body.is-covered *::after { animation-play-state: paused !important; transition: none !important; }
 .dim { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .94); display: grid; place-items: center; cursor: none; }
 .dim-clock { color: #3a4352; font-size: calc(96 * var(--px)); font-weight: 300; animation: drift 90s ease-in-out infinite alternate; }
 @keyframes drift { from { transform: translate(-20vw, -15vh); } to { transform: translate(20vw, 15vh); } }
