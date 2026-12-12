@@ -172,12 +172,13 @@
   // Settings are shown as grouped rows. The list is put in group order here, so the
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
+    ['Updates', ['update', 'update-check', 'update-channel']],
     ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
     ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
-    ['Profile and system', ['profiles', 'startup', 'shell', 'update', 'update-check', 'update-channel', 'exit']],
+    ['Profile and system', ['profiles', 'startup', 'shell', 'exit']],
   ];
   function groupSettings(list) {
     const key = (it) => String(it.id).replace(/^action:/, '');
