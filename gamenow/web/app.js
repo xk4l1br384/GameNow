@@ -1226,10 +1226,16 @@
   }
 
   // An app did not start: offer to try again. Retry is selected, so A retries and B goes back.
+  // launchFailed(null) closes that prompt (a Steam game that started late, issue #33).
   function launchFailed(f) {
+    if (!f) {
+      if (modal && modal.launchFailed) closeModal();
+      return;
+    }
     splash(null);
     openConfirm({ title: `${f.name} did not start`, text: f.message, yes: 'Retry', no: 'Back', choice: 1 },
       () => runEffect({ type: 'activate', id: f.id }));
+    modal.launchFailed = true;
   }
 
   // Back from an app: reload, then select the tile it was started from.

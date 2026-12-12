@@ -29,6 +29,7 @@ The old Desktop/relaunch and non-Steam classification defects have fixes in the 
 | Captures | Win+PrtScn captures the whole desktop (all monitors). Opening a capture leaves GameNow hidden until the quick menu's "Back to GameNow". | |
 | Profiles | Website sign-ins (the WebView2 and Edge profiles) are shared by all profiles. | D-39. |
 | Notifications | Windows' own toasts can still appear over games. | D-06. |
+| Steam | After a Steam launch time limit (#33), GameNow stays lowered while it watches the launch (up to Steam's 2-minute appear limit when Steam never reports the game). There's no reliable signal for a cancelled prompt in that case: GameNow is usable once it's in front, goes back on top when the watch ends, and the quick menu's Back to GameNow (or Ctrl+Alt+G) is the controller recovery. Until then the taskbar can show over GameNow. A game started late from the prompt is hidden-mode, not the #29 cover, until the two PRs are combined. | `SessionMixin._steam_ontop_step`, D-68. Windows playtest pending. |
 | Steam | Download status comes from appmanifest files, which Steam rewrites only every few seconds. | |
 | Steam | Big Picture is detected by the window title `Steam Big Picture Mode` (`win.BIG_PICTURE_TITLE`). | |
 | Controllers | The Guide button is read through the undocumented `XInputGetStateEx`. | Choose other quick menu buttons if it's not reported. |

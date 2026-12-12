@@ -40,6 +40,7 @@ class InputMixin:
         nav = navinput.NavInput(self.settings["menu_buttons"])
         presence = navinput.PadPresence()
         next_watch = 0.0
+        hold_input = False   # see the Steam time-limit block below (#33)
         last = time.monotonic()
         while not self._shutdown.is_set():
             now = time.monotonic()
@@ -134,6 +135,19 @@ class InputMixin:
                 time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
                 continue
 
+            if self._steam_ontop_deferred:
+                # A Steam time limit left GameNow lowered (#33). Recall brings it forward.
+                recall = self.recall.consume()
+                if recall or now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    self._steam_ontop_step(now, recall)
+            if (self._steam_ontop_deferred and self._steam_covered) or hold_input:
+                # Until GameNow is positively in front, controller input belongs to the window
+                # in front. Afterwards, nothing reaches the page until every button is let go,
+                # so the press that dismissed a prompt can't also pick Retry.
+                hold_input = bool(buttons) or (self._steam_ontop_deferred and self._steam_covered)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
             self.recall.consume()  # discard presses while already visible
             if self._capture is not None:
                 self._capture_step(buttons, now)

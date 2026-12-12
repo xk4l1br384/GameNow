@@ -49,6 +49,11 @@ class RunWatch:
         return self._seen
 
     @property
+    def running(self) -> bool:
+        """Seen running at the last poll (False before it was ever seen)."""
+        return self._seen and self._gone_since is None
+
+    @property
     def age(self) -> float:
         return self._clock() - self._started_at
 
