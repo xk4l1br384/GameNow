@@ -11,7 +11,7 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 INDEX_HTML = WEB_DIR / "index.html"
 PAD_JS = WEB_DIR / "pad.js"   # controller layer injected into website windows
 MENU_HTML = WEB_DIR / "menu.html"   # quick menu drawer
-MENU_TITLE = "GameNow ChatGPT Menu" if preview_mode.ENABLED else "GameNow Menu"
+MENU_TITLE = f"{preview_mode.TITLE} Menu" if preview_mode.ENABLED else "GameNow Menu"
 LAUNCHER_TITLE = preview_mode.TITLE if preview_mode.ENABLED else "GameNow"
 BOOT_VIDEO = config.APP_DIR / "boot.mp4"   # optional custom startup video
 
@@ -20,6 +20,7 @@ INPUT_LOOP_MOUSE = 0.008  # while the controller drives the mouse, for a smooth 
 WATCH_EVERY = 0.25        # how often a running app is checked while hidden
 SPLASH_AFTER_SEEN = 2.5   # hide the launch screen this long after the app is seen running
 SPLASH_MAX = 25.0         # never keep the launch screen up longer than this
+STEAM_WINDOW_STABLE = 0.25  # require the same visible game window across two polls
 RECENT_COUNT = 5
 STATUS_EVERY = 5.0        # seconds between controller battery / network checks
 WIFI_EVERY = 30.0         # seconds between Wi-Fi name / signal checks

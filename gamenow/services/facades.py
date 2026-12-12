@@ -73,6 +73,9 @@ class PageApi:
     def profile_add(self, name: str) -> dict:
         return self._api.profile_add(name)
 
+    def podcast_status(self, status: dict) -> dict:
+        return self._api.podcast_status(status)
+
     def wifi_networks(self) -> dict:
         return self._api.wifi_networks()
 

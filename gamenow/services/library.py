@@ -52,6 +52,7 @@ class LibraryMixin:
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
             "shelves": self._compact_shelves(self._home_shelves()),
+            "podcasts": self._podcast_shelf(),
             "tileSize": self.settings["tile_size"],
             "gameScanFolder": self.settings["game_scan_folder"],
             "theme": self.settings["theme"],
@@ -130,11 +131,12 @@ class LibraryMixin:
         return shelves
 
     def _tile_item(self, tile: config.Tile) -> dict:
+        installation_missing = self._installation_missing(tile)
         if tile.kind == config.BIG_PICTURE:
             subtitle, description, kicker = "Steam", "Open Steam Big Picture mode.", "Steam"
         elif tile.kind == config.STEAM:
             subtitle, description, kicker = "Steam game", f"Steam App ID {tile.target}", "Steam game"
-            if self._installation_missing(tile):
+            if installation_missing:
                 subtitle = "Not detected as installed"
                 description += " — open Steam to install or locate the game."
         elif tile.kind == config.WEB:
@@ -157,7 +159,7 @@ class LibraryMixin:
         else:
             label = "Game shortcut" if self._library_section(tile) == sections.GAMES else "Program"
             subtitle, description, kicker = label, tile.target, label
-        if tile.id.startswith(("local-", "gog-", "epic-")) and self._installation_missing(tile):
+        if tile.id.startswith(("local-", "gog-", "epic-")) and installation_missing:
             subtitle = "Installation not detected"
             description += " — reconnect the drive or check the installation."
         if tile.id == "stock-plex":
@@ -165,7 +167,7 @@ class LibraryMixin:
         portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
         return {
             "id": tile.id, "kind": "tile", "name": self._display_name(tile),
-            "originalName": tile.name,
+            "originalName": tile.name, "installationMissing": installation_missing,
             "subtitle": subtitle, "description": description, "kicker": kicker,
             # A line about the service for stock apps; other tiles show their facts instead.
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",

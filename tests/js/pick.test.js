@@ -20,6 +20,22 @@ test('candidates leave out Big Picture, apps and action cards', () => {
   assert.deepEqual(pick.candidates(items, 'any', NOW).map((it) => it.id), ['new', 'old', 'today', 'week']);
 });
 
+test('Anything keeps unknown games and skips a known missing favourite', () => {
+  const unknown = { id: 'manual', kind: 'tile' };
+  const missing = { id: 'offline', kind: 'tile', favorite: true, installationMissing: true };
+  assert.deepEqual(pick.candidates({ games: [missing, unknown] }, 'any', NOW), [unknown]);
+});
+
+test('Couch co-op returns to the picker when its missing game is detected again', () => {
+  const game = { id: 'coop', kind: 'tile', coop: true, installationMissing: true };
+  const shelf = { games: [game] };
+  assert.deepEqual(pick.candidates(shelf, 'coop', NOW), []);
+  assert.ok(!pick.filters(shelf, NOW).some((f) => f.id === 'coop'));
+  game.installationMissing = false;
+  assert.deepEqual(pick.candidates(shelf, 'coop', NOW), [game]);
+  assert.ok(pick.filters(shelf, NOW).some((f) => f.id === 'coop'));
+});
+
 test('filters', () => {
   assert.deepEqual(pick.candidates(items, 'short', NOW).map((it) => it.id), ['old', 'week']);
   assert.deepEqual(pick.candidates(items, 'stale', NOW).map((it) => it.id), ['new', 'old']);

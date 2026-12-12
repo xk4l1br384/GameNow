@@ -9,10 +9,11 @@ The current GameNow - Obsidian prerelease includes Prism and Media, grouped Util
 1. Validate the current prerelease on the owner's Windows PC with a physical controller. Record hardware, display settings, and reproducible results against [VALIDATION.md](VALIDATION.md).
 2. Fix Games grid clipping and Prism typography in focused PRs. Start from the owner's reproduction, verify focus and scroll in Chromium across resolutions and text sizes, then verify in WebView2 on the TV.
 3. Complete the next library improvements:
-   - Exclude known-unavailable titles from Surprise Me while retaining saved entries and treating unknown status separately.
+   - Review and playtest the local issue #11 fix for known-unavailable Surprise Me candidates.
    - Scope provider filters with the owner. Existing manual import source labels and the global auto-import switch are already implemented.
    - Improve folder scanning. Preserve explicit selection and bounds; evaluate multiple remembered roots and deduplication of store and local copies against real library layouts.
-4. Scope Universal Now Playing, then a broader Plex Media Hub. Existing media keys and Plex shelves are the baseline. Decide platform dependencies with the owner before implementation.
+4. Podcast player, first slice (issue #23): candidate PR open for review. Next, after the owner's Windows playtest: decide on the autoplay result, then a Pocket Casts provider (sign-in, Up Next, sync) behind the same contract if the owner still wants it.
+5. Scope Universal Now Playing, then a broader Plex Media Hub. Existing media keys and Plex shelves are the baseline. Decide platform dependencies with the owner before implementation.
 
 Dotto independently reviews each milestone. Update the documentation before seeking delivery approval.
 
@@ -28,9 +29,9 @@ Dotto independently reviews each milestone. Update the documentation before seek
 
 The owner's latest approved priorities govern sequencing. Repository consolidation and any broader system integration require separate approval and validation.
 
-## Approved branding, implementation pending
+## GameNow Obsidian Preview branding
 
-The Windows product name is GameNow - Obsidian under the GameNow parent brand (D-60). Scope application branding separately and preserve installations, saved data and release safeguards. GameNow - Delta remains a possible future mobile companion outside the active roadmap.
+The Windows product name is GameNow - Obsidian under the GameNow parent brand (D-60). Apply preview branding in a dedicated PR while preserving installations, saved data and release safeguards. GameNow - Delta remains a possible future mobile companion outside the active roadmap.
 
 ## Deferred decisions
 

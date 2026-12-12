@@ -130,15 +130,18 @@
     return state;
   }
 
-  // Media is a view of existing shelves, never another library or API request.
-  function mediaShelves(shelves) {
+  // Media is a view of existing shelves, never another library or API request. The
+  // Podcasts shelf comes from the same state() answer (state.podcasts), not from Home.
+  function mediaShelves(shelves, podcasts) {
     const byId = new Map((shelves || []).map(sh => [sh.id, sh]));
-    return ['video', 'music', 'plex', 'plexnew', 'watchlist'].flatMap(id => {
+    if (podcasts && Array.isArray(podcasts.items)) byId.set('podcasts', podcasts);
+    return ['video', 'music', 'podcasts', 'plex', 'plexnew', 'watchlist'].flatMap(id => {
       const shelf = byId.get(id);
       if (!shelf) return [];
       const items = shelf.items.filter(it => id === 'video' || id === 'music'
         ? it.kind === 'tile' && it.category === id
-        : it.kind === 'plex');
+        : id === 'podcasts' ? it.kind === 'podcast' || it.kind === 'action'
+          : it.kind === 'plex');
       return items.length ? [{ ...shelf, items }] : [];
     });
   }

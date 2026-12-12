@@ -3,6 +3,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from gamenow import preview_mode, system, supervision, win
@@ -16,12 +17,34 @@ class PreviewModeTests(unittest.TestCase):
 from gamenow import preview_mode
 preview_mode.ENABLED = True
 from gamenow import config, profiles, log, system, updater
+from gamenow.services.common import LAUNCHER_TITLE, MENU_TITLE
+assert LAUNCHER_TITLE == "GameNow Obsidian Preview"
+assert MENU_TITLE == "GameNow Obsidian Preview Menu"
 assert config.APP_DIR.name == 'GameNow-Preview'
 for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER, updater.TOKEN_PATH):
     assert p.parent == config.APP_DIR, str(p)
 """
         result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_preflight_detects_new_and_historical_builds(self):
+        origin = SimpleNamespace(parents=lambda: [SimpleNamespace(pid=2)])
+
+        def process(pid, name):
+            return SimpleNamespace(info={"pid": pid, "name": name})
+
+        with (patch.object(preview_mode.os, "getpid", return_value=1),
+              patch("psutil.Process", return_value=origin),
+              patch("psutil.process_iter") as processes):
+            own = [process(1, "GameNow-Obsidian-Preview.exe"),
+                   process(2, "GameNow-Obsidian-Preview.exe")]
+            processes.return_value = own + [process(3, "notepad.exe")]
+            self.assertIsNone(preview_mode.check_running())
+            for name in ("GameNow-Obsidian-Preview.EXE", "GameNow-Obsidian-ChatGPT.exe",
+                         "GameNow-Obsidian-Claude.exe", "GameNow.exe", "GameNowSupervisor.exe"):
+                with self.subTest(name=name):
+                    processes.return_value = own + [process(3, name)]
+                    self.assertIn(preview_mode.TITLE, preview_mode.check_running())
 
     def test_system_integration_guards(self):
         with patch.object(preview_mode, "ENABLED", True):

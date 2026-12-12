@@ -1,6 +1,18 @@
 # GameNow - Obsidian handoff
 
-Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. Unified branding is approved and its application implementation is pending. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
+Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
+
+## Issue #23 podcast player (candidate PR)
+
+Branch `claude/project-thread-iwjblo` from `ui-obsidian-chatgpt` at `090b11a436902bfa33250721ab8218fdf01895b0`. First slice per the issue: public RSS feeds, one-time OPML import, GameNow's own player in the launcher page, Prism podcast controls, local resume, checked artwork with a stable fallback. Ported selectively from historical build-83 (`a5e515a` player and Prism controls, `b4358bd` artwork fallback and image-error handling); the Pocket Casts API, sign-in and global autoplay setting were not ported. Design in [ARCHITECTURE.md](ARCHITECTURE.md#podcasts-issue-23), decisions D-63 to D-65.
+
+Linux: full Python suite and Node suite pass (counts on the PR). Headless Chromium with a real `Api` behind a fake bridge: import, refresh, artwork fallback for 404/malformed/slow pictures, play through the loopback relay, Prism pause/volume, at 1280×720 with normal and Larger text, Light and high contrast. Headless Chromium allowed `play()` from a script; that says nothing about WebView2's autoplay policy. Not run: Windows, WebView2, controller, TV. Next: Dotto review, Windows CI on the PR, then the owner's playtest using the two podcast items in [VALIDATION.md](VALIDATION.md).
+
+## Issue #11 local pilot
+
+On GAMENOW-DEV, branch `pilot/issue-11-surprise-me` at base `3ae113ccbbb5b45fada5d4188a701be8363aa3bb` has a local change for review. The Games tile payload exposes `installationMissing`. Home's Surprise Me picker excludes a title while that flag is true and includes it again when detection recovers.
+
+Two picker regressions and one Python payload regression reproduced the defect before the fix. With temporary profile directories, `node --test (Get-ChildItem tests/js/*.test.js).FullName` passed 77/77. `.venv/Scripts/python.exe -m unittest discover -s tests` ran 498 tests, with 491 passes, six skips and the existing Windows Bluetooth failure in `test_bluetooth.KindTests.test_not_windows` (expected None, received an empty list). A headless Home shortcut check activated the production picker action and selected the detected game from two saved fixtures. Physical controller and WebView2 checks are pending. The patch is unstaged and unpublished.
 
 ## Verified delivery baseline
 
@@ -23,7 +35,7 @@ Step 4 is complete. PR #4 merged to `ui-obsidian-chatgpt` at `65d327b93a8df50802
 
 Step 5 is complete. PR #5 merged to `ui-obsidian-chatgpt` at `00c618afd14807ed157fc95d5fe3241f14cd28f7`. The permanent session procedures are in AGENTS.md and the [session-start](docs/development/session-start.md) and [session-handoff](docs/development/session-handoff.md) templates. [Session procedures PR](https://github.com/xk4l1br384/GameNow/pull/5)
 
-Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Application branding and branch migration remain future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
+Step 6 phases A and B are established. GitHub Issues is the durable development queue with explicit owner approval, scoped assignments, and review gates. Phase C investigation is documented and pending validation. Continue owner-directed sessions while availability of scheduled polling and native dispatch is unverified. Branch migration remains future work. [Queue and approval rules](https://github.com/xk4l1br384/GameNow/issues/6) · [Phase C findings](docs/development/phase-c-feasibility.md)
 
 ## Delivery protection and owner approval
 
@@ -35,11 +47,23 @@ Ruleset **Obsidian - Delivery Protection** (ID `29310022`) is active. It require
 
 The owner reported a successful mobile test notification and that permanent approval monitoring was configured. Those prior setup results do not establish delivery or approval handling for a live PR. GN-INFRA-018 uses a docs-only PR to observe the mandatory check and GitHub merge eligibility. Capture the base and head SHAs and check transitions on the PR. Then leave the PR open for ChatGPT technical review, Dotto independent review and explicit owner approval through the mobile workflow. Live notification delivery, approval against the exact reviewed revision and owner-only merge enforcement remain outstanding. [Validation procedure](VALIDATION.md#live-owner-approval-validation)
 
+## Games grid scroll fix ([#8](https://github.com/xk4l1br384/GameNow/issues/8))
+
+The feature branch starts at delivery commit `0ebec350278196089a820fedf796a009d36d8067`. Games navigation aligns a newly focused row to the top gutter when it needs to scroll, including the last row in a short, scrollable library. It does not change card dimensions, artwork fit, library data, or Utilities navigation.
+
+The optional Chromium regression fails on the baseline and passes with the fix at 720p and 1080p, with normal and larger text, using 8 and 150 mock games. Linux unit tests: 495 Python passed (one Windows-only skip) and 75 JavaScript passed. Review the PR for required Windows CI and exact revision. Packaging, publication, and a physical WebView2/TV/controller check are not part of this local validation.
+
+## Preview branding candidate
+
+The branding PR renames the preview window and menu and uses `GameNow-Obsidian-Preview.exe` and `obsidian-preview-` release tags for new packages. It does not change the delivery branch, preview profile, single-instance guard, or release permissions. Existing download URLs remain intact. [PR #18](https://github.com/xk4l1br384/GameNow/pull/18) delivered the earlier header cleanup at `0495a63` ([Windows packaging and self-test](https://github.com/xk4l1br384/GameNow/actions/runs/48875377095)). Candidate checks on Linux: 496 Python passes, one platform-only skip and 75 JavaScript passes. A local workflow fixture checked the new names, mocked release creation/upload, and verified checksum failure blocks publication. Windows CI, independent review, packaging and physical playtesting are tracked separately. The candidate has not been published.
+
 ## Resume in this order
 
-1. Verify the live delivery SHA and the latest `chatgpt-` prerelease against its CI run. Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
-2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
-3. Continue the library work in [ROADMAP.md](ROADMAP.md). Exclude known-unavailable games from Surprise Me without filtering saved library entries, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
+Steam launch transition candidate ([#24](https://github.com/xk4l1br384/GameNow/issues/24)): keep the existing splash as the background while Steam starts a game, then yield to the matching game window. Existing preview launch behavior for non-Steam tiles is unchanged. The foreground regression failed on 090b11a and passed with this candidate. The full local suites passed (502 Python, one skip; 77 JavaScript). Windows CI and physical Steam playtesting are separate gates.
+
+1. Verify the live delivery SHA and the latest preview prerelease against its CI run (new `obsidian-preview-` tags, historical `chatgpt-` tags). Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
+2. Verify the Games clipping fix in real WebView2 with a controller on the owner's TV. Reproduce Prism legibility in Chromium at the reported resolution and text size, then fix it in a separate focused PR.
+3. Continue the library work in [ROADMAP.md](ROADMAP.md). Review the local Surprise Me fix, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.
 4. Have Dotto independently review each milestone. Record review, checks and next actions in the docs before seeking owner delivery authorization.
 
 ## Historical context
@@ -49,3 +73,7 @@ The owner reported that Power → Desktop hid the launcher and left its process 
 Earlier Obsidian design and foundation milestones are indexed in [CHANGELOG.md](CHANGELOG.md) and [DECISIONS.md](DECISIONS.md). Original reviews and finding IDs live in [docs/reviews/](docs/reviews/). Legacy branch instructions in older documents describe historical work.
 
 The [pre-consolidation documentation at the verified delivery commit](https://github.com/xk4l1br384/GameNow/tree/0e33e949c50d4eeb957d820758a4de40cd51feef) preserves the original session notes, legacy architecture details and historical checklists.
+
+## Header branding polish
+
+The top-left header displays the GameNow icon and wordmark without the model badge. This is a visual-only change; the internal preview flag, data isolation, executable filename and release workflow are unchanged. Verify the PR check and resulting executable before Windows playtesting.

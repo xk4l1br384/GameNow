@@ -78,7 +78,7 @@ def self_test(report: Path) -> int:
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
-            check("independent ChatGPT directory", lambda: config.APP_DIR.name == "GameNow-Preview")
+            check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
             check("no bundled supervisor", lambda: supervision.bundled() is None)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))

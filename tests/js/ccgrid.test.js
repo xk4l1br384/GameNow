@@ -124,3 +124,19 @@ test('independent Power panel offers confirmed Exit GameNow, not Desktop', () =>
   assert.ok(!groups.some(g => cc.find(g.rows, 'desktop')));
   assert.deepEqual(cc.move(power.rows, {r:0,c:2}, 'right'), {r:0,c:3});
 });
+
+test('podcast: its own group with skip, play/pause, volume and stop; no media keys', () => {
+  const podcast = { id: 'podcast', label: 'Episode', value: 'Show', playing: true, seekable: true, volume: 80 };
+  const groups = cc.dockGroups([...ITEMS, podcast]);
+  const group = groups.find(g => g.id === 'podcast');
+  assert.ok(group);
+  assert.equal(groups.findIndex(g => g.id === 'podcast'), groups.findIndex(g => g.id === 'apps') + 1);
+  assert.deepEqual(group.rows.map(r => r.map(c => c.key)), [['podcast:back', 'podcast:toggle', 'podcast:fwd'], ['podcast:volume'], ['podcast:stop']]);
+  assert.ok(group.rows.flat().every(c => c.id === 'podcast'));
+  assert.deepEqual(cc.primaryPosition(group), { r: 0, c: 1 });
+  const media = groups.find(g => g.id === 'media');
+  assert.ok(media.rows.flat().every(c => c.id === 'media'));   // the Windows media keys stay separate
+  const noSeek = cc.dockGroups([{ ...podcast, seekable: false }]).find(g => g.id === 'podcast');
+  assert.deepEqual(noSeek.rows[0].map(c => c.key), ['podcast:toggle']);
+  assert.equal(cc.dockGroups(ITEMS).some(g => g.id === 'podcast'), false);
+});
