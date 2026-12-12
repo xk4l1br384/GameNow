@@ -2,7 +2,7 @@
 
 - One quiet check once Home is on screen, then every 12 hours while GameNow stays open.
 - After a long gap (sleep), one check, not one per missed interval.
-- Check for updates in Settings runs at once; only one check is ever in flight.
+- Update GameNow in Settings runs a check at once; only one check is ever in flight.
 - Changing the channel clears the old offer and checks again straight away; a result that
   arrives late for the former channel is thrown away.
 - Nothing runs while GameNow is closed: there is no scheduled task.

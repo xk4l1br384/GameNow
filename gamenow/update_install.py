@@ -85,7 +85,9 @@ def read_state(folder: Path | None = None) -> dict:
     channel = data.get("channel")
     failed = [b for b in data.get("failed_builds") or [] if isinstance(b, int) and not isinstance(b, bool)]
     result = data.get("result") if isinstance(data.get("result"), dict) else None
-    return {"channel": channel if channel in update_offer.CHANNELS else update_offer.STABLE,
+    from . import preview_mode
+    default = update_offer.PREVIEW if preview_mode.test_profile() == "test-preview" else update_offer.STABLE
+    return {"channel": channel if channel in update_offer.CHANNELS else default,
             "failed_builds": failed[-20:], "result": result}
 
 

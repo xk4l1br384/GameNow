@@ -593,6 +593,18 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(update_install.acknowledged(token, 301, self.updates))
         self.assertFalse(update_install.acknowledged(token, 302, self.updates))
 
+    def test_test_packages_keep_their_own_profile_and_channel(self):
+        from gamenow import build_info
+        cases = {"": ("GameNow-Preview", update_offer.STABLE),
+                 "test-stable": ("GameNow-Preview-test-stable", update_offer.STABLE),
+                 "test-preview": ("GameNow-Preview-test-preview", update_offer.PREVIEW),
+                 "../elsewhere": ("GameNow-Preview", update_offer.STABLE)}
+        for profile, (folder, channel) in cases.items():
+            with self.subTest(profile), patch.object(build_info, "TEST_PROFILE", profile, create=True), \
+                    patch.object(preview_mode, "ENABLED", True):
+                self.assertEqual(preview_mode.app_dir().name, folder)
+                self.assertEqual(update_install.read_state(self.updates)["channel"], channel)
+
     def test_channel_state_defaults_to_stable(self):
         self.assertEqual(update_install.read_state(self.updates)["channel"], "stable")
         update_install.write_state({"channel": "nightly", "failed_builds": [True, 3]}, self.updates)

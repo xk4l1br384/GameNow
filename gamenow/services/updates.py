@@ -33,7 +33,7 @@ class _Tracked:
 
 
 class UpdatesMixin:
-    """Update channel, Check for updates and Update & Restart (preview only)."""
+    """Update GameNow, Update channel and Update & Restart (preview only)."""
 
     def _upd_init(self) -> None:
         self._upd_enabled = preview_mode.ENABLED
@@ -62,7 +62,7 @@ class UpdatesMixin:
     def _upd_cards(self) -> list[dict]:
         lab = self._upd_source is not None and self._upd_source.kind == "lab"
         channel = update_offer.CHANNEL_NAMES[self._upd_channel]
-        check = {"id": "action:update-check", "kind": "action", "name": "Check for updates",
+        check = {"id": "action:update-check", "kind": "action", "name": "Update GameNow",
                  "subtitle": self._upd_status + (" (test feed)" if lab else ""), "kicker": "Setting", "glyph": "UP",
                  "description": "Looks for a newer GameNow on your update channel. When one is found, "
                                 "choose Update & Restart: GameNow downloads and checks it, waits for any "
@@ -188,7 +188,8 @@ class UpdatesMixin:
                 self._run_js("window.gn && window.gn.refresh()")
                 if offer is not None and not manual and offer.build not in self._upd_announced:
                     self._upd_announced.add(offer.build)
-                    self._notify(f"GameNow build {offer.build} is available. Open Settings to update.", "⬆")
+                    self._notify(f"New update available: GameNow build {offer.build}. "
+                                 "Open Settings and choose Update GameNow.", "⬆")
             else:
                 log.write(f"update: result for the {ticket.channel} channel discarded (channel changed)")
             if not again:

@@ -94,6 +94,7 @@ def self_test(report: Path) -> int:
     check("config round trip", _config_round_trip)
     ok = all(r["ok"] for r in results.values())
     report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "buildInfo": buildmeta.describe(),
+                                  "testProfile": preview_mode.test_profile(),
                                   "results": results}, indent=2), encoding="utf-8")
     return 0 if ok else 1
 
