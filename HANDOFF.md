@@ -43,6 +43,8 @@ The branding PR renames the preview window and menu and uses `GameNow-Obsidian-P
 
 ## Resume in this order
 
+Steam launch transition candidate ([#24](https://github.com/xk4l1br384/GameNow/issues/24)): keep the existing splash as the background while Steam starts a game, then yield to the matching game window. Existing preview launch behavior for non-Steam tiles is unchanged. The foreground regression failed on 090b11a and passed with this candidate. The full local suites passed (502 Python, one skip; 77 JavaScript). Windows CI and physical Steam playtesting are separate gates.
+
 1. Verify the live delivery SHA and the latest preview prerelease against its CI run (new `obsidian-preview-` tags, historical `chatgpt-` tags). Ask the owner to playtest the exact build using [VALIDATION.md](VALIDATION.md). Record controller, resolution, scaling and reproducible failures. Prioritize shutdown and immediate relaunch, category placement, rename persistence, and manual/offline imports.
 2. Reproduce Games clipping and Prism legibility in Chromium at the reported resolution and text size. Then verify fixes with real WebView2 and a controller on the owner's TV. Use separate focused PRs.
 3. Continue the library work in [ROADMAP.md](ROADMAP.md). Review the local Surprise Me fix, then address provider filters and folder scanning. Keep unknown availability distinct from absent installations.

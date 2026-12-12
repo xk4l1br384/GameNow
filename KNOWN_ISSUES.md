@@ -2,6 +2,8 @@
 
 ## Current playtest priorities
 
+Steam startup desktop flash: [#24](https://github.com/xk4l1br384/GameNow/issues/24). The handoff candidate covers Steam games only and needs a real Steam/controller check.
+
 | Area | Status | Where to start |
 |---|---|---|
 | Physical Windows and controllers | The current prerelease passed Windows CI and its packaged self-test. Real shutdown/relaunch, controller input, TV layout and library workflows still need owner confirmation on this build. | VALIDATION.md |

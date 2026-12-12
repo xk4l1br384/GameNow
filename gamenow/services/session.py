@@ -15,6 +15,7 @@ from .common import (
     PAD_JS,
     SPLASH_AFTER_SEEN,
     SPLASH_MAX,
+    STEAM_WINDOW_STABLE,
 )
 
 
@@ -61,7 +62,7 @@ class SessionMixin:
                                                   target=launcher.tv_fallback_url(tile.target),
                                                   color=tile.color, id=tile.id))
         if self._switch_to_running(tile):
-            return {"refresh": False}
+            return {"splash": tile.name, "refresh": False} if tile.kind == config.STEAM else {"refresh": False}
         # Saved direct-executable shortcuts can outlive a disconnected drive.
         # Check the actual path here rather than trusting a possibly stale scan.
         if tile.id.startswith(("local-", "gog-")) and not discovery.is_file(tile.target):
@@ -81,8 +82,7 @@ class SessionMixin:
         self._mark_recent(tile)
         # Keep the launcher up with a "Launching ..." screen until the app is really there,
         # instead of showing the desktop while it loads (see _launch_step).
-        self._launch_seen_at = None
-        self.launching = tile
+        self._start_splash(tile)
         return {"splash": tile.name, "refresh": False}
 
     @property
@@ -116,8 +116,34 @@ class SessionMixin:
         self._mark_recent(tile)
         system.allow_any_foreground()
         # Never hide windows from inside a call the page is waiting on; do it just after.
-        threading.Timer(0.05, self._enter_running, args=(hwnd,)).start()
+        if tile.kind == config.STEAM:
+            self._start_splash(tile)
+            threading.Timer(0.05, self._focus_running_steam, args=(tile, hwnd)).start()
+        else:
+            threading.Timer(0.05, self._enter_running, args=(hwnd,)).start()
         return True
+
+    def _focus_running_steam(self, tile: config.Tile, hwnd: int) -> None:
+        if self.launching is tile and not self._shutdown.is_set():
+            system.force_foreground(hwnd)
+
+    def _start_splash(self, tile: config.Tile) -> None:
+        self._launch_seen_at = None
+        self._steam_front_candidate = None
+        self._steam_front_since = None
+        self._steam_front_matched = False
+        self.launching = tile
+        if tile.kind == config.STEAM and self.window is not None and self.window.on_top:
+            # Leave GameNow visible behind the game and Steam dialogs. This changes
+            # only our own z-order, not Windows Explorer, taskbar or other apps.
+            self.window.on_top = False
+            self._steam_splash_lowered = True
+
+    def _reset_steam_splash_order(self) -> None:
+        if self._steam_splash_lowered:
+            self._steam_splash_lowered = False
+            if self.window is not None:
+                self.window.on_top = True
 
     def _enter_running(self, hwnd: int) -> None:
         self._hide()
@@ -128,6 +154,9 @@ class SessionMixin:
         watch = self.watch
         if watch is None:
             self._end_splash()
+            return
+        if self.launching is not None and self.launching.kind == config.STEAM:
+            self._steam_launch_step(self.launching, watch, now, cancel)
             return
         if watch.poll() and not watch.seen:
             tile = self.launching
@@ -154,8 +183,52 @@ class SessionMixin:
             self._hide()
             self._run_js("window.gn && window.gn.splash(null)")
 
+    def _steam_launch_step(self, tile: config.Tile, watch: launcher.RunWatch, now: float, cancel: bool) -> None:
+        """A Steam process or transient foreground window is not a handoff."""
+        if cancel:
+            self.watch = self.active_tile = None
+            self._end_splash()
+            return
+        stopped = watch.poll()
+        if not stopped and watch.seen:
+            hwnd, pid, _ = system.foreground()
+            candidate = (hwnd, pid) if hwnd and pid and pid not in self._pids() else None
+            if candidate != self._steam_front_candidate:
+                self._steam_front_candidate = candidate
+                self._steam_front_since = None
+                self._steam_front_matched = False
+                if candidate is not None:
+                    try:
+                        self._steam_front_matched = pid in launcher.running_pids(tile)
+                    except Exception:
+                        # No reliable identity: leave the cover up and use the bounded fallback.
+                        pass
+            visible = self._steam_front_matched and any(
+                window == hwnd and owner == pid for window, owner, _ in system.top_windows())
+            if not visible:
+                self._steam_front_since = None
+            elif self._steam_front_since is None:
+                self._steam_front_since = now
+            elif now - self._steam_front_since >= STEAM_WINDOW_STABLE:
+                self.launching = None
+                self._hide()
+                self._run_js("window.gn && window.gn.splash(null)")
+                return
+        else:
+            self._steam_front_candidate = None
+            self._steam_front_since = None
+            self._steam_front_matched = False
+        if stopped or watch.age >= SPLASH_MAX:
+            self.watch = self.active_tile = None
+            self._end_splash()
+            failure = self._failure(self._focus_after or tile.id, tile,
+                                    "GameNow could not confirm the game window. Check Steam for a prompt, "
+                                    "then return or retry.")
+            self._run_js(f"window.gn && window.gn.launchFailed({json.dumps(failure)})")
+
     def _end_splash(self) -> None:
         self.launching = None
+        self._reset_steam_splash_order()
         self._run_js("window.gn && window.gn.splash(null)")
 
     def _pids(self) -> set[int]:
@@ -356,6 +429,7 @@ class SessionMixin:
         self.watch = None
         self.launching = None
         self.active_tile = None
+        self._reset_steam_splash_order()
         if self.window is not None:
             self.window.show()
             # Windows keeps the last app in front unless GameNow insists.

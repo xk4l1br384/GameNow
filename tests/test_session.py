@@ -200,6 +200,90 @@ class SessionFlowTests(unittest.TestCase):
         self.assertEqual(self.api.active_tile.id, self.kodi.id)
         self.assertEqual(self.api.item_state.get(self.kodi.id).play_count, 1)
 
+    def _start_steam(self):
+        tile = config.Tile(config.STEAM, "Fixture Game", "1234", id="steam-1234")
+        self.api.tiles.append(tile)
+        self.api.window = mock.Mock(on_top=True)
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.assertEqual(self.api.activate(tile.id), {"splash": tile.name, "refresh": False})
+        return tile
+
+    def test_steam_waits_for_the_matching_visible_foreground_game(self):
+        self._start_steam()
+        launcher.running_pids.return_value = [4242]
+        web_app.system.foreground.return_value = (9, 650, "Steam dialog")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(5.0, cancel=False)
+        self.assertFalse(self.api.hidden)
+        self.assertFalse(self.api.window.on_top)   # Steam's legitimate dialog can show.
+        self.assertIsNotNone(self.api.launching)
+        web_app.system.foreground.return_value = (88, 4242, "Fixture Game")
+        with mock.patch.object(web_app.system, "top_windows", return_value=[]) as tops:
+            self.api._launch_step(6.0, cancel=False)
+            self.assertFalse(self.api.hidden)
+            tops.return_value = [(88, 4242, "Fixture Game")]
+            self.api._launch_step(8.0, cancel=False)
+            self.assertFalse(self.api.hidden)   # first visible observation
+            self.api._launch_step(8.3, cancel=False)
+        self.assertTrue(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        with mock.patch.object(web_app.system, "force_foreground"), mock.patch.object(session.threading, "Thread"):
+            self.api._restore()
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_call("restored"), "steam-1234")
+
+    def test_steam_foreground_that_disappears_resets_stability(self):
+        self._start_steam()
+        launcher.running_pids.return_value = [4242]
+        web_app.system.foreground.return_value = (88, 4242, "Fixture Game")
+        with mock.patch.object(web_app.system, "top_windows", return_value=[(88, 4242, "Fixture Game")]):
+            self.api._launch_step(1.0, cancel=False)
+            web_app.system.foreground.return_value = (0, 0, "")
+            self.api._launch_step(1.3, cancel=False)
+            web_app.system.foreground.return_value = (88, 4242, "Fixture Game")
+            self.api._launch_step(1.6, cancel=False)
+            self.assertFalse(self.api.hidden)
+            self.api._launch_step(1.9, cancel=False)
+        self.assertTrue(self.api.hidden)
+
+    def test_steam_timeout_never_hides_even_if_process_is_seen(self):
+        tile = self._start_steam()
+        self.api.watch = mock.Mock(seen=True, age=26.0)
+        self.api.watch.poll.return_value = False
+        self.api._launch_step(8.0, cancel=False)
+        self.assertFalse(self.api.hidden)
+        self.assertTrue(self.api.window.on_top)
+        self.assertIsNone(self.api.watch)
+        self.assertEqual(self.js_call("launchFailed")["id"], tile.id)
+
+    def test_steam_back_dismisses_splash_without_hiding(self):
+        self._start_steam()
+        with mock.patch.object(web_app.system, "kill_tree") as kill:
+            self.api._launch_step(1.0, cancel=True)
+        kill.assert_not_called()
+        self.assertFalse(self.api.hidden)
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.api.session_state, "idle")
+
+    def test_switch_to_running_steam_waits_to_hide_until_confirmed(self):
+        tile = config.Tile(config.STEAM, "Fixture Game", "1234", id="steam-1234")
+        self.api.tiles.append(tile)
+        self.api.window = mock.Mock(on_top=True)
+        launcher.running_pids.return_value = [4242]
+        callbacks = []
+        with mock.patch.object(web_app.system, "main_window", return_value=88), \
+                mock.patch.object(web_app.system, "force_foreground") as front, \
+                mock.patch.object(session.threading, "Timer",
+                                  side_effect=lambda _, fn, args: callbacks.append((fn, args)) or mock.Mock()), \
+                mock.patch.object(launcher, "launch") as launch:
+            self.assertEqual(self.api.activate(tile.id)["splash"], tile.name)
+            launch.assert_not_called()
+            fn, args = callbacks[0]
+            fn(*args)
+            front.assert_called_once_with(88)
+        self.assertFalse(self.api.hidden)
+        self.assertIs(self.api.launching, tile)
+
     def test_running_without_a_window_starts_normally(self):
         launcher.running_pids.return_value = [4242]
         with mock.patch.object(web_app.system, "main_window", return_value=0), \
