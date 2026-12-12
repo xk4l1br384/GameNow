@@ -2,7 +2,7 @@
 
 ## Current playtest priorities
 
-Steam startup desktop flash: [#24](https://github.com/xk4l1br384/GameNow/issues/24). The handoff candidate covers Steam games only and needs a real Steam/controller check.
+Steam desktop flash: [#24](https://github.com/xk4l1br384/GameNow/issues/24). Launch: PR #25, no desktop seen in the owner's Hades window sampling. Quit: the owner measured about 6.6 s of desktop after Hades closed on preview `5f4e735`. Stage A candidate, first owner run on GAMENOW-DEV (head `1b5008b`, Hades cold, keyboard/mouse): the wallpaper stayed covered and the same tile came back, but the taskbar stayed visible during the quit wait (focus restored 6.48 s after window loss; Steam flag cleared about 2.33 s after window loss). Cause: Windows keeps the always-on-top taskbar above a full-screen window that isn't active, and the covered GameNow was inactive. The follow-up makes GameNow active (not always-on-top) once the game window is gone; it needs the same check again. The taskbar can also show over the non-topmost launch screen while Steam starts a game (PR #25 behaviour, not changed here). The return still takes as long as before (RunWatch grace unchanged). Unvalidated on Windows: exclusive-fullscreen games with a window behind them, Alt-Tab/minimize, focus after a Steam prompt, background CPU/GPU. Stage B (a faster return on a verified exit) waits for Stage A playtesting and a separate scope decision; `system.pid_alive()` reports lookup errors as an exit and `launcher.running_pids()` returns an empty list when the folder or path is unreadable, so neither alone can prove an exit.
 
 | Area | Status | Where to start |
 |---|---|---|
@@ -36,6 +36,8 @@ The old Desktop/relaunch and non-Steam classification defects have fixes in the 
 | YouTube | The TV interface depends on YouTube accepting Edge's TV user agent (`launcher.TV_USER_AGENT`). | Use the Website setting as the fallback. |
 | Plex | The Watchlist uses two undocumented plex.tv addresses. The web-player token hand-over writes `myPlexAccessToken` into the page's storage. | Fragile if Plex changes them. |
 | Podcasts | One list (Media → Podcasts), feed artwork only (not per-episode pictures), no Pocket Casts sign-in or sync, no automatic next episode. Feeds refresh at start and hourly. The OPML file must be in Downloads, Documents or Desktop. Chromium in WebView2 may still answer hardware media keys for its own audio, as any browser does; GameNow itself never sends them for podcasts. | First slice, D-65. |
+| Steam | While GameNow sits behind a Steam game it is a normal window, so Alt-Tab lists it. Choosing it shows the "Playing" screen, which ignores input; recall or Guide → Back to GameNow returns to the library. | #24 Stage A, D-67. |
+| Steam | The return-timing log is diagnostics only. "folder_clear" ignores processes whose path can't be read, and "coverage_confirmed" is a z-order check, not a screen capture. | `services/session.py` `_cover_sample`. |
 | Release | The exe is unsigned, so SmartScreen warns. | D-43. |
 
 

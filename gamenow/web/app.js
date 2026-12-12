@@ -89,6 +89,7 @@
   let toastTimer = null;
   let firstLoad = true;         // open on Home the first time the library arrives
   let splashName = null;        // "Launching ..." screen, while an app starts
+  let coveredName = null;       // "Playing ..." backdrop, while GameNow sits behind a Steam game
   let lastInput = Date.now();   // for the screen dimmer
 
   const $ = (id) => document.getElementById(id);
@@ -264,6 +265,7 @@
 
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
+    if (coveredName) return;   // behind a game: nothing on this page may act
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     handle(name);
   }
@@ -281,6 +283,7 @@
   }
 
   function handle(name) {
+    if (coveredName) return;
     if (wake() || !data) return;
     if (splashName) return;   // Python handles B while launching
     if (modal) {
@@ -351,6 +354,29 @@
     $('splash').classList.toggle('hidden', !splashName);
   }
 
+  // Behind a Steam game: a still "Playing ..." backdrop that ignores every input, so a stray
+  // click or key can never start anything. Podcast audio and Prism's podcast controls go on.
+  function covered(name) {
+    coveredName = name || null;
+    if (coveredName) {
+      splash(null);
+      stopAmbient();
+      $('dim').classList.add('hidden');
+    } else {
+      lastInput = Date.now();   // no screensaver the moment GameNow comes back
+    }
+    $('playCoverName').textContent = coveredName || '';
+    $('playCover').classList.toggle('hidden', !coveredName);
+    document.body.classList.toggle('is-covered', Boolean(coveredName));
+  }
+  for (const type of ['keydown', 'beforeinput', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'keyup', 'keypress']) {
+    document.addEventListener(type, (ev) => {
+      if (!coveredName) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, { capture: true, passive: false });
+  }
+
   function clockText() {
     return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
@@ -393,7 +419,7 @@
     const minutes = data && data.dimMinutes;
     if (window.ov && window.ov.isOpen()) return;
     const idle = Date.now() - lastInput;
-    if (minutes && !splashName && !modal && idle > minutes * 60000 && $('dim').classList.contains('hidden')) {
+    if (minutes && !splashName && !coveredName && !modal && idle > minutes * 60000 && $('dim').classList.contains('hidden')) {
       // An hour of screensaver, then the plain dark screen (less power, nothing to burn in).
       const slides = (data.ambient || []);
       if (data.idleScreen === 'screensaver' && slides.length && idle < (minutes + 60) * 60000) startAmbient(slides);
@@ -559,6 +585,7 @@
 
   // Keyboard: arrows, Enter, Escape, Delete, X, Tab/Shift+Tab for sections.
   document.addEventListener('keydown', (ev) => {
+    if (coveredName) { ev.preventDefault(); return; }
     if (wake()) { ev.preventDefault(); return; }
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
@@ -2700,6 +2727,8 @@
     refresh: () => load(),
     toast: (message) => toast(message),
     splash,
+    covered,
+    isCovered: () => Boolean(coveredName),
     captured,
     launchFailed,
     restored,

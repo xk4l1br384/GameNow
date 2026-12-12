@@ -126,7 +126,9 @@ class InputMixin:
                     self._restore()
                 elif now >= next_watch:
                     next_watch = now + WATCH_EVERY
-                    if self.watch is not None and self.watch.poll():
+                    if self._cover is not None:
+                        self._cover_step(now)   # Steam game with GameNow left behind it
+                    elif self.watch is not None and self.watch.poll():
                         self._restore()
                 if mapper is not None and pad is not None:
                     self._apply_pad_actions(mapper.step(pad, dt, now))

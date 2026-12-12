@@ -325,6 +325,86 @@ def main_window(pids: list[int]) -> int:
     return 0
 
 
+def window_class(hwnd: int) -> str | None:
+    """Window class name, or None when it cannot be read (or off Windows)."""
+    if not IS_WINDOWS or not hwnd:
+        return None
+    user32 = _u32()
+    if not user32.IsWindow(wintypes.HWND(hwnd)):
+        return None
+    buf = ctypes.create_unicode_buffer(128)
+    if not user32.GetClassNameW(wintypes.HWND(hwnd), buf, 128):
+        return None
+    return buf.value
+
+
+def window_state(hwnd: int) -> str | None:
+    """"gone", "hidden", "minimized" or "visible"; None off Windows."""
+    if not IS_WINDOWS or not hwnd:
+        return None
+    user32 = _u32()
+    h = wintypes.HWND(hwnd)
+    if not user32.IsWindow(h):
+        return "gone"
+    if not user32.IsWindowVisible(h):
+        return "hidden"
+    return "minimized" if user32.IsIconic(h) else "visible"
+
+
+def pid_state(pid: int) -> bool | None:
+    """True while the process runs, False once it has definitely ended, None when that
+    cannot be told (unlike pid_alive, an error is never reported as an exit)."""
+    try:
+        import psutil
+    except Exception:
+        return None
+    try:
+        if not psutil.pid_exists(pid):
+            return False
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return True
+    except Exception:
+        return None
+
+
+def top_of_screen(own: int) -> bool | None:
+    """Is `own` the first ordinary window in the z-order, so it is what the screen shows?
+    Skips hidden, cloaked, tool, empty and other apps' always-on-top windows (the taskbar).
+    None off Windows or when the order cannot be read. A z-order check, not a screen capture."""
+    if not IS_WINDOWS or not own:
+        return None
+    user32 = _u32()
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    try:
+        dwm = ctypes.WinDLL("dwmapi")
+    except OSError:
+        dwm = None
+    user32.GetTopWindow.restype = wintypes.HWND
+    user32.GetWindow.restype = wintypes.HWND
+    hwnd = user32.GetTopWindow(None)
+    for _ in range(4096):
+        if not hwnd:
+            return None
+        h = int(hwnd)
+        hwnd = wintypes.HWND(h)
+        ex = user32.GetWindowLongPtrW(hwnd, -20)
+        rect = wintypes.RECT()
+        usable = (user32.IsWindowVisible(hwnd) and not (ex & 0x80)          # WS_EX_TOOLWINDOW
+                  and user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                  and rect.right > rect.left and rect.bottom > rect.top)
+        if usable and dwm is not None:
+            cloaked = wintypes.DWORD(0)
+            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+            usable = not cloaked.value
+        if usable and (h == own or not ex & 0x8):                           # WS_EX_TOPMOST
+            return h == own
+        hwnd = user32.GetWindow(hwnd, 2)                                      # GW_HWNDNEXT
+    return None
+
+
 def allow_any_foreground() -> None:
     """Let whatever GameNow starts next take the foreground (Windows otherwise refuses
     processes that were not started by the foreground app, such as games started by Steam)."""

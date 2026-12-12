@@ -97,7 +97,7 @@ Plex has a generation counter (`_plex_gen`) plus `_plex_lock` and `_plex_refresh
    - recording the quick menu combo (`_capture`);
    - quick menu open → `window.ov.onInput`;
    - website window → `WEB_BUTTONS` commands;
-   - an app in front (hidden) → `padmodes` mouse/keyboard mapper (per-item mode; defaults in `DEFAULT_PAD_MODES`) and the watch for the app ending;
+   - an app in front (hidden) → `padmodes` mouse/keyboard mapper (per-item mode; defaults in `DEFAULT_PAD_MODES`) and the watch for the app ending (for a covered Steam game, `_cover_step`);
    - otherwise `navinput.NavInput` → `window.gn.onInput`.
 4. The quick menu combo (default View+LB+RB, `settings.menu_buttons`) works everywhere.
 
@@ -156,6 +156,8 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
 Tile kinds (`config.KINDS`):
 - `BIG_PICTURE`, `STEAM`, `PROGRAM`, `WEB`, `STORE` (AppUserModelID), `TV` (YouTube TV in Edge with a TV user agent) and `URI` (Epic and other launcher links).
 
+**Steam cover (issue #24 Stage A, D-67).** `hidden` is the logical "an app is in front" state; it no longer always means the native window is hidden. After `_steam_launch_step` confirms the game window (or `_steam_ontop_step` sees it late, after a #33 time limit), `_cover_game` sets `hidden` and `_cover` (a `steamcover.Cover`: game hwnd and pid, the top-level windows that existed then, timing) but leaves the window shown and non-topmost; the page shows `gn.covered(name)`, which blocks all page input and stops painting the rest of the page (audio continues). The hidden loop calls `_cover_step`, which samples diagnostics, makes GameNow the active window once the game window has been gone for two samples and `steamcover.early_focus_decision` allows it (`_cover_early_focus`, so Windows drops the taskbar behind it; never topmost; then `allow_any_foreground`), waits for the unchanged `RunWatch` decision, restores the page underneath (`gn.covered(null)`, `gn.restored(id)`), then calls `_restore` only when `steamcover.focus_decision` says the foreground is safe. `_restore` skips `window.show()` for a covered window. `_hide` (for example from the quick menu) and `_close_auxiliary_windows` drop the cover. One timing line is logged per session (`steam return timing ...`), with offsets from the handoff and `unknown` for anything not observed.
+
 Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTube and Netflix.
 
 ## Data on disk (`%APPDATA%\GameNow-Preview`)
@@ -206,6 +208,7 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/win.py`, `system.py`, `display.py`, `audio.py`, `hotkey.py`, `telemetry.py` | Windows APIs via ctypes: XInput, Steam registry, windows/processes, SendInput, power, refresh/resolution/HDR, Core Audio, Ctrl+Alt+G recall, perf counters |
 | `gamenow/gamepads.py` | XInput + SDL3 controllers |
 | `gamenow/navinput.py`, `padmodes.py` | Pure input logic: navigation, presence, swap A/B; mouse/keyboard modes, combo labels |
+| `gamenow/steamcover.py` | Pure: the Steam cover state, return-focus rule and return timing (issue #24) |
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
 | `gamenow/podcasts.py`, `safefetch.py`, `podcast_audio.py` | Podcasts: pure OPML/RSS parsing, URL and image checks; public-address-only bounded HTTP(S); loopback audio relay for the page's player |

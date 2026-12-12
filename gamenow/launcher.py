@@ -260,6 +260,29 @@ def folder_probe(folder: str, processes: Callable[[], Iterable[dict]] = _psutil_
     return probe
 
 
+def folder_clear_probe(folder: str, processes: Callable[[], Iterable[dict]] = _psutil_processes,
+                       clock: Callable[[], float] = time.time,
+                       interval: float = PROGRAM_SCAN_INTERVAL) -> Callable[[], bool | None]:
+    """Diagnostics: True once no readable process runs from `folder`, False while one does,
+    None when the scan fails. Scans at most once per `interval`. Processes whose path cannot
+    be read are not counted, so True is not proof that the game has exited."""
+    prefix = _norm(folder) + "\\"
+    cache: dict = {"at": None, "value": None}
+
+    def probe() -> bool | None:
+        now = clock()
+        if cache["at"] is not None and now - cache["at"] < interval:
+            return cache["value"]
+        try:
+            value = not any(_norm(info.get("exe") or "").startswith(prefix) for info in processes())
+        except Exception:
+            value = None
+        cache["at"], cache["value"] = now, value
+        return value
+
+    return probe
+
+
 def steam_probe(appid: int, folder: str | None,
                 running_app_id: Callable[[], int] = win.running_app_id,
                 processes: Callable[[], Iterable[dict]] = _psutil_processes,

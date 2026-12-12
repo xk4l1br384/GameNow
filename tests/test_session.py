@@ -387,6 +387,10 @@ class SessionFlowTests(unittest.TestCase):
         self.assertIsNone(self.js_call("launchFailed"))   # the Retry prompt is closed
         self.assertFalse(self.api.window.on_top)
         self.assertIs(self.api.active_tile, fake["tile"])
+        # #24: GameNow stays behind the late game too, not hidden, so its quit shows no desktop.
+        self.assertIsNotNone(self.api._cover)
+        self.assertEqual((self.api._cover.game_hwnd, self.api._cover.game_pid), (88, 4242))
+        self.api.window.hide.assert_not_called()
         # The game quits: the usual hidden-loop return brings GameNow back on top.
         fake["running"] = False
         fake["now"] = 100.0

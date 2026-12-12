@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sys
 
-from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamstore, stock, supervision, system, updater, win
+from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamcover, steamstore, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -98,6 +98,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_front_since: float | None = None
         self._steam_front_matched = False
         self._steam_splash_lowered = False
+        self._cover: steamcover.Cover | None = None   # Steam game with GameNow left behind it
         self._steam_ontop_deferred = False   # lowered after a Steam time limit (#33)
         self._steam_covered = False   # ...and GameNow is not known to be in front
         self.active_tile: config.Tile | None = None   # the app GameNow last started
@@ -137,6 +138,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             jobs, self._web_jobs = self._web_jobs, None
             self.menu_open = self.web_mode = self._inline_menu = False
             self.watch = None
+            self._cover = None
         if jobs is not None:
             try:
                 jobs.put_nowait(None)

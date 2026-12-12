@@ -7,7 +7,7 @@ import queue
 import threading
 import time
 
-from .. import config, discovery, items, launcher, log, padmodes, stock, system, win
+from .. import config, discovery, items, launcher, log, padmodes, steamcover, stock, system, win
 from .common import (
     DEFAULT_PAD_MODES,
     DESKTOP,
@@ -179,8 +179,12 @@ class SessionMixin:
                 if self._late_game_in_front(tile, now):
                     log.write("launch: Steam game in front after the time limit; GameNow steps aside")
                     self._steam_ontop_deferred = self._steam_covered = False   # reset on return
-                    self._hide()
                     self._run_js("window.gn && window.gn.launchFailed(null)")
+                    hwnd, pid = self._steam_front_candidate or (0, 0)
+                    if hwnd:
+                        self._cover_game(tile, hwnd, pid, now)   # stay behind it, as on time (#24)
+                    else:
+                        self._hide()
                 return
             if watch.seen:
                 log.write("launch: Steam game ended after the time limit; returning to GameNow")
@@ -290,9 +294,7 @@ class SessionMixin:
             elif self._steam_front_since is None:
                 self._steam_front_since = now
             elif now - self._steam_front_since >= STEAM_WINDOW_STABLE:
-                self.launching = None
-                self._hide()
-                self._run_js("window.gn && window.gn.splash(null)")
+                self._cover_game(tile, hwnd, pid, now)
                 return
         else:
             self._steam_front_candidate = None
@@ -318,6 +320,140 @@ class SessionMixin:
                                     "GameNow could not confirm the game window. Check Steam for a prompt, "
                                     "then return or retry.")
             self._run_js(f"window.gn && window.gn.launchFailed({json.dumps(failure)})")
+
+    # --- Steam games: GameNow stays behind the game (issue #24, Stage A) -----------------
+
+    def _cover_game(self, tile: config.Tile, hwnd: int, pid: int, now: float) -> None:
+        """The confirmed Steam game is in front. Instead of hiding GameNow, leave its window
+        where it is: full screen, not always-on-top, below the game and without focus. When
+        the game closes, Windows then shows GameNow rather than the desktop."""
+        self.launching = None
+        if self._shutdown.is_set():
+            return
+        try:
+            before = frozenset(w for w, _, _ in system.top_windows())
+        except Exception:   # noqa: BLE001 (an unknown list only makes the return more careful)
+            before = frozenset()
+        try:
+            folder = launcher.steam_folder(tile.target)
+        except Exception:   # noqa: BLE001
+            folder = None
+        try:
+            appid = int(tile.target)
+        except ValueError:
+            appid = 0
+        self._cover = steamcover.Cover(
+            tile_id=self._focus_after or tile.id, name=tile.name, appid=appid,
+            game_hwnd=hwnd, game_pid=pid, before=before, timing=steamcover.Timing(now),
+            folder_clear=launcher.folder_clear_probe(str(folder)) if folder else None)
+        self.hidden = True   # in-game routing (quick menu, controller modes) is unchanged
+        if self.window is not None and self.window.on_top:
+            self.window.on_top = False   # normally already lowered by the launch screen
+            self._steam_splash_lowered = True
+        log.write("launch: Steam game in front; GameNow stays behind it")
+        self._run_js("window.gn && window.gn.splash(null); "
+                     f"window.gn && window.gn.covered && window.gn.covered({json.dumps(tile.name)})")
+
+    def _cover_step(self, now: float) -> None:
+        """While covering a Steam game (from the hidden loop, every WATCH_EVERY). The exit
+        decision is the usual RunWatch one; only what happens afterwards differs: GameNow takes
+        focus only when nothing that appeared during play is in front."""
+        cover = self._cover
+        if cover is None or self._shutdown.is_set():
+            return
+        if not cover.ended:
+            self._cover_sample(cover, now)
+            self._cover_early_focus(cover, now)
+            watch = self.watch
+            if watch is not None and not watch.poll():
+                return
+            cover.ended = True
+            cover.timing.mark("return_decision", now)
+            log.write("launch: Steam game ended; GameNow is ready")
+            # The library and the original tile come back underneath, whatever is in front.
+            self._run_js("window.gn && window.gn.covered && window.gn.covered(null); "
+                         f"window.gn && window.gn.restored({json.dumps(cover.tile_id)})")
+            cover.timing.mark("page_restored", now)
+        fg_hwnd, fg_pid, _ = system.foreground()
+        fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
+        safe, reason = steamcover.focus_decision(fg_hwnd, fg_pid, fg_class, self._pids(), cover, now)
+        if safe:
+            log.write(f"launch: returning to GameNow ({reason})")
+            self._restore()
+        elif reason != cover.waiting_reason:
+            cover.waiting_reason = reason
+            log.write(f"launch: GameNow is ready underneath ({reason}); recall brings it forward")
+
+    def _cover_early_focus(self, cover: steamcover.Cover, now: float) -> None:
+        """Windows keeps the always-on-top taskbar above a full-screen window unless that
+        window is active. Once the game window has stayed gone for EARLY_FOCUS_STREAK samples,
+        and nothing that appeared during play is in front, make GameNow the active window
+        (still not always-on-top, page input still blocked), then let any app take the
+        foreground back. If the game shows a window again, follow it and allow this again."""
+        try:
+            fg_hwnd, fg_pid, _ = system.foreground()
+            if fg_pid and fg_pid == cover.game_pid and fg_hwnd:
+                cover.game_hwnd = fg_hwnd   # the game recreated or re-showed its window
+                cover.activated = False
+                cover.lost_streak = 0
+                return
+            state = system.window_state(cover.game_hwnd)
+            cover.lost_streak = cover.lost_streak + 1 if state in ("gone", "hidden") else 0
+            if cover.activated or cover.lost_streak < steamcover.EARLY_FOCUS_STREAK:
+                return
+            fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
+            ok, reason = steamcover.early_focus_decision(fg_hwnd, fg_pid, fg_class, self._pids(), cover)
+            if not ok:
+                if reason != cover.waiting_reason:
+                    cover.waiting_reason = reason
+                    log.write(f"launch: game window gone; GameNow stays inactive ({reason})")
+                return
+            cover.activated = True
+            if not (fg_pid and fg_pid in self._pids()):
+                system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+            system.allow_any_foreground()   # the game or Steam may still take the front
+            cover.timing.mark("early_focus", now)
+            log.write(f"launch: game window gone; GameNow took focus so the taskbar stays hidden ({reason})")
+        except Exception as exc:   # noqa: BLE001 (coverage is best effort; the return still works)
+            log.write(f"launch: could not activate GameNow early: {type(exc).__name__}")
+
+    def _cover_sample(self, cover: steamcover.Cover, now: float) -> None:
+        """Diagnostics only: when each exit signal was first seen. Cheap window checks while
+        the game runs; the rest only after its window is gone. Never changes the decision."""
+        if now - cover.timing.start > steamcover.DIAG_SAMPLE_LIMIT:
+            return
+        try:
+            lost = system.window_state(cover.game_hwnd) in ("gone", "hidden")
+            if lost and not cover._window_was_lost:
+                cover.window_lost_count += 1
+                cover.timing.mark("window_lost", now)
+            cover._window_was_lost = lost
+            if cover.timing.get("window_lost") is None:
+                return
+            if cover.timing.get("coverage_confirmed") is None and system.top_of_screen(self._hwnd(LAUNCHER_TITLE)):
+                cover.timing.mark("coverage_confirmed", now)
+            if cover.timing.get("process_exit") is None and system.pid_state(cover.game_pid) is False:
+                cover.timing.mark("process_exit", now)
+            if cover.timing.get("steam_flag_clear") is None and cover.appid and win.running_app_id() != cover.appid:
+                cover.timing.mark("steam_flag_clear", now)
+            if (cover.folder_clear is not None and cover.timing.get("folder_clear") is None
+                    and cover.folder_clear() is True):
+                cover.timing.mark("folder_clear", now)
+        except Exception as exc:   # noqa: BLE001 (diagnostics must never break the session)
+            log.write(f"launch: return timing sample failed: {type(exc).__name__}")
+
+    def _cover_finish(self, cover: steamcover.Cover) -> None:
+        """After the return: note focus and coverage, then log the timing once."""
+        now = time.monotonic()
+        try:
+            _, fg_pid, _ = system.foreground()
+            if fg_pid and fg_pid in self._pids():
+                cover.timing.mark("focused", now)
+            if cover.timing.get("coverage_confirmed") is None and system.top_of_screen(self._hwnd(LAUNCHER_TITLE)):
+                cover.timing.mark("coverage_confirmed", now)
+        except Exception:   # noqa: BLE001
+            pass
+        log.write(f"{cover.timing.summary()}; game window lost {cover.window_lost_count} time(s)")
 
     def _end_splash(self) -> None:
         self.launching = None
@@ -508,6 +644,7 @@ class SessionMixin:
     def _hide(self) -> None:
         if self._shutdown.is_set():
             return
+        self._cover = None   # hidden for real now: the normal RunWatch return applies
         self.hidden = True
         if self.window is not None:
             self.window.hide()
@@ -515,6 +652,7 @@ class SessionMixin:
     def _restore(self) -> None:
         if self._shutdown.is_set():
             return
+        cover, self._cover = self._cover, None
         focus, self._focus_after = self._focus_after, None
         if self.watch is not None and self.active_tile is not None:
             self._record_play(self.active_tile.id, self.watch.played)
@@ -524,12 +662,19 @@ class SessionMixin:
         self.active_tile = None
         self._reset_steam_splash_order()
         if self.window is not None:
-            self.window.show()
+            if cover is None:
+                self.window.show()   # a covering window is already shown; showing it again is not needed
             # Windows keeps the last app in front unless GameNow insists.
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
-            # Reload, then select the tile the app was started from.
-            self._run_js("window.gn && window.gn.splash(null); "
-                         f"window.gn && window.gn.restored({json.dumps(focus)})")
+            if cover is not None and cover.ended:
+                pass   # the page already came back underneath with the tile selected
+            else:
+                # Reload, then select the tile the app was started from.
+                self._run_js("window.gn && window.gn.splash(null); "
+                             "window.gn && window.gn.covered && window.gn.covered(null); "
+                             f"window.gn && window.gn.restored({json.dumps(focus)})")
+        if cover is not None:
+            self._cover_finish(cover)
         def refresh_library():
             self._load_steam_history()
             if self._start_threads:
