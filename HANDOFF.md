@@ -2,6 +2,12 @@
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
+## Issue #23 podcast player (candidate PR)
+
+Branch `claude/project-thread-iwjblo` from `ui-obsidian-chatgpt` at `090b11a436902bfa33250721ab8218fdf01895b0`. First slice per the issue: public RSS feeds, one-time OPML import, GameNow's own player in the launcher page, Prism podcast controls, local resume, checked artwork with a stable fallback. Ported selectively from historical build-83 (`a5e515a` player and Prism controls, `b4358bd` artwork fallback and image-error handling); the Pocket Casts API, sign-in and global autoplay setting were not ported. Design in [ARCHITECTURE.md](ARCHITECTURE.md#podcasts-issue-23), decisions D-63 to D-65.
+
+Linux: full Python suite and Node suite pass (counts on the PR). Headless Chromium with a real `Api` behind a fake bridge: import, refresh, artwork fallback for 404/malformed/slow pictures, play through the loopback relay, Prism pause/volume, at 1280×720 with normal and Larger text, Light and high contrast. Headless Chromium allowed `play()` from a script; that says nothing about WebView2's autoplay policy. Not run: Windows, WebView2, controller, TV. Next: Dotto review, Windows CI on the PR, then the owner's playtest using the two podcast items in [VALIDATION.md](VALIDATION.md).
+
 ## Issue #11 local pilot
 
 On GAMENOW-DEV, branch `pilot/issue-11-surprise-me` at base `3ae113ccbbb5b45fada5d4188a701be8363aa3bb` has a local change for review. The Games tile payload exposes `installationMissing`. Home's Surprise Me picker excludes a title while that flag is true and includes it again when detection recovers.

@@ -46,6 +46,7 @@ Supervisor, safe mode, production update and rollback implementations remain in 
 | SettingsMixin | `settings_actions.py` | `_run_action` for `action:*` ids, startup/shell entries, updates, safe-mode actions |
 | InputMixin | `inputloop.py` | The controller loop (see below) |
 | QuickMenuMixin | `quickmenu.py` | Quick menu items and actions, display/sound hardware, switcher, media keys |
+| PodcastMixin | `podcastsvc.py` | Podcast subscriptions (OPML import), feed/artwork refresh thread, playback session, Prism podcast controls |
 | PlexMixin | `plexsvc.py` | Plex link (PIN), Continue Watching / Watchlist / Recently Added, web-player sign-in |
 | RemoteMixin | `remotesvc.py` | Phone remote server and pairing |
 | StorageMixin, CapturesMixin | `storage.py` | Storage screen; Captures list, screenshots |
@@ -72,6 +73,7 @@ Started in `Api.on_started` / `_deferred_start` (skipped when `start_threads=Fal
 - **input loop:** controller polling; also drives the quick menu, websites and mouse mode;
 - **icon worker** and **art worker**;
 - **Plex loop**;
+- **podcast refresh** (at start, hourly, and on demand) and, once something plays, the **podcast audio relay** (127.0.0.1 only);
 - **co-op check** and **notice watcher** (every 30 s);
 - **startup update check**;
 - **remote server**, when enabled;
@@ -163,6 +165,7 @@ Stock tiles (`stock.py`) are Steam Big Picture, Plex HTPC, YouTube Music, YouTub
 | `config.json` | Tiles, settings, per-item state (`items`), play log. Schema `SCHEMA_VERSION = 4`. Older files are copied to `config.v<N>.json` before upgrading. |
 | `config.bak.json` | Last good copy; written only from a file that parsed. A damaged file is quarantined as `.corrupt-<ts>` and the backup used (`config.open_config` → `Loaded(status ok/new/restored/reset)`). |
 | `profiles.json`, `profiles\<id>\config.json` | Profiles. The first profile is the root `config.json`. `profiles.data_dir()` maps any profile back to the shared folder. |
+| `podcasts.json`, `podcast_cache.json`, `podcast_art\` | Per profile. Subscriptions and local listening progress; last good feed results; checked podcast pictures (`<feed id>.<type>`). Removing the podcast list clears all three. |
 | `plex.json`, `plex_art\` | Per profile (sits next to that profile's config). Tokens are DPAPI-sealed. |
 | `steam_store.json` | Shared within the current isolated build via `Api.data_dir`. |
 | `steamgriddb_key.txt`, `art\`, `webview\`, `edge-tv\`, `edge-apps\<id>\`, `boot.mp4`, `gamenow.log` | Shared. |
@@ -205,6 +208,7 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/navinput.py`, `padmodes.py` | Pure input logic: navigation, presence, swap A/B; mouse/keyboard modes, combo labels |
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
+| `gamenow/podcasts.py`, `safefetch.py`, `podcast_audio.py` | Podcasts: pure OPML/RSS parsing, URL and image checks; public-address-only bounded HTTP(S); loopback audio relay for the page's player |
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
@@ -221,3 +225,12 @@ Home and Settings retain DOM references to the focused item; Home updates only o
 Media is a frontend projection (`nav.mediaShelves`) of expanded Home shelves. `nav.shelvesFor` selects the view, while Home and Media share a single shelf renderer. Backend sections, provider state, universal search and launch contracts remain unchanged.
 
 Control Centre uses a pure category projection (`ccgrid.dockGroups`) of the existing quick-menu contract. The native window uses `system.dock_bottom`/`place_bottom`; no separate overlay process or injection. The dock and panel are distinct focus zones. CI release publication is a dependent job with contents:write; the Windows build retains read-only permissions.
+
+## Podcasts (issue #23)
+
+- **Data flow.** Media → Podcasts is `state().podcasts`, a shelf built by `PodcastMixin._podcast_shelf` (episode cards `pod:<episode id>`, plus `action:podcasts-*` cards). `nav.mediaShelves` adds it after Music; Home never shows it.
+- **Import.** `action:podcasts-setup` lists `.opml` files (top level of Downloads, Documents, Desktop; at most 20, 1 MB each). The page sends back the list number; Python rechecks path, size and time before reading.
+- **Refresh.** One thread fetches each feed through `safefetch.fetch` and `podcasts.parse_feed`, keeps the last good result when a feed fails, then fetches missing artwork. Only pictures whose bytes check out are written to `podcast_art\`; cards get a `file:` URL for those and `icon: null` otherwise.
+- **Playback.** `activate("pod:<id>")` returns `{"podcast": {session, src, title, show, art, position, duration, volume}}`. `src` is the audio relay's `http://127.0.0.1:<port>/a/<token>`; the relay serves only the current token, passes through Range requests and audio content types only, and checks the Host header. The page reports `PageApi.podcast_status({session, state, position, duration, seekable})`; stale sessions are ignored. Progress is saved on pause, at the end and every 15 s.
+- **Prism.** `menu_state` adds a `podcast` item while a session exists; `ccgrid.dockGroups` gives it its own group. `menu_action("podcast", toggle|back|fwd|vol-up|vol-down|mute|stop)` runs `window.gn.podcast(cmd, {session, ...})` in the launcher page. It never calls media keys or Core Audio.
+- **Exit.** The audio stops with the launcher page; `on_launcher_closed` shuts the relay down.

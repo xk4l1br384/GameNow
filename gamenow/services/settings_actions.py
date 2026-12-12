@@ -18,6 +18,8 @@ class SettingsMixin:
     def _run_action(self, action: str) -> dict:
         if preview_mode.blocked_setting(action):
             return {"message": "Unavailable in this independent build.", "refresh": False}
+        if action.startswith("podcasts-"):
+            return self._podcast_action(action)
         if action == "restorehidden":
             if not self.settings["hidden_games"]:
                 return {"message": "No hidden items."}

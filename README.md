@@ -188,6 +188,17 @@ starts the normal desktop when you need it. Turning the setting off restores the
 the next sign-in. If GameNow ever fails to start: press Ctrl+Alt+Delete, open Task Manager, choose
 *Run new task* and type `explorer`.
 
+### Podcasts
+
+Media → Podcasts plays podcasts inside GameNow, and they keep playing while you play a game.
+
+1. In Pocket Casts (or another podcast app), export your podcasts as an OPML file and save it to Downloads, Documents or Desktop on this PC.
+2. In GameNow, go to Media → Podcasts → Set up podcasts and choose the file. This copies your podcast list only; nothing is signed in.
+3. Pick an episode and press A. Press A on it again to pause.
+4. Open the Control Centre and choose Podcast to skip back 10 s, pause, skip forward 30 s, change the podcast's own volume, or stop. Your game's sound and the Windows volume don't change.
+
+GameNow remembers where you stopped each episode on this PC. It doesn't sync with Pocket Casts on your phone yet.
+
 ## Limitations and things to check on your PC
 
 The full, current list is in `KNOWN_ISSUES.md`. The main points:

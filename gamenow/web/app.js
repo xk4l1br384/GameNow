@@ -52,6 +52,10 @@
     youtubetv: '<rect x="2.5" y="5" width="19" height="13" rx="3"/><path d="m10 8.5 5 3-5 3z"/><path d="M8 21h8"/>',
     systems: '<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 12.5h3M8.5 11v3M15 11.5h.01M17 13.5h.01M8 7V4h8v3"/>',
     mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
+    podcast: '<circle cx="12" cy="11" r="2.5"/><path d="M8.5 14.5a5 5 0 1 1 7 0M5.8 17.2a8.8 8.8 0 1 1 12.4 0"/><path d="M12 13.5V21"/>',
+    'podcasts-setup': '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
+    'podcasts-shows': '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+    'podcasts-refresh': '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
     dynamicbg: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15c4-4 7-5 10-2s5 2 8-1"/><circle cx="16" cy="9" r="1.5"/>',
   };
 
@@ -199,7 +203,7 @@
       const fresh = await bridge().state();
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
-      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves);
+      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves, fresh.podcasts);
       // A presentation-only section: keep the Python library contract and search unchanged.
       fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media' : id });
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
@@ -507,8 +511,13 @@
 
   function runEffect(e) {
     if (e.type === 'activate') {
+      // The episode already loaded: A pauses or resumes it here, without asking Python again.
+      if (pod && e.id === pod.card) return podToggle();
       bridge().activate(e.id).then((r) => {
         if (r.splash) return splash(r.splash);
+        if (r.podcast) return podLoad(r.podcast, e.id);
+        if (r.open === 'podcasts') return openPodList(r);
+        if (r.open === 'podsetup') return openPodSetup(r);
         if (r.failed) return launchFailed(r.failed);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
@@ -651,6 +660,10 @@
     if (!cur) return 'Select';
     if (cur.kind === 'tile') return cur.category === 'game' ? 'Play' : 'Launch';
     if (cur.kind === 'plex') return cur.progress > 0 ? 'Resume' : cur.local === false ? 'Open' : 'Play';
+    if (cur.kind === 'podcast') {
+      if (pod && pod.card === cur.id) return player.paused ? 'Resume' : 'Pause';
+      return cur.progress > 0 ? 'Resume' : 'Play';
+    }
     if (st.section === 'settings') {
       const on = typeof cur.toggle === 'boolean' ? cur.toggle : cur.subtitle === 'On' ? true : cur.subtitle === 'Off' ? false : null;
       return on === null ? 'Select' : on ? 'Turn off' : 'Turn on';
@@ -716,6 +729,13 @@
     const stockLogo = cur && (NAV.isShelfSection(st.section) || st.section === 'apps') &&
       ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
     box.classList.toggle('stock-brand', Boolean(stockLogo));
+    box.classList.toggle('pod-art', Boolean(cur && cur.kind === 'podcast'));
+    if (cur && cur.kind === 'podcast') {
+      box.hidden = false;
+      const html = podArt(cur.icon, cur.show || cur.name);
+      if (box.innerHTML !== html) box.innerHTML = html;
+      return;
+    }
     if (!cur || (!stockLogo && cur.kind !== 'action')) { box.hidden = true; return; }
     box.hidden = false;
     const svg = ACTION_ICONS[String(cur.id).replace(/^action:/, '')];
@@ -729,6 +749,7 @@
   // program icons are centred; anything without art shows its initials. Nothing is stretched.
   function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
+    if (it.kind === 'podcast') return podCardArt(it);
     const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
       ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
@@ -1043,7 +1064,9 @@
   }
 
   function initials(name) {
-    return String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+    // First letters of the first two words, skipping symbols ("Signal & Noise" gives "SN").
+    return String(name || '').split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2)
+      .map((w) => w[0]).join('').toUpperCase() || '?';
   }
 
   function emptyTitle(section) {
@@ -2212,6 +2235,11 @@
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
     if (modal.kind === 'profiles') return [['updown', 'Choose'], ['a', 'Switch'], ['x', 'Remove'], ['b', 'Close']];
     if (modal.kind === 'captures') return modal.items.length ? [['updown', 'Choose'], ['a', 'View'], ['b', 'Close']] : [['b', 'Close']];
+    if (modal.kind === 'podcasts') {
+      const back = modal.view === 'episodes' && modal.shows ? 'Back' : 'Close';
+      return modal.items.length ? [['updown', 'Choose'], ['a', modal.view === 'shows' ? 'Episodes' : 'Play'], ['b', back]] : [['b', back]];
+    }
+    if (modal.kind === 'podsetup') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
@@ -2273,6 +2301,10 @@
       body = renderBluetooth();
     } else if (modal.kind === 'captures') {
       body = renderCaptures();
+    } else if (modal.kind === 'podcasts') {
+      body = renderPodList();
+    } else if (modal.kind === 'podsetup') {
+      body = renderPodSetup();
     } else if (modal.kind === 'profiles') {
       body = renderProfiles();
     } else if (modal.kind === 'remote') {
@@ -2295,7 +2327,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick');
+    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -2323,6 +2355,10 @@
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
+        if (modal.kind === 'podcasts' || modal.kind === 'podsetup') {
+          modal.index = modal.choice;
+          return modal.kind === 'podcasts' ? handlePodList('a') : handlePodSetup('a');
+        }
         activateModal();
       });
     });
@@ -2349,6 +2385,8 @@
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
+    if (modal.kind === 'podcasts') return handlePodList(name);
+    if (modal.kind === 'podsetup') return handlePodSetup(name);
     if (modal.kind === 'profiles') return handleProfiles(name);
     if (modal.kind === 'pick') return handlePick(name);
     if (modal.kind === 'remote') return handleRemote(name);
@@ -2403,6 +2441,216 @@
   }
 
   // Every controller gone (shown until one is back; the phone remote and keyboard still work).
+  // --- Podcasts: GameNow's own player ----------------------------------------------------
+  // The audio plays here, in the launcher page, so it carries on while a game is in front.
+  // Python decides what plays: the page names an episode card it was shown and gets back a
+  // session id and a loopback address (never the podcast's own address). Every report and
+  // every command carries the session id, so nothing for an older episode can act on this one.
+  // The volume is the player's own; Windows' volume and media keys are never used.
+  const player = new Audio();
+  player.preload = 'auto';
+  let pod = null;          // { session, card, title, show, art, position, duration }
+  let podReportAt = 0;
+
+  function podReport(state) {
+    if (!pod || !window.pywebview || !bridge().podcast_status) return;
+    podReportAt = Date.now();
+    const seekable = player.seekable && player.seekable.length > 0 && Number.isFinite(player.duration);
+    bridge().podcast_status({ session: pod.session, state, position: player.currentTime || 0,
+      duration: Number.isFinite(player.duration) ? player.duration : (pod.duration || 0), seekable }).catch(() => {});
+  }
+
+  function podLoad(info, card) {
+    pod = { ...info, card };
+    player.src = info.src;
+    player.volume = Math.max(0, Math.min(1, (Number(info.volume) || 0) / 100));
+    const start = Number(info.position) || 0;
+    player.addEventListener('loadedmetadata', () => {
+      if (start > 0 && (!Number.isFinite(player.duration) || start < player.duration - 15)) {
+        try { player.currentTime = start; } catch (e) { /* not seekable: start from the top */ }
+      }
+    }, { once: true });
+    player.load();
+    podStart();
+    renderNowPlaying();
+    render();
+  }
+
+  // play() can be refused when the web view does not count the press as a user action
+  // (autoplay policy). That is reported, not worked around: the owner's playtest decides.
+  function podStart() {
+    const session = pod && pod.session;
+    player.play().catch((err) => {
+      if (!pod || pod.session !== session) return;
+      if (err && err.name === 'NotAllowedError') {
+        podReport('blocked');
+        toast('Audio could not start from the controller. Press Enter or click to play.');
+      } else podFailed();
+      renderNowPlaying();
+      render();
+    });
+  }
+
+  function podToggle() {
+    if (!pod) return;
+    if (player.paused) podStart(); else player.pause();
+  }
+
+  function podFailed() {
+    if (!pod) return;
+    podReport('error');
+    toast("That episode can't be played right now. Check the network, or try another one.");
+    renderNowPlaying();
+  }
+
+  player.addEventListener('play', () => { podReport('playing'); renderNowPlaying(); render(); });
+  player.addEventListener('pause', () => {
+    if (!player.ended) podReport('paused');   // the end is reported once, as 'ended'
+    renderNowPlaying();
+    render();
+  });
+  player.addEventListener('ended', () => { podReport('ended'); renderNowPlaying(); render(); });
+  // Whether skipping works is known once the stream has loaded: tell Python (and Prism) then.
+  player.addEventListener('canplay', () => podReport(player.paused ? 'paused' : 'playing'));
+  player.addEventListener('error', () => { if (pod && player.getAttribute('src')) podFailed(); });
+  player.addEventListener('timeupdate', () => {
+    if (!player.paused && Date.now() - podReportAt > 15000) podReport('playing');
+  });
+
+  // Commands from Python (Prism). Each names its session; anything else is ignored.
+  function podCommand(cmd, arg) {
+    if (!pod || !arg || arg.session !== pod.session) return false;
+    if (cmd === 'toggle') podToggle();
+    else if (cmd === 'seek') {
+      if (!(player.seekable && player.seekable.length)) return false;
+      const end = Number.isFinite(player.duration) ? player.duration : Infinity;
+      player.currentTime = Math.max(0, Math.min(end, player.currentTime + (Number(arg.seconds) || 0)));
+      podReport(player.paused ? 'paused' : 'playing');
+    } else if (cmd === 'volume') player.volume = Math.max(0, Math.min(1, Number(arg.volume) / 100 || 0));
+    else if (cmd === 'stop') {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      pod = null;
+      renderNowPlaying();
+      render();
+    } else return false;
+    return true;
+  }
+
+  // Podcast artwork: Python only sends pictures it downloaded and checked. Without one (or if
+  // it still fails to load) the same square shows the podcast's initials, so nothing jumps.
+  function podArt(src, name) {
+    const letters = esc(initials(name));
+    return `<span class="pod-square" data-initials="${letters}">` +
+      (src ? `<img src="${esc(src)}" alt="" decoding="async">` : `<span class="glyph">${letters}</span>`) + '</span>';
+  }
+
+  function podCardArt(it) {
+    const playing = pod && pod.card === it.id
+      ? `<span class="np-badge">${player.paused ? 'Paused' : '<i></i><i></i><i></i> Playing'}</span>` : '';
+    const bar = it.progress > 0
+      ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '';
+    const back = it.icon ? `<img class="backdrop" src="${esc(it.icon)}" alt="" decoding="async">` : '';
+    return `<div class="art podart">${back}${podArt(it.icon, it.show || it.name)}${playing}${bar}</div>`;
+  }
+
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const square = img.closest('.pod-square[data-initials]');
+    if (square) {
+      square.innerHTML = `<span class="glyph">${esc(square.dataset.initials)}</span>`;
+      const art = square.closest('.podart');
+      if (art) art.querySelectorAll('img.backdrop').forEach((b) => b.remove());
+    } else if (img.closest('#hudPod') || img.classList.contains('backdrop')) img.remove();
+  }, true);
+
+  // What is playing, in the top bar.
+  function renderNowPlaying() {
+    const box = $('hudPod');
+    if (!box) return;
+    if (!pod) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    const state = player.ended ? 'Finished' : player.paused ? 'Paused' : '';
+    const html = `${pod.art ? `<img src="${esc(pod.art)}" alt="">` : ''}<span class="np-title">${esc(pod.title)}</span>` +
+      (state ? `<span class="np-state">${state}</span>` : '<span class="np-eq" aria-label="Playing"><i></i><i></i><i></i></span>');
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  // All podcasts, then one podcast's episodes (B goes back to the list).
+  function openPodList(r) {
+    const shows = modal && modal.kind === 'podcasts' && modal.view === 'shows' ? modal : null;
+    modal = { kind: 'podcasts', view: r.view, title: r.title, items: r.items || [], index: 0, shows };
+    renderModal();
+  }
+
+  function renderPodList() {
+    const rows = modal.items.map((x, i) =>
+      `<button type="button" data-choice="${i}" class="picker-item result${modal.index === i ? ' focus' : ''}">` +
+      `<span class="result-art" style="--c:${esc(x.color || '#f43e37')}">${podArt(x.icon, x.show || x.name)}</span>` +
+      `<span class="picker-name">${esc(x.name)}</span><span class="picker-folder">${esc(modal.view === 'shows' ? x.subtitle : String(x.subtitle || '').split(' · ').slice(1).join(' · '))}</span></button>`).join('')
+      || `<p class="picker-empty">${modal.view === 'shows' ? 'No podcasts yet.' : 'No episodes yet. Try again in a moment.'}</p>`;
+    return `<h3>${esc(modal.title)}</h3><div class="picker-list">${rows}</div>`;
+  }
+
+  function handlePodList(name) {
+    const n = modal.items.length;
+    if (name === 'b') {
+      if (modal.view === 'episodes' && modal.shows) { modal = modal.shows; return renderModal(); }
+      return closeModal();
+    }
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(n - 1, modal.index + 1);
+    else if (name === 'a' && n) {
+      const id = modal.items[modal.index].id;
+      if (modal.view === 'episodes') closeModal();
+      return runEffect({ type: 'activate', id });
+    } else return;
+    renderModal();
+  }
+
+  // Importing a podcast list (OPML), checking for episodes, removing the list.
+  function openPodSetup(r) {
+    modal = { kind: 'podsetup', files: r.files || [], feeds: r.feeds || 0, index: 0 };
+    renderModal();
+  }
+
+  function podSetupEntries() {
+    const entries = modal.files.map((f) => ({ id: `action:podcasts-import:${f.n}`, label: f.name, value: [f.folder, f.when].filter(Boolean).join(' · ') }));
+    if (modal.feeds) {
+      entries.push({ id: 'action:podcasts-refresh', label: 'Check for new episodes' });
+      entries.push({ id: 'action:podcasts-clear', label: 'Remove podcast list', danger: true });
+    }
+    entries.push({ id: '', label: 'Close' });
+    return entries;
+  }
+
+  function renderPodSetup() {
+    const rows = podSetupEntries().map((en, i) =>
+      `<button type="button" data-choice="${i}" class="option${en.danger ? ' danger' : ''}${modal.index === i ? ' focus' : ''}">` +
+      `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`).join('');
+    const intro = modal.files.length
+      ? 'Choose the podcast list (OPML) to import. Your podcasts are added to this profile; nothing is signed in.'
+      : 'No podcast list found. In Pocket Casts, export your podcasts (OPML) and save the file to Downloads, Documents or Desktop on this PC, then open this again.';
+    const count = modal.feeds ? ` You follow ${modal.feeds} podcast${modal.feeds === 1 ? '' : 's'}.` : '';
+    return `<h3>Podcast list</h3><p>${esc(intro + count)}</p><div class="options">${rows}</div>`;
+  }
+
+  function handlePodSetup(name) {
+    const entries = podSetupEntries();
+    if (name === 'b') return closeModal();
+    if (name === 'up') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'down') modal.index = Math.min(entries.length - 1, modal.index + 1);
+    else if (name === 'a') {
+      const en = entries[modal.index];
+      closeModal();
+      if (en && en.id) runEffect({ type: 'activate', id: en.id });
+      return;
+    } else return;
+    renderModal();
+  }
+
   function padPresence(lost) {
     $('padLost').classList.toggle('hidden', !lost);
     if (!lost) toast('Controller connected');
@@ -2422,6 +2670,7 @@
     remoteText,
     remoteLaunch,
     padPresence,
+    podcast: (cmd, arg) => podCommand(cmd, arg),
     menuActivity: () => { wake(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
