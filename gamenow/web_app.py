@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, log, preview_mode, supervision, system, updater, win
+from . import buildmeta, config, log, preview_mode, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .api import Api, MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.common import (  # noqa: F401  (re-exported)
@@ -73,13 +73,14 @@ def self_test(report: Path) -> int:
         check(f"import {mod.name}", lambda m=mod.name: importlib.import_module(m) and True)
     check("import webview", lambda: importlib.import_module("webview") and True)
     check("import psutil", lambda: importlib.import_module("psutil") and True)
-    for name in ("index.html", "app.js", "nav.js", "osk.js", "search.js", "pick.js", "escape.js", "style.css",
+    for name in ("index.html", "app.js", "nav.js", "osk.js", "search.js", "pick.js", "escape.js", "buildinfo.js", "style.css",
                  "menu.html", "menu.js", "menu.css", "prism.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
             check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview")
             check("no bundled supervisor", lambda: supervision.bundled() is None)
+            check("build stamp", _build_stamp_check)
             check("independent installation protections", lambda: all(preview_mode.blocked_setting(a) for a in
                    ("shell-confirm", "update", "startup", "remote-on", "profile-switch:x")))
             check("interactive system controls enabled", lambda: all(not preview_mode.blocked_menu(a) for a in
@@ -91,8 +92,17 @@ def self_test(report: Path) -> int:
     check("DPAPI round trip", lambda: secret.reveal(secret.protect("self-test")) == "self-test")
     check("config round trip", _config_round_trip)
     ok = all(r["ok"] for r in results.values())
-    report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "results": results}, indent=2), encoding="utf-8")
+    report.write_text(json.dumps({"ok": ok, "build": BUILD_ID, "buildInfo": buildmeta.describe(),
+                                  "results": results}, indent=2), encoding="utf-8")
     return 0 if ok else 1
+
+
+def _build_stamp_check():
+    """A packaged preview must carry the build number and build time it shows under the logo."""
+    info = buildmeta.describe()
+    if not (info["number"] and info["commit"] and info["time"]):
+        raise ValueError(f"incomplete stamp: {info}")
+    return True
 
 
 def _sdl_check():

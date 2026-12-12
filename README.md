@@ -249,6 +249,8 @@ Starting with the renamed previews, download `GameNow-Obsidian-Preview.exe` from
 
 The preview keeps the same data folder to retain imported games and settings. Close any other GameNow build before opening it. Home's right-side vertical rail shows the active shelf and moves with Up/Down; no rail for zero or one shelf.
 
+**Build number:** the line under the GameNow logo names the build you are running and when it was built, for example "Build 142 · Dec 12, 2026, 10:40 AM EST". The same number is in the release notes. Quote it in bug reports.
+
 **Media tab:** between Games and Apps. Streaming services, music and available Plex shelves are grouped in stable order; Up/Down switches shelves. The complete Apps library remains available and no accounts or library items are duplicated. This is a media discovery/launch view, not a replacement streaming player.
 
 **Prism Control Centre:** the bottom dock is grouped by available controls. Left/Right chooses a category, A or Up enters its panel, Down at the bottom or Back returns to the dock, and Back from the dock dismisses the menu. Volume uses Left/Right within its panel. The independent build enables existing system controls, with hardware-dependent availability and confirmation prompts. These are preview-only prereleases and manual downloads; they never become the production latest release.

@@ -5,6 +5,7 @@ import json
 import time
 
 from .. import (
+    buildmeta,
     config,
     discovery,
     griddb,
@@ -57,6 +58,7 @@ class LibraryMixin:
             "gameScanFolder": self.settings["game_scan_folder"],
             "theme": self.settings["theme"],
             "preview": preview_mode.ENABLED,
+            "build": buildmeta.describe(),
             "dynamicBg": self.settings["dynamic_bg"],
             "accent": self.settings["accent"], "glow": self.settings["glow"],
             "bgIntensity": self.settings["bg_intensity"], "artFit": self.settings["art_fit"],
