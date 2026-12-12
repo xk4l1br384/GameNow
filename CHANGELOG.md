@@ -5,6 +5,7 @@ Current delivery entries are newest first. Historical release names are retained
 ## Unreleased
 
 - Keep the GameNow launch screen visible during Steam game startup until the selected game has a stable foreground window. Back and timeout leave GameNow visible without closing the game.
+- Built-in podcast player (issue #23, first slice). Media → Podcasts lists new and in-progress episodes from public RSS feeds. Import your list once from an OPML export (for example Pocket Casts' "Export podcasts") saved to Downloads, Documents or Desktop. Episodes play inside GameNow, keep going while a game is in front, and resume where you left off. Prism gets a Podcast group: back 10 s, play/pause, forward 30 s (hidden when the stream can't skip), a podcast-only volume and Stop. Podcast commands never use Windows media keys or the Windows/game volume. Artwork is downloaded and checked by GameNow; missing, 404, malformed, oversized or slow pictures show the podcast's initials in the same square, so nothing jumps. Feeds, artwork and audio are fetched only from public internet addresses with bounded size, time and redirects. No Pocket Casts sign-in, private API, Up Next or cross-device sync in this slice. Not yet tried on Windows, WebView2 or a controller.
 
 - Surprise Me skips games whose installation was last reported missing. Games with unknown status stay eligible, and rediscovered games return to the picker.
 

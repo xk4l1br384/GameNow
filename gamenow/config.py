@@ -164,6 +164,7 @@ DEFAULT_SETTINGS = {
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,
     "youtube_tv": True,        # YouTube opens its TV interface (Edge); off: the regular site      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
+    "podcast_volume": 80,      # the podcast player's own volume (0-100); not Windows' volume
     "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
     # Accessibility
     "text_size": "normal",     # TEXT_SIZES: scales all launcher text
@@ -226,6 +227,9 @@ def settings_from(data) -> dict:
     if isinstance(stored.get("mouse"), dict):
         from .padmodes import mouse_prefs   # padmodes imports win only; no cycle with config
         settings["mouse"] = mouse_prefs(stored["mouse"])
+    volume = stored.get("podcast_volume")
+    if isinstance(volume, int) and not isinstance(volume, bool) and 0 <= volume <= 100:
+        settings["podcast_volume"] = volume
     if stored.get("idle_screen") in IDLE_SCREENS:
         settings["idle_screen"] = stored["idle_screen"]
     if stored.get("dim_minutes") in DIM_CHOICES:

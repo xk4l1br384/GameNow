@@ -86,3 +86,6 @@ body.prism-native {margin:0;background:#0b1018;overflow:hidden;}
 #prism-hud[data-contrast="high"] .cc-cell,#prism-hud[data-contrast="high"] .dock-item{border-color:#fff;}
 #prism-hud[data-demo="yes"] .prism-stack{bottom:max(12px,3.7vh);}
 
+#prism-hud .pod-readout img,#prism-hud .pod-readout .pod-icon{flex:none;width:calc(64 * var(--u));height:calc(64 * var(--u));min-width:40px;min-height:40px;border-radius:calc(10 * var(--u));object-fit:cover;display:grid;place-items:center;background:var(--hud-tile);}
+#prism-hud .pod-readout .pod-icon svg{width:55%;height:55%;}
+#prism-hud .pod-readout b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

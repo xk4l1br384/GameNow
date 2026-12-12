@@ -29,6 +29,10 @@ class SessionMixin:
             return {"refresh": False}
         if item_id.startswith("action:"):
             return self._run_action(item_id.split(":", 1)[1])
+        if item_id.startswith("pod:"):
+            return self._pod_play(item_id)
+        if item_id.startswith("pods:"):
+            return self._pod_show(item_id)
         if item_id.startswith(("plex:", "plexw:", "plexr:")):
             if self.launching is not None or self.hidden:
                 return {"refresh": False}
