@@ -48,6 +48,66 @@ def set_dpi_aware() -> None:
         pass
 
 
+class _ShellExecuteInfo(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
+                ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+                ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
+                ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+                ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+
+class ShellProcess:
+    """A process started by shell_start, held by its handle (so its PID can't be reused while
+    held). poll() is None while it runs, as with subprocess.Popen."""
+
+    def __init__(self, handle: int, pid: int) -> None:
+        self.handle = handle
+        self.pid = pid
+
+    def poll(self) -> int | None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        return None if kernel32.WaitForSingleObject(self.handle, 0) == 0x102 else 0   # WAIT_TIMEOUT
+
+
+def shell_start(exe: Path, args: list[str]) -> ShellProcess:
+    """Start a program through the Windows shell, as double-clicking it in Explorer would, so
+    Windows' checks on files from the internet (SmartScreen, Smart App Control) run and can
+    show their prompt. Nothing here hides or answers that prompt. Raises OSError when the
+    program doesn't start, including when the person declines the prompt.
+
+    The started program inherits this process's environment, so the one-file markers are
+    removed from it first (see child_env)."""
+    for key in list(os.environ):
+        if key.upper().startswith("_PYI_") or key.upper() in ("_MEIPASS2", "_PYI_ONEDIR_MODE"):
+            del os.environ[key]
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    ctypes.WinDLL("ole32").CoInitializeEx(None, 0x2 | 0x4)   # apartment-threaded, no OLE1 DDE
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_ShellExecuteInfo)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetProcessId.argtypes = [wintypes.HANDLE]
+    kernel32.GetProcessId.restype = wintypes.DWORD
+    info = _ShellExecuteInfo()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x00000040 | 0x00000100   # SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC
+    info.lpVerb = "open"
+    info.lpFile = str(exe)
+    info.lpParameters = subprocess.list2cmdline(args)
+    info.lpDirectory = str(exe.parent)
+    info.nShow = 1   # SW_SHOWNORMAL
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        code = ctypes.get_last_error()
+        raise OSError(code, "Windows did not start the program"
+                      + (" (the prompt was declined)" if code == 1223 else ""))
+    if not info.hProcess:
+        raise OSError("Windows started no process")
+    return ShellProcess(info.hProcess, int(kernel32.GetProcessId(info.hProcess)))
+
+
 def open_uri(uri: str) -> None:
     os.startfile(uri)  # type: ignore[attr-defined]  # Windows only
 

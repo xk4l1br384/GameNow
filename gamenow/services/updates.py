@@ -251,6 +251,11 @@ class UpdatesMixin:
         except update_install.Cancelled:
             log.write("update: download cancelled")
             return stop(f"Build {offer.build} is ready to install", "Update cancelled.")
+        except update_install.ProtectionError as exc:
+            log.write(f"update: {exc}; not installing")
+            return stop("Update can't install: Windows download protection unavailable",
+                        "Windows couldn't mark the update as downloaded from the internet, so GameNow "
+                        "won't install it. Nothing was changed.")
         except update_install.InstallError as exc:
             log.write(f"update: {exc}")
             return stop("Download failed", "The update could not be downloaded. Nothing was changed.")

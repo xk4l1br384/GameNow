@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import tempfile
+import sys
 import threading
 import time
 import unittest
@@ -314,6 +315,17 @@ class FakeOps(update_install.Ops):
             self.on_start(self._next, Path(exe), list(args))
         return self._next
 
+    checked = None      # builds started through the Windows shell checks
+    decline = False     # the person says no to the Windows prompt
+
+    def start_checked(self, exe, args):
+        if self.checked is None:
+            self.checked = []
+        self.checked.append((Path(exe), list(args)))
+        if self.decline:
+            raise OSError(1223, "the prompt was declined")
+        return self.start(exe, args)
+
     def stop(self, pid):
         self.stopped.append(pid)
         self.alive.discard(pid)
@@ -416,6 +428,49 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(update_install.take_result(self.updates)["outcome"], "rolled-back")
         self.assertIsNone(update_install.take_result(self.updates))
         self.assertEqual(self.profile.read_text(), '{"tiles": []}')
+
+    def zone(self, path):
+        z = Path(str(path) + update_install.ZONE_STREAM)
+        return z.read_bytes().decode() if z.exists() else None
+
+    def test_download_is_marked_as_from_the_internet_and_the_mark_reaches_the_installed_build(self):
+        token = self.plan(app_pid=7)
+        mark = self.zone(self.updates / update_install.CANDIDATE_NAME)
+        self.assertIn("ZoneId=3", mark)
+        self.assertIn("HostUrl=" + self.offer.asset.url, mark)
+        self.assertTrue(update_install.marked_from_internet(self.updates / update_install.CANDIDATE_NAME))
+
+        def new_build(pid, exe, args):
+            self.assertEqual(self.zone(exe), mark)   # SmartScreen sees an internet download
+            update_install.acknowledge(token, 301, self.updates)
+        ops = FakeOps(on_start=new_build)
+        self.assertEqual(update_install.run_helper(self.updates, ops), "updated")
+        self.assertEqual(ops.checked, [(self.app, [update_install.TRIAL_ARG, token])])   # through the shell
+
+    def test_without_the_internet_mark_nothing_is_installed(self):
+        with patch.object(update_install, "_zone", side_effect=lambda p: Path("/nonexistent/dir/x")):
+            with self.assertRaises(update_install.ProtectionError):
+                self.staged()
+        self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
+        # A staged file whose mark went missing is kept out by the helper too.
+        self.plan()
+        Path(str(self.updates / update_install.CANDIDATE_NAME) + update_install.ZONE_STREAM).unlink()
+        ops = FakeOps()
+        self.assertEqual(update_install.run_helper(self.updates, ops), "kept")
+        self.assertEqual(self.app.read_bytes(), self.OLD)
+        self.assertIsNone(ops.checked)
+
+    def test_declined_windows_prompt_restores_the_previous_build_and_its_mark(self):
+        old_mark = update_install.internet_mark("https://github.com/xk4l1br384/GameNow/releases/download/old/x.exe")
+        Path(str(self.app) + update_install.ZONE_STREAM).write_bytes(old_mark.encode())
+        self.plan()
+        ops = FakeOps()
+        ops.decline = True
+        self.assertEqual(update_install.run_helper(self.updates, ops), "rolled-back")
+        self.assertEqual(self.app.read_bytes(), self.OLD)
+        self.assertEqual(self.zone(self.app), old_mark)
+        self.assertEqual(ops.started, [(self.app, [])])     # only the previous build, normally
+        self.assertEqual(update_install.read_state(self.updates)["failed_builds"], [301])
 
     def test_new_build_that_exits_is_rolled_back_without_waiting(self):
         self.plan()
@@ -543,6 +598,27 @@ class InstallTests(unittest.TestCase):
         update_install.write_state({"channel": "nightly", "failed_builds": [True, 3]}, self.updates)
         state = update_install.read_state(self.updates)
         self.assertEqual((state["channel"], state["failed_builds"]), ("stable", [3]))
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows file system and shell")
+class WindowsProtectionTests(unittest.TestCase):
+    """On Windows CI: the Mark of the Web really is an NTFS stream that survives the copy the
+    helper makes, and the shell-start structure has the size Windows expects."""
+
+    def test_mark_is_a_real_stream_and_survives_a_verified_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "a.exe", Path(tmp) / "b.exe"
+            src.write_bytes(b"bytes")
+            update_install.mark_from_internet(src, "https://github.com/xk4l1br384/GameNow/releases/download/t/x.exe")
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["a.exe"])   # a stream, not a file
+            size, sha = update_install.sha256_of(src)
+            update_install._copy_verified(src, dest, size, sha, FakeOps())
+            self.assertTrue(update_install.marked_from_internet(dest))
+
+    def test_shell_execute_info_has_the_windows_size(self):
+        from gamenow import win
+        import ctypes
+        self.assertEqual(ctypes.sizeof(win._ShellExecuteInfo), 112 if ctypes.sizeof(ctypes.c_void_p) == 8 else 60)
 
 
 class SettingsFlowTests(unittest.TestCase):
@@ -777,6 +853,19 @@ class SettingsFlowTests(unittest.TestCase):
         item.seen = True
         with patch.object(launcher, "running_pids", return_value=[]):
             self.assertEqual(self.api._upd_game_state(item, item.since + 10), "closed")
+
+    def test_no_internet_mark_means_no_install(self):
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        self.api._upd_phase = "downloading"
+        with patch.object(update_install, "mark_from_internet",
+                          side_effect=update_install.ProtectionError("no streams on this drive")), \
+                patch.object(self.api, "request_exit") as exit_:
+            self.api._upd_install(self.api._upd_offer)
+        exit_.assert_not_called()
+        self.assertIn("download protection", self.api._upd_status)
+        self.assertIn("won't install", self.toasts[-1])
+        self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
 
     def test_packaged_build_hands_over_to_the_helper_and_closes(self):
         publish(self.feed, b"new", prerelease=False, build=5)

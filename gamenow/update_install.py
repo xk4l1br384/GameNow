@@ -56,6 +56,14 @@ CHUNK = 1 << 16
 
 _TOKEN = re.compile(r"^[0-9a-f]{32}$")
 
+# Mark of the Web: the note a browser leaves on a download so Windows (SmartScreen, Smart App
+# Control) treats the file as coming from the internet. GameNow writes the same note on the
+# update it downloads and carries it onto the installed file, and the helper starts the new
+# build through the Windows shell so those checks run (issue #22; never bypass SmartScreen).
+ZONE_STREAM = ":Zone.Identifier"
+INTERNET_ZONE = 3
+ZONE_REFERRER = "https://github.com/xk4l1br384/GameNow/releases"
+
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
@@ -172,6 +180,11 @@ def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.As
         if done != asset.size or digest.hexdigest() != asset.sha256:
             raise InstallError("the download does not match the release checksum")
         os.replace(part, final)
+        mark_from_internet(final, asset.url)
+    except ProtectionError:
+        part.unlink(missing_ok=True)
+        discard_staged(folder)
+        raise
     except (OSError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)
         raise InstallError(f"could not download the update: {exc}") from exc
@@ -181,9 +194,59 @@ def stage(opener: Callable[[], ContextManager[BinaryIO]], asset: update_offer.As
     return final
 
 
+class ProtectionError(InstallError):
+    """Windows' internet-download protection could not be kept on the update."""
+
+
+def _zone(path: Path) -> Path:
+    return Path(str(path) + ZONE_STREAM)
+
+
+def internet_mark(url: str) -> str:
+    return (f"[ZoneTransfer]\r\nZoneId={INTERNET_ZONE}\r\nReferrerUrl={ZONE_REFERRER}\r\n"
+            f"HostUrl={url}\r\n")
+
+
+def mark_from_internet(path: Path, url: str) -> None:
+    """Write the Mark of the Web on a downloaded file. Raises ProtectionError when it can't be
+    kept (for example a drive without alternate data streams): GameNow then installs nothing."""
+    try:
+        _zone(path).write_bytes(internet_mark(url).encode("ascii"))
+    except (OSError, UnicodeError) as exc:
+        raise ProtectionError(f"could not mark the download as coming from the internet ({exc})") from exc
+    if not marked_from_internet(path):
+        raise ProtectionError("the download's internet mark did not stay on the file")
+
+
+def marked_from_internet(path: Path) -> bool:
+    """The file carries a Mark of the Web for the internet zone (or a less trusted one)."""
+    try:
+        text = _zone(path).read_bytes().decode("utf-8", "replace")
+    except OSError:
+        return False
+    found = re.search(r"(?im)^\s*ZoneId\s*=\s*(\d+)\s*$", text)
+    return bool(found) and int(found.group(1)) >= INTERNET_ZONE
+
+
+def _copy_zone(src: Path, dest: Path) -> None:
+    """Give dest the same Mark of the Web as src (or none, if src has none)."""
+    try:
+        mark = _zone(src).read_bytes()
+    except OSError:
+        mark = None
+    try:
+        if mark is None:
+            _zone(dest).unlink(missing_ok=True)
+        else:
+            _zone(dest).write_bytes(mark)
+    except OSError as exc:
+        log.write(f"update: could not carry the internet mark from {src.name} to {dest.name}: {exc}")
+
+
 def discard_staged(folder: Path | None = None) -> None:
     folder = UPDATES_DIR if folder is None else folder
     for name in (CANDIDATE_NAME, CANDIDATE_NAME + ".part"):
+        _zone(folder / name).unlink(missing_ok=True)   # a no-op on Windows once the file is gone
         (folder / name).unlink(missing_ok=True)
 
 
@@ -293,6 +356,16 @@ class Ops:
         self._procs[proc.pid] = proc
         return proc.pid
 
+    def start_checked(self, exe: Path, args: list[str]) -> int:
+        """Start a downloaded build through the Windows shell so SmartScreen checks it (it may
+        show its prompt). Raises OSError if it doesn't start or the prompt is declined."""
+        if os.name != "nt":
+            return self.start(exe, args)
+        from . import win
+        proc = win.shell_start(exe, args)
+        self._procs[proc.pid] = proc
+        return proc.pid
+
     def stop(self, pid: int) -> None:
         proc = self._procs.get(pid)
         if proc is not None and proc.poll() is not None:
@@ -336,6 +409,7 @@ def _copy_verified(src: Path, dest: Path, size: int, sha256: str, ops: Ops) -> N
         _replace(tmp, dest, ops)
     finally:
         tmp.unlink(missing_ok=True)
+    _copy_zone(src, dest)   # a copy keeps only the file's bytes; keep its internet mark too
 
 
 def _wait(condition: Callable[[], bool], seconds: float, ops: Ops, step: float = 0.5) -> bool:
@@ -378,6 +452,8 @@ def run_helper(folder: Path | None = None, ops: Ops | None = None,
         return keep_old("GameNow did not close", relaunch=False)
     if not matches(candidate, plan.size, plan.sha256):
         return keep_old("the staged file changed or is missing", relaunch=True)
+    if not marked_from_internet(candidate):
+        return keep_old("the staged file lost its internet mark", relaunch=True)
     try:
         old_size, old_sha = sha256_of(target)
         _copy_verified(target, keep, old_size, old_sha, ops)
@@ -391,12 +467,14 @@ def run_helper(folder: Path | None = None, ops: Ops | None = None,
         if not matches(target, old_size, old_sha):
             return _roll_back(folder, plan, ops, None, f"swap failed ({exc})")
         return keep_old(f"could not replace the executable ({exc})", relaunch=True)
+    if not marked_from_internet(target):
+        return _roll_back(folder, plan, ops, None, "the new build could not keep its internet mark")
     _set_plan(folder, state="trial")
-    log.write(f"update helper: build {plan.build} in place; starting it on trial")
+    log.write(f"update helper: build {plan.build} in place; starting it on trial through Windows' checks")
     try:
-        trial_pid = ops.start(target, [TRIAL_ARG, plan.token])
+        trial_pid = ops.start_checked(target, [TRIAL_ARG, plan.token])
     except OSError as exc:
-        return _roll_back(folder, plan, ops, None, f"could not start the new build ({exc})")
+        return _roll_back(folder, plan, ops, None, f"the new build did not start ({exc})")
     _set_plan(folder, trial_pid=trial_pid)
 
     def settled() -> bool:
