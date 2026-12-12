@@ -172,6 +172,7 @@
     items.settings.unshift(...lookRows.map(([id, name, subtitle, description, toggle]) => ({ id: 'action:' + id, kind: 'action', name, subtitle, description, kicker: 'Setting', color: '#69aeff', ...(typeof toggle === 'boolean' ? { toggle } : {}) })));
     return {
       shelves: shelves(items),
+      podcasts: PODCASTS,
       sections: [
         { id: 'home', title: 'Home' }, { id: 'games', title: 'Games' }, { id: 'apps', title: 'Apps' },
         { id: 'utilities', title: 'Utilities' }, { id: 'settings', title: 'Settings' },
@@ -196,12 +197,31 @@
     };
   }
 
+  // Inert sample podcasts: drawn artwork, one missing picture (fallback) and one broken
+  // picture address (also fallback). Nothing is fetched or played in the preview.
+  const podArt = (a, b) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">` +
+    `<rect width="400" height="400" fill="${b}"/><circle cx="200" cy="170" r="90" fill="${a}"/><rect x="60" y="300" width="280" height="36" rx="18" fill="${a}" opacity=".7"/></svg>`);
+  const PODCASTS = { id: 'podcasts', title: 'Podcasts', items: [
+    { id: 'pod:e1', kind: 'podcast', name: 'The Long Save Point', show: 'Checkpoint Radio', subtitle: 'Checkpoint Radio · 24 min left', kicker: 'Continue listening', icon: podArt('#ffb347', '#3a1d5c'), fullArt: true, color: '#f43e37', progress: 0.42, fixed: true, description: 'Sample episode for the preview.' },
+    { id: 'pod:e2', kind: 'podcast', name: 'Speedrun Science', show: 'Frame Perfect', subtitle: 'Frame Perfect · 48 min', kicker: 'New episode', icon: null, fullArt: false, color: '#f43e37', progress: 0, fixed: true, description: 'Sample episode without artwork: the initials fallback.' },
+    { id: 'pod:e3', kind: 'podcast', name: 'Couch Co-op Stories', show: 'Signal & Noise', subtitle: 'Signal & Noise · 1 h 5 min', kicker: 'New episode', icon: 'missing-art.jpg', fullArt: true, color: '#f43e37', progress: 0, fixed: true, description: 'Sample episode whose picture fails to load: the same fallback.' },
+    { id: 'action:podcasts-shows', kind: 'action', name: 'All podcasts', subtitle: '3 podcasts', kicker: 'Podcasts', color: '#f43e37', fixed: true, description: 'Browse every podcast you follow.' },
+    { id: 'action:podcasts-setup', kind: 'action', name: 'Podcast list', subtitle: 'Import or remove', kicker: 'Podcasts', color: '#f43e37', fixed: true, description: 'Import an OPML export.' },
+  ] };
+
   const ok = (v) => Promise.resolve(v);
   let prismVolume=10, prismMuted=false;
   window.pywebview = {
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id.startsWith('pod:')) return ok({ message: 'Sample episode: playback is not available in the preview.', refresh: false });
+        if (id === 'action:podcasts-shows') return ok({ open: 'podcasts', view: 'shows', title: 'All podcasts', items: [
+          { id: 'pods:f1', kind: 'podshow', name: 'Checkpoint Radio', subtitle: '12 episodes', icon: PODCASTS.items[0].icon },
+          { id: 'pods:f2', kind: 'podshow', name: 'Frame Perfect', subtitle: '30 episodes', icon: null },
+          { id: 'pods:f3', kind: 'podshow', name: 'Signal & Noise', subtitle: "Couldn't load", icon: 'missing-art.jpg' }] });
+        if (id.startsWith('pods:')) return ok({ open: 'podcasts', view: 'episodes', title: 'Checkpoint Radio', items: PODCASTS.items.slice(0, 3) });
+        if (id === 'action:podcasts-setup') return ok({ open: 'podsetup', feeds: 3, files: [{ n: 0, name: 'podcasts.opml', folder: 'Downloads', when: 'Today' }] });
         if (id === 'action:accent') { look.accent = cycle(["prism","ocean","violet","ember","jade"], look.accent); return ok({ refresh: true }); }
         if (id === 'action:glow') { look.glow = cycle(["balanced","soft","vivid","off"], look.glow); return ok({ refresh: true }); }
         if (id === 'action:bgintensity') { look.bgIntensity = cycle(["normal","subtle","vivid"], look.bgIntensity); return ok({ refresh: true }); }

@@ -52,6 +52,7 @@ class LibraryMixin:
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
             "shelves": self._compact_shelves(self._home_shelves()),
+            "podcasts": self._podcast_shelf(),
             "tileSize": self.settings["tile_size"],
             "gameScanFolder": self.settings["game_scan_folder"],
             "theme": self.settings["theme"],
