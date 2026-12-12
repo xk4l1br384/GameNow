@@ -38,7 +38,7 @@ class DiscoveryTests(unittest.TestCase):
             api._installed_sources["steam"].add("620")
             self.assertIs(missing(), False)
 
-    def test_sync_preserves_saved_steam_shortcuts_and_metadata(self):
+    def test_default_on_imports_detected_games_and_preserves_saved_steam_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             api = Api(config_path=Path(tmp) / "config.json", start_threads=False)
             steam = api.registry.get("steam")
@@ -47,7 +47,7 @@ class DiscoveryTests(unittest.TestCase):
                  patch.object(api.registry.get("epic"), "discover", return_value=[]), \
                  patch.object(api.registry.get("gog"), "discover", return_value=[]), \
                  patch.object(api.registry.get("retroarch"), "discover", return_value=[]):
-                api.activate("action:autoimport")
+                self.assertTrue(api.settings["auto_import_games"])
                 api._sync_installed_games()
                 api._sync_installed_games()
                 self.assertEqual(sum(t.target == "12345" for t in api.tiles), 1)
@@ -70,6 +70,9 @@ class DiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             api = Api(config_path=path, start_threads=False)
+            api.activate("action:autoimport")  # Explicit opt-out with the new default.
+            api = Api(config_path=path, start_threads=False)
+            self.assertFalse(api.settings["auto_import_games"])
             self.assertTrue(api.add_tile("steam", "620", "My Portal shortcut")["ok"])
             saved = next(t for t in api.tiles if t.target == "620")
             api.item_state.set_favorite(saved.id, True)
@@ -101,25 +104,25 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIn(saved.id, [t.id for _, t in restored._recent_tiles()])
             self.assertEqual(api._tile_item(saved)["subtitle"], "Not detected as installed")
 
-    def test_auto_import_setting_persists_and_requires_a_boolean(self):
+    def test_auto_import_setting_defaults_on_unless_saved_off(self):
+        self.assertTrue(config.settings_from({})["auto_import_games"])
         for value in (None, "true", 1):
             with self.subTest(value=value):
-                self.assertFalse(config.settings_from({"settings": {"auto_import_games": value}})
-                                 ["auto_import_games"])
+                self.assertTrue(config.settings_from({"settings": {"auto_import_games": value}})
+                                ["auto_import_games"])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             api = Api(config_path=path, start_threads=False)
-            self._assert_auto_import_off(api)
+            self._assert_auto_import_card(api, True)
             api.activate("action:autoimport")
             api = Api(config_path=path, start_threads=False)
-            card = next(c for c in api.state()["items"]["settings"] if c["id"] == "action:autoimport")
-            self.assertEqual((card["subtitle"], card["toggle"]), ("On", True))
+            self._assert_auto_import_card(api, False)
             api.activate("action:autoimport")
-            self._assert_auto_import_off(Api(config_path=path, start_threads=False))
+            self._assert_auto_import_card(Api(config_path=path, start_threads=False), True)
 
-    def _assert_auto_import_off(self, api):
+    def _assert_auto_import_card(self, api, enabled):
         card = next(c for c in api.state()["items"]["settings"] if c["id"] == "action:autoimport")
-        self.assertEqual((card["subtitle"], card["toggle"]), ("Off", False))
+        self.assertEqual((card["subtitle"], card["toggle"]), ("On" if enabled else "Off", enabled))
 
     def test_manual_steam_add_after_empty_snapshot_is_visible_and_launchable(self):
         with tempfile.TemporaryDirectory() as tmp:

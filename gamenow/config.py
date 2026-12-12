@@ -153,7 +153,7 @@ def tiles_from(data) -> list[Tile]:
 
 DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
-    "hidden_games": [], "game_scan_folder": "", "auto_import_games": False,
+    "hidden_games": [], "game_scan_folder": "", "auto_import_games": True,
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
     "accent": "prism", "glow": "balanced", "bg_intensity": "normal", "art_fit": "fill",
     "dynamic_bg": True,        # the background follows the selected item's art and colour
