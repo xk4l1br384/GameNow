@@ -270,9 +270,19 @@ def acknowledged(token: str, build: int, folder: Path | None = None) -> bool:
 # --- the helper ---------------------------------------------------------------------------------
 
 class Ops:
-    """Process and clock operations, replaceable in tests (nothing is started there)."""
+    """Process and clock operations, replaceable in tests (nothing is started there).
+
+    A process this helper started is tracked through its Popen object: holding the handle
+    stops Windows reusing the PID, so a finished trial can't be mistaken for (or end) an
+    unrelated process that later gets the same number."""
+
+    def __init__(self) -> None:
+        self._procs: dict[int, subprocess.Popen] = {}
 
     def pid_alive(self, pid: int) -> bool:
+        proc = self._procs.get(pid)
+        if proc is not None:
+            return proc.poll() is None
         from . import system
         return system.pid_alive(pid)
 
@@ -280,11 +290,23 @@ class Ops:
         from . import win
         proc = subprocess.Popen([str(exe), *args], cwd=str(exe.parent), close_fds=True, env=win.child_env(),
                                 creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        self._procs[proc.pid] = proc
         return proc.pid
 
     def stop(self, pid: int) -> None:
+        proc = self._procs.get(pid)
+        if proc is not None and proc.poll() is not None:
+            return        # already gone: never touch whatever has the number now
         from . import system
         system.kill_tree(pid)
+
+    def started_at(self, pid: int) -> float | None:
+        """When a process started (to tell a live helper from a reused PID), if known."""
+        try:
+            import psutil
+            return float(psutil.Process(pid).create_time())
+        except Exception:   # noqa: BLE001
+            return None
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -342,7 +364,7 @@ def run_helper(folder: Path | None = None, ops: Ops | None = None,
     target = Path(plan.target)
     candidate = folder / CANDIDATE_NAME
     keep = folder / KEEP_NAME
-    _set_plan(folder, state="waiting", helper_pid=os.getpid())
+    _set_plan(folder, state="waiting", helper_pid=os.getpid(), helper_started=ops.started_at(os.getpid()))
 
     def keep_old(why: str, relaunch: bool) -> str:
         log.write(f"update helper: {why}; build {plan.from_build} kept")
@@ -462,13 +484,23 @@ def recover_interrupted(argv: list[str], exe: Path, folder: Path | None = None,
     helper = data.get("helper_pid")
     if state not in ("waiting", "swapping", "trial"):
         return "none"
-    if isinstance(helper, int) and helper != os.getpid() and ops.pid_alive(helper):
+    if isinstance(helper, int) and helper != os.getpid() and _helper_alive(helper, data.get("helper_started"), ops):
         return "none"    # the helper is still working (this may be its trial run)
     if trial_token(argv) == plan.token:
         return "none"    # this process is the trial the helper started
     if Path(plan.target).resolve() != exe.resolve():
         return "none"    # another copy of GameNow; leave its update alone
     keep = folder / KEEP_NAME
+    if state == "trial" and acknowledged(plan.token, plan.build, folder) and matches(exe, plan.size, plan.sha256):
+        # The new build showed Home but the helper was cut off before finishing: the update
+        # succeeded, so complete it instead of rolling back a proven build.
+        keep.unlink(missing_ok=True)
+        discard_staged(folder)
+        (folder / f"ack-{plan.token}.json").unlink(missing_ok=True)
+        _set_plan(folder, state="done")
+        record_result(folder, "updated", plan.build, plan.from_build, failed=False, announce=False)
+        log.write(f"update: build {plan.build} had confirmed Home; finished the interrupted update")
+        return "cleared"
     keep_ok = keep.exists() and "keep_sha256" in data and matches(
         keep, int(data.get("keep_size", -1)), str(data.get("keep_sha256")))
     if state == "waiting" or not keep_ok or matches(exe, int(data.get("keep_size", -1)), str(data.get("keep_sha256"))):
@@ -501,10 +533,28 @@ def recover_interrupted(argv: list[str], exe: Path, folder: Path | None = None,
     return "restored"
 
 
+def _helper_alive(pid: int, started, ops: Ops) -> bool:
+    """The helper recorded in the plan is still running: the PID is alive and, when the plan
+    recorded its start time, it is the same process (not a reused PID after a reboot)."""
+    if not ops.pid_alive(pid):
+        return False
+    if not isinstance(started, (int, float)) or isinstance(started, bool):
+        return True       # no start time recorded: assume it is the helper
+    now = ops.started_at(pid)
+    return now is not None and abs(now - started) < 1.0
+
+
 def cleanup_after_start(exe: Path, folder: Path | None = None) -> None:
-    """Remove leftovers that are no longer needed (helper copy, a failed candidate set aside)."""
+    """Remove leftovers that are no longer needed: the helper copy, a failed candidate set
+    aside and, when no update is under way, a staged download or a kept copy left behind."""
     folder = UPDATES_DIR if folder is None else folder
-    for path in (folder / HELPER_NAME, exe.with_name(exe.stem + ".failed-update" + exe.suffix)):
+    found = read_plan(folder)
+    busy = found is not None and found[1].get("state") in ("ready", "waiting", "swapping", "trial")
+    leftovers = [folder / HELPER_NAME, exe.with_name(exe.stem + ".failed-update" + exe.suffix)]
+    if not busy:
+        leftovers += [folder / CANDIDATE_NAME, folder / (CANDIDATE_NAME + ".part"), folder / KEEP_NAME,
+                      *folder.glob("ack-*.json")]
+    for path in leftovers:
         try:
             path.unlink(missing_ok=True)
         except OSError:

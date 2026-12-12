@@ -281,6 +281,22 @@ class FeedTests(unittest.TestCase):
         only = update_feed.source(self.write_lab({"preview": {"lab-p": KEYS["preview"]["lab-preview-1"].hex()}}))
         self.assertEqual((only.kind, dict(only.keys.get("stable", {}))), ("lab", {}))
 
+    def test_lab_never_replaces_real_keys_and_stays_on_this_pc(self):
+        env = self.write_lab()
+        real = {"stable": {"stable-1": update_offer.public_key(OTHER_SEED)}, "preview": {}}
+        with patch.object(update_feed, "PRODUCTION_KEYS", real):
+            self.assertTrue(update_feed.any_production_trust())
+            source = update_feed.source(env)
+            self.assertNotEqual(source.kind, "lab")
+            self.assertEqual(source.keys, {})
+        for path in ("\\\\server\\share\\lab", "//server/share/lab", "\\\\?\\UNC\\server\\lab"):
+            with self.subTest(path):
+                self.assertEqual(update_feed.source({update_feed.LAB_ENV: path}).kind, "none")
+        doc = json.loads(lab_json(self.feed))
+        doc["feed"] = "\\\\server\\share\\feed"
+        (self.root / "lab.json").write_text(json.dumps(doc))
+        self.assertEqual(update_feed.source(env).kind, "none")
+
     def test_folder_feed_reports_no_release_apart_from_unavailable(self):
         feed = update_feed.FolderFeed(self.feed)
         with self.assertRaises(update_feed.FeedError) as caught:
@@ -357,6 +373,20 @@ class FeedTests(unittest.TestCase):
             update_feed.HttpsFeed({"stable": "http://feeds.example.invalid/m.json"},
                                   open_url=lambda u: (FakeResponse(meta), u)).read("stable")
 
+    def test_default_fetch_refuses_an_http_hop_before_following_it(self):
+        calls = []
+
+        def fake_open(url, **kw):
+            calls.append((url, kw))
+            raise safefetch.FetchError("redirected to an address that is not allowed")
+
+        with patch.object(safefetch, "open_url", side_effect=fake_open):
+            with self.assertRaises(update_feed.FeedError):
+                update_feed.HttpsFeed({"stable": "https://feeds.example.invalid/stable/manifest.json"}).read("stable")
+        self.assertTrue(calls and all(kw.get("https_only") for _, kw in calls))
+        with self.assertRaises(safefetch.FetchError):
+            safefetch.open_url("http://feeds.example.invalid/m.json", https_only=True)
+
 
 class FakeOps(update_install.Ops):
     """Processes as a dictionary; on_start decides what a started build does."""
@@ -368,6 +398,7 @@ class FakeOps(update_install.Ops):
         self.on_start = on_start
         self.clock = 0.0
         self._next = 1000
+        self.start_times = {}
 
     def pid_alive(self, pid):
         return pid in self.alive
@@ -386,6 +417,9 @@ class FakeOps(update_install.Ops):
 
     def sleep(self, seconds):
         self.clock += seconds
+
+    def started_at(self, pid):
+        return self.start_times.get(pid)
 
     def now(self):
         return self.clock
@@ -538,6 +572,58 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(update_install.recover_interrupted([], self.app, self.updates, FakeOps(alive={55})), "none")
         self.assertEqual(update_install.recover_interrupted([update_install.TRIAL_ARG, token], self.app,
                                                             self.updates, FakeOps()), "none")
+
+    def test_interrupted_trial_that_reached_home_is_finished_not_rolled_back(self):
+        token = self.plan()
+        ops = FakeOps(on_start=lambda pid, exe, args: None)
+        with patch.object(update_install, "_wait", side_effect=[True, False]), \
+                patch.object(update_install, "_roll_back", return_value="crashed"):
+            update_install.run_helper(self.updates, ops)   # the helper dies during the trial...
+        update_install.acknowledge(token, 301, self.updates)  # ...after the new build showed Home
+        self.assertEqual(self.app.read_bytes(), self.NEW)
+        later = FakeOps()
+        self.assertEqual(update_install.recover_interrupted([], self.app, self.updates, later), "cleared")
+        self.assertEqual(self.app.read_bytes(), self.NEW)        # the proven build stays
+        self.assertEqual(later.started, [])
+        self.assertFalse((self.updates / update_install.KEEP_NAME).exists())
+        self.assertEqual(list(self.updates.glob("ack-*")), [])
+        state = update_install.read_state(self.updates)
+        self.assertEqual((state["result"]["outcome"], state["failed_builds"]), ("updated", []))
+
+    def test_a_reused_helper_pid_does_not_block_recovery(self):
+        self.plan()
+        data = json.loads((self.updates / update_install.PLAN_NAME).read_text())
+        data.update(state="waiting", helper_pid=55, helper_started=1000.0)
+        (self.updates / update_install.PLAN_NAME).write_text(json.dumps(data))
+        same = FakeOps(alive={55})
+        same.start_times[55] = 1000.0
+        self.assertEqual(update_install.recover_interrupted([], self.app, self.updates, same), "none")
+        reused = FakeOps(alive={55})
+        reused.start_times[55] = 5000.0    # another process got the number after a reboot
+        self.assertEqual(update_install.recover_interrupted([], self.app, self.updates, reused), "cleared")
+
+    def test_helper_records_its_start_time(self):
+        self.plan()
+        ops = FakeOps(alive={1})
+        ops.start_times[__import__("os").getpid()] = 42.0
+        update_install.run_helper(self.updates, ops, exit_wait=1)
+        _, data = update_install.read_plan(self.updates)
+        self.assertEqual(data["helper_started"], 42.0)
+
+    def test_leftovers_are_removed_only_when_no_update_is_under_way(self):
+        self.plan()
+        keep = self.updates / update_install.KEEP_NAME
+        keep.write_bytes(self.OLD)
+        update_install.cleanup_after_start(self.app, self.updates)    # plan is ready: keep everything
+        self.assertTrue((self.updates / update_install.CANDIDATE_NAME).exists())
+        self.assertTrue(keep.exists())
+        data = json.loads((self.updates / update_install.PLAN_NAME).read_text())
+        data["state"] = "kept"
+        (self.updates / update_install.PLAN_NAME).write_text(json.dumps(data))
+        (self.updates / (update_install.CANDIDATE_NAME + ".part")).write_bytes(b"x")
+        update_install.cleanup_after_start(self.app, self.updates)
+        for name in (update_install.CANDIDATE_NAME, update_install.CANDIDATE_NAME + ".part", update_install.KEEP_NAME):
+            self.assertFalse((self.updates / name).exists(), name)
 
     def test_trial_token_and_acknowledgement_checks(self):
         self.assertIsNone(update_install.trial_token([update_install.TRIAL_ARG, "../../x"]))
@@ -692,7 +778,7 @@ class SettingsFlowTests(unittest.TestCase):
                 patch("gamenow.services.updates.sys.executable", str(exe)), \
                 patch.object(update_install, "start_helper") as start, \
                 patch("gamenow.services.updates.time.sleep"), \
-                patch.object(self.api, "request_exit") as exit_:
+                patch.object(self.api, "request_exit", side_effect=self.api._shutdown.set) as exit_:
             self.api._upd_install(self.api._upd_offer)
         start.assert_called_once()
         exit_.assert_called_once()
@@ -700,6 +786,31 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual((plan.build, plan.target, plan.size), (5, str(exe), 3))
         self.assertEqual((self.updates / update_install.HELPER_NAME).read_bytes(), b"current")
         self.assertEqual((self.updates / update_install.CANDIDATE_NAME).read_bytes(), b"new")
+
+    def test_install_reads_the_manifest_again_and_stops_if_it_changed(self):
+        publish(self.feed, b"new", channel="stable", build=5)
+        self.api._upd_check(manual=True)
+        offer = self.api._upd_offer
+        cases = {"withdrawn": lambda: [p.unlink() for p in (self.feed / "stable").iterdir()],
+                 "replaced": lambda: publish(self.feed, b"newer", channel="stable", build=6),
+                 "expired": lambda: publish(self.feed, b"new", channel="stable", build=5,
+                                            published=time.time() - 2 * DAY, expires=time.time() - DAY)}
+        for name, change in cases.items():
+            with self.subTest(name):
+                publish(self.feed, b"new", channel="stable", build=5)
+                change()
+                self.api._upd_phase = "downloading"
+                with patch.object(update_install, "stage") as stage:
+                    self.api._upd_install(offer)
+                stage.assert_not_called()
+                self.assertEqual(self.api._upd_phase, "idle")
+                self.assertFalse((self.updates / update_install.CANDIDATE_NAME).exists())
+
+    def test_a_kept_update_is_announced(self):
+        update_install.record_result(self.updates, "kept", 9, 8, failed=False)
+        with patch.object(self.api, "_upd_available", return_value=False):
+            self.api._upd_after_start()
+        self.assertTrue(any("stayed on build 8" in n for n in self.notices))
 
     def test_home_ready_acknowledges_only_a_trial(self):
         self.api.activate("action:home-ready")

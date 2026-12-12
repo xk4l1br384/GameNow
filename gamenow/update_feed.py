@@ -68,11 +68,22 @@ def source(env: Mapping[str, str] | None = None) -> Source:
     env = os.environ if env is None else env
     folder = (env.get(LAB_ENV) or "").strip()
     if folder:
+        if any_production_trust():
+            # A build that trusts real keys never lets an environment variable replace them.
+            return Source("none", {}, None, "Test feed not used: this build has real update keys.")
+        if _network_path(folder):
+            return Source("none", {}, None, "Test feed not used: the lab must be on this PC.")
         return _lab(Path(folder))
     problem = _check_keys(PRODUCTION_KEYS)
     if problem or not any(PRODUCTION_KEYS.get(c) for c in update_offer.CHANNELS):
         return Source("none", {}, None, "Updates aren't set up for this build yet.")
     return Source("production", PRODUCTION_KEYS, HttpsFeed(PRODUCTION_FEEDS), "")
+
+
+def _network_path(path: str) -> bool:
+    """A UNC or device path (\\\\server\\share, //server/share, \\\\?\\...): opening one can send
+    the user's network credentials to another machine, so the lab refuses them."""
+    return path.replace("/", "\\").startswith("\\\\")
 
 
 def _check_keys(keys: Mapping[str, Mapping[str, bytes]]) -> str:
@@ -111,6 +122,8 @@ def _lab(folder: Path) -> Source:
     production = {k for c in update_offer.CHANNELS for k in PRODUCTION_KEYS.get(c, {})}
     if any(not k.startswith("lab-") or k in production for listed in keys.values() for k in listed):
         return off("lab key ids must start with lab-.")
+    if _network_path(str(doc["feed"])):
+        return off("the lab must be on this PC.")
     if not feed.is_absolute() or not feed.is_dir():
         return off("the feed folder does not exist.")
     return Source("lab", keys, FolderFeed(feed), "")
@@ -160,9 +173,9 @@ class HttpsFeed:
     names. Requests go only to public internet addresses (safefetch) and every hop must stay
     https; the signed size and digest decide whether the download is good."""
 
-    def __init__(self, feeds: Mapping[str, str], open_url=safefetch.open_url) -> None:
+    def __init__(self, feeds: Mapping[str, str], open_url=None) -> None:
         self.feeds = dict(feeds)
-        self._open_url = open_url
+        self._open_url = open_url or (lambda url: safefetch.open_url(url, https_only=True))
 
     @contextlib.contextmanager
     def _open(self, url: str) -> Iterator[http.client.HTTPResponse]:

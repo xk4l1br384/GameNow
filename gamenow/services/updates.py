@@ -125,11 +125,11 @@ class UpdatesMixin:
         return {"message": "Unknown action."}
 
     def _upd_switch_channel(self) -> dict:
-        if self._upd_phase != "idle":
-            return {"message": "Finish or cancel the update first.", "refresh": False}
         channels = update_offer.CHANNELS
-        new = channels[(channels.index(self._upd_channel) + 1) % len(channels)]
         with self._upd_lock:
+            if self._upd_phase != "idle":   # checked under the lock: no install can start meanwhile
+                return {"message": "Finish or cancel the update first.", "refresh": False}
+            new = channels[(channels.index(self._upd_channel) + 1) % len(channels)]
             self._upd_channel = new
             self._upd_offer = None   # an offer from the other channel no longer applies
             self._upd_policy.set_channel(new)
@@ -163,7 +163,7 @@ class UpdatesMixin:
                 ticket = self._upd_policy.begin(time.monotonic(), manual=manual)
             if ticket is None:
                 return
-            if manual:
+            if manual and self._upd_phase == "idle":
                 self._upd_set_status("Checking...")
             status, offer = self._upd_query(ticket.channel)
             with self._upd_lock:
@@ -231,6 +231,16 @@ class UpdatesMixin:
             if toast:
                 self._toast(toast)
 
+        # The offer may be hours old: read and verify the channel's manifest again, and install
+        # only if it still offers exactly this build (not withdrawn, not expired).
+        self._upd_set_status("Checking...")
+        status, fresh = self._upd_query(offer.channel)
+        if fresh is None or (fresh.build, fresh.asset) != (offer.build, offer.asset):
+            with self._upd_lock:
+                self._upd_offer = fresh
+            log.write(f"update: build {offer.build} is no longer offered; nothing installed")
+            return stop(status, "That update is no longer offered. Nothing was changed.")
+        offer = fresh
         self._upd_set_status("Downloading 0%")
         try:
             update_install.stage(lambda: self._upd_source.feed.open_asset(offer), offer.asset,
@@ -272,6 +282,15 @@ class UpdatesMixin:
         self._toast("Restarting to finish the update...")
         time.sleep(1.5)
         self.request_exit()
+        # If GameNow is somehow still running once the helper has given up waiting for it,
+        # the helper has kept this build: leave "restarting" so the user isn't stuck.
+        if not self._shutdown.wait(update_install.EXIT_WAIT + 15):
+            with self._upd_lock:
+                self._upd_phase = "idle"
+            log.write("update: GameNow did not close in time; the update was not installed")
+            self._upd_set_status(f"Build {offer.build} is ready to install")
+            self._notify("GameNow didn't close in time, so the update wasn't installed. "
+                         "You can try again.", "⚠")
 
     def _upd_game_active(self) -> bool:
         """A game or app GameNow started is still running, or one is starting."""
@@ -317,6 +336,9 @@ class UpdatesMixin:
         if result and result.get("outcome") == "rolled-back":
             self._notify(f"Build {result.get('build')} didn't start correctly, so GameNow went back to "
                          f"build {result.get('previous')}.", "↺")
+        elif result and result.get("outcome") == "kept":
+            self._notify(f"Build {result.get('build')} wasn't installed, so GameNow stayed on build "
+                         f"{result.get('previous')}. See gamenow.log.", "⚠")
         elif result and result.get("outcome") == "restore-failed":
             self._notify("An update could not be undone. See gamenow.log.", "⚠")
         if self._upd_available():
