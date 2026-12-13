@@ -504,6 +504,27 @@
   setInterval(refreshStatus, 30000);
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 
+  // A deliberate click on the screensaver or the dark screen wakes GameNow and does nothing
+  // else (issue #45). Both overlays cover the page, so the waking click never reaches a tile,
+  // and a second click straight after it (a double click) is dropped too. Moving the mouse
+  // only resets the idle clock, so a nudge on the desk never wakes the screen.
+  const WAKE_CLICK_GUARD_MS = 400;
+  let clickWokeAt = 0;
+  function wakeFromClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (wake()) clickWokeAt = Date.now();
+  }
+  $('ambient').addEventListener('click', wakeFromClick);
+  $('dim').addEventListener('click', wakeFromClick);
+  for (const type of ['click', 'dblclick']) {
+    document.addEventListener(type, (ev) => {
+      if (!clickWokeAt || Date.now() - clickWokeAt >= WAKE_CLICK_GUARD_MS) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, { capture: true });
+  }
+
   // --- startup animation ------------------------------------------------------------------
   // mode 'intro' (built-in), 'video' (the user's boot.mp4) or 'off'.
 

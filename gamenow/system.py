@@ -351,7 +351,16 @@ def window_state(hwnd: int) -> str | None:
     return "minimized" if user32.IsIconic(h) else "visible"
 
 
-def pid_state(pid: int) -> bool | None:
+def process_started_at(pid: int) -> float | None:
+    """Process identity timestamp, or None if it cannot be read."""
+    try:
+        import psutil
+        return psutil.Process(pid).create_time()
+    except Exception:
+        return None
+
+
+def pid_state(pid: int, *, started_at: float | None = None) -> bool | None:
     """True while the process runs, False once it has definitely ended, None when that
     cannot be told (unlike pid_alive, an error is never reported as an exit)."""
     try:
@@ -361,7 +370,10 @@ def pid_state(pid: int) -> bool | None:
     try:
         if not psutil.pid_exists(pid):
             return False
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        process = psutil.Process(pid)
+        if started_at is not None and process.create_time() != started_at:
+            return False  # The original process exited; another process owns this PID.
+        return process.status() != psutil.STATUS_ZOMBIE
     except psutil.NoSuchProcess:
         return False
     except psutil.AccessDenied:
