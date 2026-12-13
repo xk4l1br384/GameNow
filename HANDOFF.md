@@ -2,6 +2,12 @@
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
+## Issue #42 non-Steam desktop flash (candidate PR)
+
+Branch `claude/issue-42-local-game-cover` from `ui-obsidian-chatgpt` at `2573940`. Cause: for non-Steam tiles `_launch_step` hid GameNow 2.5 s after the process appeared, or as soon as any non-GameNow window was in front, before the game had a window; during play GameNow was natively hidden, so the RunWatch grace after quitting showed the desktop. Fix: `_local_launch_step` lowers GameNow (not topmost) and hands over to the #24 cover (`_cover_game`) once `_stable_game_window` sees the game's own visible window in front for two polls; ownership comes from `launcher.handoff_pids` (exact exe, or a process started from its folder since launch, like `program_probe`). The Steam step now uses the same `_stable_game_window` helper (no behaviour change). Decision D-72, architecture note under Steam cover.
+
+Linux: Python suite 662 tests, all new tests pass; the 2 errors are the existing ones that need `psutil`, which this Linux checkout doesn't have (`test_preview_mode` preflight, `test_steamcover` `pid_state`). Node suite not affected (no web changes). Not run: Windows CI, WebView2, controller, TV. Next: independent review, Windows CI on the PR, then the owner's playtest with the #42 item in [VALIDATION.md](VALIDATION.md).
+
 ## Issue #23 podcast player (candidate PR)
 
 Branch `claude/project-thread-iwjblo` from `ui-obsidian-chatgpt` at `090b11a436902bfa33250721ab8218fdf01895b0`. First slice per the issue: public RSS feeds, one-time OPML import, GameNow's own player in the launcher page, Prism podcast controls, local resume, checked artwork with a stable fallback. Ported selectively from historical build-83 (`a5e515a` player and Prism controls, `b4358bd` artwork fallback and image-error handling); the Pocket Casts API, sign-in and global autoplay setting were not ported. Design in [ARCHITECTURE.md](ARCHITECTURE.md#podcasts-issue-23), decisions D-63 to D-65.

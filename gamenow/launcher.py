@@ -305,6 +305,28 @@ def running_pids(tile: config.Tile, processes: Iterable[dict] | None = None,
     return [info["pid"] for info in processes if match(info)]
 
 
+def handoff_pids(tile: config.Tile, started_at: float, processes: Iterable[dict] | None = None,
+                 steam_dir: Callable[[str], Path | None] = steam_folder) -> list[int]:
+    """Processes whose window counts as the launched item's own, so GameNow can stay behind
+    it (#42). A program tile also counts any process started since launch from its folder,
+    the same rule program_probe uses, so the game a launcher stub starts is recognised."""
+    if tile.kind != config.PROGRAM or tile.id.startswith("ra-"):
+        return running_pids(tile, processes, steam_dir)
+    target = _norm(os.path.expandvars(tile.target))
+    folder = _norm(ntpath.dirname(target)) + "\\"
+    if processes is None:
+        processes = _psutil_processes()
+    pids = []
+    for info in processes:
+        exe = _norm(info.get("exe") or "")
+        if not exe:
+            continue
+        created = info.get("create_time") or 0.0
+        if exe == target or (created >= started_at - START_SLACK and exe.startswith(folder)):
+            pids.append(info["pid"])
+    return pids
+
+
 def identifiable(tile: config.Tile, steam_dir: Callable[[str], Path | None] = steam_folder) -> bool:
     """running_pids can find this item's processes (so it can tell when the item has closed)."""
     return _matcher(tile, steam_dir) is not None

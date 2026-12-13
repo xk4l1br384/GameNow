@@ -456,16 +456,94 @@ class CoverSessionTests(unittest.TestCase):
         self.end_game(watch, 9.0)
         self.assertIsNone(self.api._cover)
 
-    def test_non_steam_launch_still_hides_natively(self):
-        self.api.add_tile("program", r"C:\Kodi\Kodi.exe", "Kodi")
-        kodi = next(t for t in self.api.tiles if t.name == "Kodi")
-        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)):
-            self.api.activate(kodi.id)
-        self.fg[0] = (77, 900, "Kodi")
+    # --- Issue #42: games outside Steam get the same cover --------------------------------
+
+    def start_local(self, running=True):
+        """A program-shortcut game (Castlevania in #42), started from the library."""
+        self.api.add_tile("program", r"C:\Games\Castlevania\Castlevania.exe", "Castlevania")
+        game = next(t for t in self.api.tiles if t.name == "Castlevania")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: running, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(game.id)["splash"], "Castlevania")
+        handoff = mock.patch.object(launcher, "handoff_pids", return_value=[GAME_PID])
+        handoff.start()
+        self.addCleanup(handoff.stop)
+        watch = mock.Mock(seen=True, age=3.0, played=60.0)
+        watch.poll.return_value = False
+        self.api.watch = watch
+        return game, watch
+
+    def test_non_steam_launch_screen_is_lowered_not_hidden(self):
+        self.start_local()
+        self.assertFalse(self.api.window.on_top)   # dialogs can still show above it
+        self.api.window.hide.assert_not_called()
+
+    def test_non_steam_game_is_covered_once_its_window_is_confirmed(self):
+        game, watch = self.start_local()
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        self.api._launch_step(1.0, cancel=False)
+        self.assertIsNone(self.api._cover)          # one sighting is not enough
+        self.api._launch_step(1.3, cancel=False)
+        self.assertIsNotNone(self.api._cover)
+        self.assertTrue(self.api.hidden)
+        self.api.window.hide.assert_not_called()    # GameNow stays behind the game
+        self.assertEqual(self.api._cover.appid, 0)
+        self.assertEqual(self.js_calls("covered")[-1], "Castlevania")
+        # The game quits: GameNow is already underneath and comes back with the tile selected.
+        self.fg[0] = (0, 0, "")
+        self.end_game(watch, 30.0)
+        self.end_game(watch, 31.5)
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+        self.api.window.hide.assert_not_called()
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_non_steam_other_window_in_front_does_not_hide_gamenow(self):
+        self.start_local()
+        self.fg[0] = (PROMPT, 650, "Explorer")      # not the game: the old code hid here
+        self.tops.append((PROMPT, 650, "Explorer"))
+        for now in (1.0, 1.3, 1.6, 2.0):
+            self.api._launch_step(now, cancel=False)
+        self.api.window.hide.assert_not_called()
+        self.assertIsNotNone(self.api.launching)
+        self.assertIsNone(self.api._cover)
+
+    def test_non_steam_game_window_behind_gamenow_is_brought_forward(self):
+        self.start_local()
+        self.fg[0] = (555, 500, "GameNow")          # GameNow kept focus
+        with mock.patch.object(web_app.system, "main_window", return_value=GAME_HWND):
+            self.api._launch_step(1.0, cancel=False)
+            self.front.assert_not_called()          # give the game a moment first
+            self.api._launch_step(1.0 + web_app.SPLASH_AFTER_SEEN, cancel=False)
+        self.front.assert_called_once_with(GAME_HWND)
+        self.api.window.hide.assert_not_called()
+
+    def test_non_steam_time_limit_and_back_still_step_aside(self):
+        _, watch = self.start_local()
+        watch.age = 26.0
         self.api._launch_step(1.0, cancel=False)
         self.api.window.hide.assert_called_once()
-        self.assertIsNone(self.api._cover)
-        self.assertEqual(self.js_calls("covered"), [])
+        self.assertIsNone(self.api.launching)
+        self.assertIsNone(self.js_calls("splash")[-1])
+        self.api._restore()
+        _, watch = self.start_local()
+        self.api._launch_step(1.0, cancel=True)
+        self.assertEqual(self.api.window.hide.call_count, 2)
+
+    def test_non_steam_app_that_closes_before_its_window_returns_to_gamenow(self):
+        game, watch = self.start_local()
+        watch.poll.return_value = True              # seen, then gone for the grace period
+        self.api._launch_step(5.0, cancel=False)
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_steam_logs_and_cover_values_are_unchanged(self):
+        self.start_and_confirm()
+        self.assertEqual(self.api._cover.appid, 1234)
 
 
 if __name__ == "__main__":
