@@ -417,6 +417,32 @@ def top_of_screen(own: int) -> bool | None:
     return None
 
 
+def keep_window_behind(own: int, game: int, game_pid: int) -> bool:
+    """Place our visible launcher immediately behind a verified game, without activating either."""
+    if not IS_WINDOWS or not own or not game or own == game or not game_pid:
+        return False
+    user32 = _u32()
+    ours, theirs = wintypes.HWND(own), wintypes.HWND(game)
+    owner, target = wintypes.DWORD(), wintypes.DWORD()
+    user32.GetWindowThreadProcessId(ours, ctypes.byref(owner))
+    user32.GetWindowThreadProcessId(theirs, ctypes.byref(target))
+    if (owner.value != os.getpid() or target.value != game_pid
+            or window_state(own) != "visible" or window_state(game) != "visible"):
+        return False
+    # If the game is topmost, keep the launcher in the ordinary band, not topmost with it.
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    topmost = 0x0008  # WS_EX_TOPMOST
+    ex_style = -20  # GWL_EXSTYLE
+    if user32.GetWindowLongPtrW(ours, ex_style) & topmost:
+        return False  # The normal splash lowering must already have taken effect.
+    after = wintypes.HWND(-2) if user32.GetWindowLongPtrW(theirs, ex_style) & topmost else theirs
+    fg = user32.GetForegroundWindow()
+    if fg not in (own, game):
+        return False
+    flags = 0x0001 | 0x0002 | 0x0010 | 0x0200  # NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
+    return bool(user32.SetWindowPos(ours, after, 0, 0, 0, 0, flags))
+
+
 def allow_any_foreground() -> None:
     """Let whatever GameNow starts next take the foreground (Windows otherwise refuses
     processes that were not started by the foreground app, such as games started by Steam)."""

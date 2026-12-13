@@ -633,6 +633,50 @@ class CoverSessionTests(unittest.TestCase):
         self.front.assert_called_once_with(GAME_HWND)
         self.api.window.hide.assert_not_called()
 
+    def test_local_timeout_keeps_cover_when_game_cannot_take_foreground(self):
+        game, watch = self.start_local()
+        self.fg[0] = (555, 500, "GameNow")
+        watch.age = 25.2
+        with mock.patch.object(self.api, "_hwnd", return_value=555), \
+                mock.patch.object(web_app.system, "window_state", return_value="visible"), \
+                mock.patch.object(web_app.system, "keep_window_behind", return_value=True) as place:
+            self.api._launch_step(25.2, cancel=False)
+        place.assert_called_once_with(555, GAME_HWND, GAME_PID)
+        self.front.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertEqual(self.api._cover.game_hwnd, GAME_HWND)
+        self.assertEqual(self.js_calls("covered")[-1], game.name)
+        web_app.system.pid_state.return_value = False
+        self.fg[0] = (0, 0, "")
+        self.end_game(watch, 30.0)
+        self.end_game(watch, 31.5)
+        self.api.window.hide.assert_not_called()
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_local_timeout_does_not_reorder_while_prompt_is_foreground(self):
+        _, watch = self.start_local()
+        watch.age = 25.2
+        self.fg[0] = (PROMPT, 650, "External prompt")
+        with mock.patch.object(self.api, "_hwnd", return_value=555), \
+                mock.patch.object(web_app.system, "window_state", return_value="visible"), \
+                mock.patch.object(web_app.system, "keep_window_behind") as place:
+            self.api._launch_step(25.2, cancel=False)
+        place.assert_not_called()
+        self.front.assert_not_called()
+        self.assertIsNone(self.api._cover)
+
+    def test_local_timeout_does_not_move_launcher_behind_ambiguous_windows(self):
+        _, watch = self.start_local()
+        watch.age = 25.2
+        self.fg[0] = (555, 500, "GameNow")
+        self.tops.append((GAME_HWND + 1, GAME_PID, "Game helper"))
+        with mock.patch.object(self.api, "_hwnd", return_value=555), \
+                mock.patch.object(web_app.system, "window_state", return_value="visible"), \
+                mock.patch.object(web_app.system, "keep_window_behind") as place:
+            self.api._launch_step(25.2, cancel=False)
+        place.assert_not_called()
+        self.api.window.hide.assert_called_once()
+
     def test_non_steam_time_limit_and_back_still_step_aside(self):
         _, watch = self.start_local()
         watch.age = 26.0

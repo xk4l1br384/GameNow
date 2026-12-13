@@ -355,14 +355,19 @@ class SessionMixin:
     def _local_launch_step(self, tile: config.Tile, watch: launcher.RunWatch, now: float, cancel: bool) -> None:
         """A game or app outside Steam (#42). Its process running, or another window coming
         forward, is not a handoff: GameNow stays up, below any dialog, until the game's own
-        window is in front and then stays behind it. Only Back or the time limit hide it."""
+        window is in front and then stays behind it. On timeout, a verified visible game
+        window can still provide a passive handoff. Explicit Back keeps the existing escape route."""
         stopped = watch.poll()
         if not cancel and not stopped and watch.seen:
             found = self._stable_game_window(now, lambda: launcher.handoff_pids(tile, self._launch_wall))
             if found is not None:
                 self._cover_game(tile, found[0], found[1], now)
                 return
-            self._nudge_local_game(tile, now)
+            if watch.age >= SPLASH_MAX:
+                if self._keep_local_cover_at_timeout(tile, now):
+                    return
+            else:
+                self._nudge_local_game(tile, now)
         elif not watch.seen:
             self._steam_front_candidate = None
             self._steam_front_since = None
@@ -379,6 +384,31 @@ class SessionMixin:
             self.launching = None
             self._hide()
             self._run_js("window.gn && window.gn.splash(null)")
+
+    def _keep_local_cover_at_timeout(self, tile: config.Tile, now: float) -> bool:
+        """If Windows refused foreground, retain the cover under one identifiable local window."""
+        if self.window is None:
+            return False
+        try:
+            pids = set(launcher.handoff_pids(tile, self._launch_wall)) - set(self._pids())
+            candidates = [(hwnd, pid) for hwnd, pid, _ in system.top_windows()
+                          if pid in pids and system.window_state(hwnd) == "visible"]
+            if len(candidates) != 1:
+                return False  # ambiguous, minimized, or no visible game
+            hwnd, pid = candidates[0]
+            # Never reorder or activate anything if an unrelated app or prompt has focus.
+            fg_hwnd, fg_pid, _ = system.foreground()
+            own_hwnd = self._hwnd(LAUNCHER_TITLE)
+            # Without a foreground window (e.g. secure desktop), keep the bounded fallback.
+            if not fg_hwnd or (fg_hwnd != own_hwnd and (fg_hwnd, fg_pid) != (hwnd, pid)):
+                return False
+            if not system.keep_window_behind(own_hwnd, hwnd, pid):
+                return False
+        except Exception:  # noqa: BLE001 (failed native handoff: keep the previous fallback)
+            return False
+        log.write("launch: local timeout; keeping GameNow visible behind the identified window")
+        self._cover_game(tile, hwnd, pid, now)
+        return True
 
     def _nudge_local_game(self, tile: config.Tile, now: float) -> None:
         """GameNow is no longer always-on-top, but it may still be the active window when the
