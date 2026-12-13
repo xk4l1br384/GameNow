@@ -429,7 +429,8 @@ class SessionMixin:
             game_hwnd=hwnd, game_pid=pid, before=before, timing=steamcover.Timing(now),
             folder_clear=launcher.folder_clear_probe(str(folder)) if folder else None,
             steam_early_focus=tile.kind == config.STEAM,
-            game_started_at=(None if tile.kind == config.STEAM else system.process_started_at(pid)))
+            # Steam games use it for the faster return on a verified exit (Stage B).
+            game_started_at=system.process_started_at(pid))
         self.hidden = True   # in-game routing (quick menu, controller modes) is unchanged
         if self.window is not None and self.window.on_top:
             self.window.on_top = False   # normally already lowered by the launch screen
@@ -458,7 +459,8 @@ class SessionMixin:
             watch = self.watch
             if watch is not None and not watch.poll():
                 cover.exit_wait_since = None
-                return
+                if not self._steam_exit_confirmed(cover, now):
+                    return
             if (not cover.steam_early_focus
                     and system.pid_state(cover.game_pid, started_at=cover.game_started_at) is not False):
                 if cover.exit_wait_since is None:
@@ -488,6 +490,39 @@ class SessionMixin:
         elif reason != cover.waiting_reason:
             cover.waiting_reason = reason
             log.write(f"launch: GameNow is ready underneath ({reason}); recall brings it forward")
+
+    def _steam_exit_confirmed(self, cover: steamcover.Cover, now: float) -> bool:
+        """Stage B of #24: return without RunWatch's grace once a Steam game has verifiably
+        exited. Its window is gone, the exact process GameNow saw at the handoff has ended,
+        Steam no longer reports the game, no readable process runs from its folder, and
+        GameNow or the desktop is in front, on EXIT_CONFIRMATIONS samples in a row.
+        Anything uncertain leaves the usual wait in place."""
+        if (not cover.steam_early_focus or not cover.appid or cover.folder_clear is None
+                or cover.game_started_at is None):
+            return False
+        def front() -> tuple[int, str | None]:
+            fg_hwnd, fg_pid, _ = system.foreground()
+            return fg_pid, (system.window_class(fg_hwnd) if fg_hwnd else None)
+
+        try:
+            ok, reason = steamcover.exit_confirmed(
+                cover, system.window_state(cover.game_hwnd),
+                lambda: system.pid_state(cover.game_pid, started_at=cover.game_started_at),
+                win.steam_running_app, cover.folder_clear, front, self._pids())
+        except Exception as exc:   # noqa: BLE001 (unknown: keep the usual wait)
+            ok, reason = False, f"exit check failed: {type(exc).__name__}"
+        if not ok:
+            cover.exit_streak = 0
+            if cover.timing.get("window_lost") is not None and reason != cover.exit_reason:
+                cover.exit_reason = reason
+                log.write(f"launch: usual return wait kept ({reason})")
+            return False
+        cover.exit_streak += 1
+        if cover.exit_streak < steamcover.EXIT_CONFIRMATIONS:
+            return False
+        cover.timing.mark("exit_confirmed", now)
+        log.write(f"launch: Steam game exit confirmed ({reason}); returning without the usual wait")
+        return True
 
     def _cover_early_focus(self, cover: steamcover.Cover, now: float) -> None:
         """Windows keeps the always-on-top taskbar above a full-screen window unless that

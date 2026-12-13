@@ -135,6 +135,13 @@ def running_app_id() -> int:
     return int(value) if isinstance(value, int) else 0
 
 
+def steam_running_app() -> int | None:
+    """Like running_app_id, but None when Steam's value can't be read (off Windows, no key,
+    a registry error), so a failed read is never taken as "no game running" (#24 Stage B)."""
+    value = _steam_reg_value("RunningAppID")
+    return int(value) if isinstance(value, int) else None
+
+
 def steam_path() -> Path | None:
     value = _steam_reg_value("SteamPath")
     if not value:
