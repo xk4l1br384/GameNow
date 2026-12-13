@@ -240,7 +240,7 @@ navigation, launch watching) is covered by tests, but please verify these on Win
 | `VALIDATION.md` | Checklist for trying each feature on the PC and TV |
 | `AGENTS.md`, `HANDOFF.md` | Authoritative development instructions and the current session handoff |
 
-**Games library:** Obsidian shows games in a portrait grid with a compact selection header. Up from the first row reaches Search, Sort and All games / Favourites only; Up again reaches the section tabs. Sort cycles My order, A–Z, Recently played and Most played. LT/RT skip two rows; X opens options. Move is available only in My order with All games. Apps use square artwork. Sorting and filtering are session-only.
+**Games library:** Obsidian shows games in a portrait grid with a compact selection header. Up from the first row reaches Search, Sort and All games / Favourites only beside the Games library heading on the left; Up again reaches the section tabs. Y opens Search directly. Sort cycles My order, A–Z, Recently played and Most played. LT/RT skip two rows; X opens options. Move is available only in My order with All games. Apps use square artwork. Sorting and filtering are session-only.
 
 **Safe browser preview (no Windows integration):** open `gamenow/web/preview.html?boot=off` in a browser from a local checkout. Try `&games=0`, `&games=150` or `&games=1000` for library sizes, `&theme=light`, `&text=larger`, `&contrast=high`, `&motion=reduce`, `&swap=on`, `&size=small`, `&art=off` or `&art=missing`. Use arrows/Enter/Backspace and Tab/Shift+Tab; tap Escape for the Control Centre, hold it for the exit request. Artwork is generated sample art and actions are simulated. `menu-preview.html` previews the Control Centre independently.
 
@@ -251,7 +251,9 @@ The preview keeps the same data folder to retain imported games and settings. Cl
 
 **Build number:** the line under the GameNow logo names the build you are running and when it was built, for example "Build 142 · Dec 12, 2026, 10:40 AM EST". The same number is in the release notes. Quote it in bug reports.
 
-**Media tab:** between Games and Apps. Streaming services, music and available Plex shelves are grouped in stable order; Up/Down switches shelves. The complete Apps library remains available and no accounts or library items are duplicated. This is a media discovery/launch view, not a replacement streaming player.
+**Top tabs:** Home, Games, Media & Apps, Utilities, Settings. LB/RB cycles through the full rail in both directions; Home wraps back to Settings and Settings wraps forward to Home.
+
+**Media & Apps:** Up/Down switches between Apps, Movies & TV, Music, Podcasts and any available Plex shelves. Browse and launch from one tab; streaming shortcuts appear only on their media shelf. To reorder ordinary app shortcuts, use X → Move on the Apps shelf, then Left/Right and A to finish. This leaves the order of shortcuts on other shelves intact.
 
 **Prism Control Centre:** the bottom dock is grouped by available controls. Left/Right chooses a category, A or Up enters its panel, Down at the bottom or Back returns to the dock, and Back from the dock dismisses the menu. Volume uses Left/Right within its panel. The independent build enables existing system controls, with hardware-dependent availability and confirmation prompts. These are preview-only prereleases and manual downloads; they never become the production latest release.
 

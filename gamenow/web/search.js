@@ -10,7 +10,7 @@
     game: 'game games', video: 'movies tv video videos films shows', music: 'music songs audio',
     app: 'app apps program programs', system: 'system',
   };
-  const SECTION_LABELS = { games: 'Games', apps: 'Apps', utilities: 'Utilities', settings: 'Settings' };
+  const SECTION_LABELS = { games: 'Games', apps: 'Media & Apps', utilities: 'Utilities', settings: 'Settings' };
   const SECTIONS = ['games', 'apps', 'utilities', 'settings'];
 
   function normalize(text) {

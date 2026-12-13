@@ -100,6 +100,7 @@
   const sectionInfo = (id) => data.sections.find((s) => s.id === id) || { title: id };
   const LIBRARY_SORTS = [['manual', 'My order'], ['name', 'A–Z'], ['recent', 'Recently played'], ['played', 'Most played']];
   let librarySort = 0;
+  let appMovePending = false;
   let libraryFavourites = false;
   let libraryGames = [];
   const sectionFocus = new Map();
@@ -298,6 +299,7 @@
       sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
       return handleModal(name);
     }
+    if (appMovePending && st.moving && (name === 'left' || name === 'right')) return;
     const before = JSON.stringify(st);
     const oldSection = st.section;
     const switching = name === 'lb' || name === 'rb' || (st.zone === 'rail' && (name === 'left' || name === 'right'));
@@ -592,7 +594,20 @@
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
       () => bridge().remove(e.id).then(r => { if (r && r.message) toast(r.message); return load(); }));
     } else if (e.type === 'move') {
-      bridge().move(e.id, e.delta).then(load);
+      if (!e.neighborId) return bridge().move(e.id, e.delta).then(load);
+      const restoreAfterFailure = (message) => {
+        if (st.section === 'media' && currentShelves()[st.shelf || 0]?.id === 'apps') {
+          st = focusItem(e.id);
+          render();
+        }
+        toast(message || 'Could not move that app.');
+      };
+      appMovePending = true;
+      return bridge().move(e.id, e.delta, e.neighborId)
+        .then(result => { if (!result?.ok) restoreAfterFailure(result?.message); })
+        .catch(() => restoreAfterFailure())
+        .then(load)
+        .finally(() => { appMovePending = false; });
     } else if (e.type === 'options') {
       openOptions(e);
     } else if (e.type === 'search') {
@@ -849,7 +864,7 @@
   // Utilities show their icon large in the hero; games and apps have their artwork behind.
   function renderHeroIcon(cur) {
     const box = $('heroIcon');
-    const stockLogo = cur && (NAV.isShelfSection(st.section) || st.section === 'apps') &&
+    const stockLogo = cur && NAV.isShelfSection(st.section) &&
       ['stock/stock-plex.png', 'stock/stock-youtube.png', 'stock/stock-netflix.png', 'stock/stock-ytmusic.png'].includes(cur.icon);
     box.classList.toggle('stock-brand', Boolean(stockLogo));
     box.classList.toggle('pod-art', Boolean(cur && cur.kind === 'podcast'));
@@ -961,7 +976,6 @@
     const verticalGrid = games || utilities;
     row.classList.toggle('utility-grid', utilities);
     row.classList.toggle('library-grid', games);
-    row.classList.toggle('app-row', st.section === 'apps');
     if (verticalGrid) row.style.setProperty('--columns', String(games ? gameColumns() : utilityColumns()));
     $('sectionTitle').textContent = games ? 'Games library' : sectionInfo(st.section).title;
     $('sectionCount').textContent = `${items.length} ${games ? (items.length === 1 ? 'game' : 'games') : (items.length === 1 ? 'item' : 'items')}`;
@@ -1181,7 +1195,7 @@
   function hintParts() {
     if (st.moving) return [['leftright', 'Move'], ['a', 'Done']];
     if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
-    if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
+    if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
     const cur = currentItems()[st.index];
     const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
     if (st.section === 'settings') {

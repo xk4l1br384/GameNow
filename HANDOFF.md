@@ -2,6 +2,10 @@
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
+## Navigation and TV readability (PR #40)
+
+Wraparound, left-aligned Games filters and one Media & Apps tab. Reordering the Apps shelf uses the visible neighbour’s shortcut ID; the backend rejects stale or cross-shelf requests. Use the exact-revision Windows package and the 65-inch 4K TV checklist in VALIDATION.md before delivery. No controller latency change is claimed.
+
 ## Issue #23 podcast player (candidate PR)
 
 Branch `claude/project-thread-iwjblo` from `ui-obsidian-chatgpt` at `090b11a436902bfa33250721ab8218fdf01895b0`. First slice per the issue: public RSS feeds, one-time OPML import, GameNow's own player in the launcher page, Prism podcast controls, local resume, checked artwork with a stable fallback. Ported selectively from historical build-83 (`a5e515a` player and Prism controls, `b4358bd` artwork fallback and image-error handling); the Pocket Casts API, sign-in and global autoplay setting were not ported. Design in [ARCHITECTURE.md](ARCHITECTURE.md#podcasts-issue-23), decisions D-63 to D-65.

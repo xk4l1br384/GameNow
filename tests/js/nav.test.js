@@ -385,3 +385,20 @@ test('combined Media & Apps keeps ordinary apps and does not repeat streaming ti
   assert.deepEqual(reduce(s, 'a', c).effects, [{ type: 'activate', id: 'custom', name: 'Custom app' }]);
   assert.equal(reduce(s, 'x', c).effects[0].removable, true);
 });
+
+test('moving an app names its visible neighbour and leaves media shelves fixed', () => {
+  const apps = ['one', 'two'].map(id => ({ id, kind: 'tile' }));
+  const video = { id: 'service', name: 'Service', kind: 'tile', category: 'video', fixed: true };
+  const mediaShelves = nav.mediaShelves([{ id: 'video', items: [video] }], null, [apps[0], video, apps[1]]);
+  const c = { ...ctx, mediaShelves };
+  let s = { ...initial(), section: 'media' };
+  assert.equal(reduce(s, 'x', c).effects[0].movable, true);
+  s = reduce(s, 'startmove', c).state;
+  assert.deepEqual(reduce(s, 'right', c).effects, [
+    { type: 'move', id: 'one', delta: 1, neighborId: 'two' },
+  ]);
+  assert.deepEqual(reduce({ ...s, index: 1 }, 'left', c).effects, [
+    { type: 'move', id: 'two', delta: -1, neighborId: 'one' },
+  ]);
+  assert.equal(reduce({ ...s, moving: false, shelf: 1 }, 'startmove', c).state.moving, false);
+});

@@ -55,8 +55,8 @@ class PageApi:
     def remove(self, tile_id: str) -> dict:
         return self._api.remove(tile_id)
 
-    def move(self, tile_id: str, delta: int) -> dict:
-        return self._api.move(tile_id, delta)
+    def move(self, tile_id: str, delta: int, neighbor_id: str | None = None) -> dict:
+        return self._api.move(tile_id, delta, neighbor_id)
 
     def item_action(self, item_id: str, action: str) -> dict:
         return self._api.item_action(str(item_id), str(action))

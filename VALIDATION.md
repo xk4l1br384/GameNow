@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Controller navigation and TV focus (PR #40)
+
+- On the 65-inch TV, run at 3840×2160 and sit about 10 feet away. Read the Games filters on the left at Normal and Larger text, identify focused controls without leaning forward, and check for clipping. Up from the first game row → filters; Left/Right through all three, Y opens Search, Back closes it, Down returns to the grid.
+- LB from Home wraps to Settings; RB from Settings wraps to Home. Walk the full cycle in both directions. Select a non-first game, switch away and back, verify focus returns to it. Try rapid alternating presses and verify View + LB + RB opens Control Centre without switching tabs.
+- Open Media & Apps: launch an ordinary app, then find and relaunch it via Search. Use X → Move on the Apps shelf to swap two visible neighbors. Relaunch and verify the order persists; Movies & TV / Music shortcuts and their positions should remain unchanged. Verify movie/music tiles appear only on their matching shelf and Move does not appear there.
+
 ## Pre-merge Windows CI
 
 `Validate Obsidian PR` runs on opening, reopening, updating or marking a PR ready for review against `ui-obsidian-chatgpt`. All file paths are covered, including docs-only changes. One GitHub-hosted `windows-latest` job installs Python 3.12 packages using `--require-hashes` and runs the existing Python and Node 24 LTS suites. Failed tests fail the job. New runs for the same PR cancel superseded runs. This job validates the source through tests. Executable packaging, release validation and physical playtesting have separate evidence.

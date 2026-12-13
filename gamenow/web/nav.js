@@ -199,8 +199,9 @@
     const vertical = VERTICAL.has(state.section);
     const cols = state.section === 'games' && ctx && Number.isInteger(ctx.gridCols) && ctx.gridCols > 0 ? ctx.gridCols : 0;
     const tools = cols && ctx.gameTools ? 3 : 0;
+    const mediaApps = state.section === 'media' && shelvesFor(state, ctx)[state.shelf || 0]?.id === 'apps';
     const movable = (isTile || (!!cur && cur.kind === 'action' && !cur.fixed && !vertical)) &&
-      !(cols && ctx.gameReorder === false) && state.section !== 'media';
+      !(cols && ctx.gameReorder === false) && (state.section !== 'media' || mediaApps);
     const effects = [];
     const s = { ...state };
 
@@ -303,7 +304,8 @@
       case 'left':
         if (s.moving) {
           if (movable && s.index > 0) {
-            effects.push({ type: 'move', id: cur.id, delta: -1 });
+            effects.push({ type: 'move', id: cur.id, delta: -1,
+              ...(mediaApps ? { neighborId: items[s.index - 1].id } : {}) });
             s.index -= 1;
           }
           return { state: s, effects };
@@ -315,7 +317,8 @@
       case 'right':
         if (s.moving) {
           if (movable && s.index < n - 1) {
-            effects.push({ type: 'move', id: cur.id, delta: 1 });
+            effects.push({ type: 'move', id: cur.id, delta: 1,
+              ...(mediaApps ? { neighborId: items[s.index + 1].id } : {}) });
             s.index += 1;
           }
           return { state: s, effects };

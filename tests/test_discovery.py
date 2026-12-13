@@ -8,6 +8,27 @@ from gamenow.api import Api
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_move_visible_apps_keeps_other_tiles_in_their_slots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            api = Api(config_path=path, start_threads=False)
+            order = [
+                config.Tile(config.PROGRAM, "Alpha", "alpha.exe", id="app-alpha"),
+                config.Tile(config.WEB, "Cinema", "https://example.com", id="app-video"),
+                config.Tile(config.PROGRAM, "Beta", "beta.exe", id="app-beta"),
+                config.Tile(config.PROGRAM, "Gamma", "gamma.exe", id="app-gamma"),
+            ]
+            api.tiles = list(order)
+            api.item_state.set_category("app-video", "video")
+            self.assertFalse(api.move("app-alpha", 1, "app-video")["ok"])
+            self.assertFalse(api.move("app-alpha", 1, "app-gamma")["ok"])
+            self.assertEqual(api.tiles, order)
+            self.assertTrue(api.move("app-alpha", 1, "app-beta")["ok"])
+            expected = [order[i].id for i in (2, 1, 0, 3)]
+            self.assertEqual([tile.id for tile in api.tiles], expected)
+            restored = Api(config_path=path, start_threads=False)
+            self.assertEqual([tile.id for tile in restored.tiles if tile.id in expected], expected)
+
     def test_folder_candidates_are_read_only_and_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
