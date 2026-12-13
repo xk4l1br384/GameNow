@@ -1623,6 +1623,17 @@
       text: () => 'Change the name shown in GameNow. Original: ' + modal.originalName,
       fields: [{ id: 'name', label: 'Display name', placeholder: 'Shown on the tile' }],
     },
+    localfolder: {
+      title: 'Find a non-Steam game', submit: 'Scan',
+      text: 'Choose a local game folder. You will review one executable before adding it.',
+      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+    },
+    nonsteam: {
+      title: 'Add non-Steam game', submit: 'Add game',
+      text: 'This saves the shortcut to Games and Your Games. It does not launch the game.',
+      fields: [{ id: 'path', label: 'Executable path', placeholder: 'D:\\Games\\Example\\Game.exe' },
+        { id: 'name', label: 'Display name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
     scanfolder: {
       title: 'Scan game folder', submit: 'Scan',
       text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
@@ -1726,12 +1737,18 @@
     if (name === 'up') modal.row = Math.max(0, modal.row - 1);
     else if (name === 'down') modal.row = Math.min(count, modal.row + 1);
     else if ((name === 'left' || name === 'right') && modal.row === count) modal.choice = name === 'left' ? 0 : 1;
-    else if (name === 'b') return modal.step === 'name' && modal.programs ? openPrograms() : closeModal();
+    else if (name === 'b') return backFromForm();
     else if (name === 'a') {
       if (modal.row < count) return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
-      return modal.choice === 0 ? closeModal() : submitForm();
+      return modal.choice === 0 ? backFromForm() : submitForm();
     } else return;
     renderModal();
+  }
+
+  function backFromForm() {
+    if (modal.step === 'nonsteam' || modal.step === 'localfolder'
+        || (modal.step === 'name' && modal.programs)) return openPrograms();
+    return closeModal();
   }
 
   function submitForm() {
@@ -1748,6 +1765,7 @@
       }).catch(() => { if (modal === current) toast('Could not rename the shortcut. Try again.'); })
         .finally(() => { current.saving = false; });
     }
+    if (modal.step === 'localfolder') return scanOneGameFolder(f.folder || '');
     if (modal.step === 'scanfolder') return scanLocalFolder(f.path || '');
     if (modal.step === 'wifipass') return joinWifi(modal.net, f.password || '');
     if (modal.step === 'profilename') {
@@ -1761,6 +1779,19 @@
         toast(r.message);
         if (r.ok) { closeModal(); load(); }
       });
+    }
+    if (modal.step === 'nonsteam') {
+      const current = modal;
+      if (current.saving) return;
+      current.saving = true;
+      // A user-edited path must not carry arguments from a different shortcut.
+      const args = f.path === current.pickedPath ? f.args || '' : '';
+      return bridge().add_tile('nonsteam', f.path, f.name, args).then(r => {
+        if (modal !== current) return;
+        toast(r.message);
+        if (r.ok) { closeModal(); return load(); }
+      }).catch(() => { if (modal === current) toast('Could not add this game. Try again.'); })
+        .finally(() => { current.saving = false; });
     }
     const submit = modal.step === 'steam' ? bridge().add_tile('steam', f.appid, f.name)
       : modal.step === 'web' ? bridge().add_tile('web', f.url, f.name)
@@ -1808,11 +1839,14 @@
     modal.index = modal.index || 0;
     modal.filter = modal.filter || '';
     if (modal.programs === undefined) {
-      modal.programs = null;   // loading
-      bridge().programs().then((r) => {
-        if (!modal || modal.step !== 'programs') return;
-        modal.programs = (r && r.programs) || [];
-        renderModal();
+      const current = modal;
+      current.programs = null;
+      bridge().programs().then(r => {
+        current.programs = (r && r.programs) || [];
+        if (modal === current && current.step === 'programs') renderModal();
+      }).catch(() => {
+        current.programs = [];
+        if (modal === current && current.step === 'programs') renderModal();
       });
     }
     renderModal();
@@ -1821,9 +1855,15 @@
   // Programs matching the search, then "Browse files" (the old file dialog) last.
   function programEntries() {
     const q = (modal.filter || '').trim().toLowerCase();
-    const list = (modal.programs || []).filter((p) =>
+    const list = (modal.localResults || modal.programs || []).filter((p) =>
       !q || p.name.toLowerCase().includes(q) || (p.folder || '').toLowerCase().includes(q));
-    return list.concat([{ browse: true, name: 'Browse files…', folder: 'Pick an .exe with the mouse' }]);
+    const browse = { browse: true, name: 'Browse files', folder: 'Pick an .exe with the mouse' };
+    if (!modal.nonsteam) return list.concat([browse]);
+    return [
+      { folderScan: true, name: 'Scan a folder', folder: 'Find game executables' },
+      { manual: true, name: 'Enter an .exe path', folder: 'Use the on-screen keyboard' },
+      ...list, browse,
+    ];
   }
 
   const PICKER_PAGE = 6;
@@ -1835,34 +1875,70 @@
     else if (name === 'rt') modal.index = Math.min(count - 1, modal.index + PICKER_PAGE);
     else if (name === 'y') return openOsk('filter', {});
     else if (name === 'b') {
-      if (modal.filter) { modal.filter = ''; modal.index = 0; } else { modal.step = 'type'; modal.choice = 1; }
+      if (modal.filter) { modal.filter = ''; modal.index = 0; }
+      else if (modal.localResults) {
+        modal.localResults = null; modal.scanNote = ''; modal.index = 0;
+      } else {
+        modal.step = 'type'; modal.choice = modal.nonsteam ? 1 : 2;
+      }
     } else if (name === 'a') return choosePrograms(programEntries()[modal.index]);
     else return;
     renderModal();
   }
 
+  function scanOneGameFolder(folder) {
+    const current = modal;
+    if (current.scanning) return;
+    current.scanning = true;
+    return bridge().scan_folder(folder).then(r => {
+      if (modal !== current || current.step !== 'localfolder') return;
+      if (!r || !r.ok) { toast(r && r.message || 'Could not scan this folder.'); return; }
+      current.localResults = (r.games || []).map(g => ({
+        target: g.source, name: g.name, folder: g.source, added: g.added,
+      }));
+      current.scanNote = r.partial ? 'Scan reached its limit. Try a smaller folder if a game is missing.' : '';
+      if (!current.localResults.length) current.scanNote += ' No game executables found.';
+      current.index = current.localResults.length ? 2 : 0;
+      current.filter = '';
+      openPrograms();
+    }).catch(() => { if (modal === current) toast('Folder scan failed.'); })
+      .finally(() => { current.scanning = false; });
+  }
+
   function choosePrograms(entry) {
-    if (!entry || modal.programs === null) return;
+    if (!entry || (modal.programs === null && !modal.nonsteam)) return;
+    if (entry.folderScan) {
+      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || '';
+      return startForm('localfolder');
+    }
+    if (entry.manual) {
+      modal.pickedPath = '';
+      Object.assign(modal.fields, { path: '', name: '', args: '' });
+      return startForm('nonsteam');
+    }
     if (entry.browse) {
+      const current = modal;
       return bridge().pick_exe().then((path) => {
-        if (!path || !modal) return;
+        if (!path || modal !== current || current.step !== 'programs') return;
+        modal.pickedPath = path;
         modal.fields.path = path;
         modal.fields.args = '';
         modal.fields.name = path.split(/[\\/]/).pop().replace(/\.exe$/i, '');
-        startForm('name');
+        startForm(modal.nonsteam ? 'nonsteam' : 'name');
       });
     }
+    modal.pickedPath = entry.target;
     modal.fields.path = entry.target;
     modal.fields.args = entry.args || '';
     modal.fields.name = entry.name;
-    startForm('name');
+    startForm(modal.nonsteam ? 'nonsteam' : 'name');
   }
 
   function renderPrograms() {
     const search = `<div class="picker-search${modal.osk ? ' editing' : ''}">` +
       `${glyph('y')}<span>${modal.filter ? esc(modal.filter) : 'Search'}</span></div>`;
     let list;
-    if (modal.programs === null) list = `<p class="picker-empty">Reading the Start menu…</p>`;
+    if (modal.programs === null && !modal.nonsteam) list = `<p class="picker-empty">Reading the Start menu…</p>`;
     else {
       const entries = programEntries();
       list = `<div class="picker-list">` + entries.map((p, i) =>
@@ -1871,7 +1947,8 @@
         `<span class="picker-folder">${esc(p.added ? 'Already added' : (p.folder || ''))}</span></button>`).join('') + `</div>`;
       if (entries.length === 1) list = `<p class="picker-empty">${modal.filter ? 'No programs match.' : 'No programs found in the Start menu.'}</p>` + list;
     }
-    return `<h3>Add program</h3>${search}${list}${modal.osk ? renderKeyboard() : ''}`;
+    return `<h3>${modal.nonsteam ? 'Add non-Steam game' : 'Add program'}</h3>${search}` +
+      `${modal.scanNote ? '<p>' + esc(modal.scanNote) + '</p>' : ''}${list}${modal.osk ? renderKeyboard() : ''}`;
   }
 
   // --- What should I play? ---------------------------------------------------------------
@@ -2508,6 +2585,7 @@
         : [['b', 'Close']];
     }
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
+    if (modal.step === 'type') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (form()) {
       const onBox = modal.row < form().fields.length;
       return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
@@ -2565,7 +2643,9 @@
         `<div class="modal-actions">${button(modal.no, 0)}${button(modal.yes, 1, true)}</div>`;
     } else if (modal.step === 'type') {
       body = `<h3>Add game</h3><p>What do you want to add?</p>` +
-        `<div class="modal-actions">${button('Steam game', 0, true)}${button('Program', 1)}${button('Website', 2)}${button('Cancel', 3)}</div>`;
+        `<div class="options">${['Steam game', 'Non-Steam game', 'Program', 'Website', 'Cancel'].map((label, i) =>
+          `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}"><span>${label}</span></button>`
+        ).join('')}</div>`;
     } else if (modal.kind === 'search') {
       body = renderSearch();
     } else if (modal.kind === 'import') {
@@ -2679,7 +2759,7 @@
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
-    const vertical = modal.kind === 'options';
+    const vertical = modal.kind === 'options' || modal.step === 'type';
     if (name === (vertical ? 'up' : 'left') || name === 'lt') modal.choice = Math.max(0, modal.choice - 1);
     else if (name === (vertical ? 'down' : 'right') || name === 'rt') modal.choice = Math.min(count - 1, modal.choice + 1);
     else if (vertical && name === 'x') return closeModal();   // X again closes the options
@@ -2693,7 +2773,7 @@
     if (modal.kind === 'confirm') return 2;
     if (modal.kind === 'plexlink') return 1;
     if (modal.kind === 'options') return optionEntries().length;
-    if (modal.step === 'type') return 4;
+    if (modal.step === 'type') return 5;
     return 2;
   }
 
@@ -2716,10 +2796,15 @@
       return;
     }
     if (modal.step === 'type') {
-      if (modal.choice === 3) return closeModal();
-      modal.fields = { appid: '', name: '', path: '', args: '', url: '' };   // nothing left over from a previous choice
+      if (modal.choice === 4) return closeModal();
+      modal.fields = { appid: '', name: '', path: '', args: '', url: '', folder: '' };
       if (modal.choice === 0) return startForm('steam');
-      if (modal.choice === 2) return startForm('web');
+      if (modal.choice === 3) return startForm('web');
+      modal.nonsteam = modal.choice === 1;
+      modal.localResults = null;
+      modal.scanNote = '';
+      modal.index = 0;
+      modal.filter = '';
       return openPrograms();
     }
   }

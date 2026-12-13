@@ -123,3 +123,15 @@ test('preview supplies all ten utility actions for grouped dashboard', async () 
   for (const id of ['add','import','scanfolder','syncgames','restorehidden','art','captures','storage','stats','pick'])
     assert.ok(state.items.utilities.some(it=>it.id==='action:'+id), id);
 });
+
+test('preview: explicit non-Steam entry goes to Games and does not duplicate', async () => {
+  const api = preview('?games=0').api;
+  const path = 'C:/Games/Standalone/Game.exe';
+  assert.equal((await api.add_tile('nonsteam', path, 'Standalone Game')).ok, true);
+  assert.equal((await api.add_tile('nonsteam', path, 'Duplicate')).ok, false);
+  const state = await api.state();
+  const game = state.items.games.find(x => x.name === 'Standalone Game');
+  assert.ok(game);
+  assert.equal(state.items.apps.some(x => x.id === game.id), false);
+  assert.ok(state.shelves.find(x => x.title === 'Your Games').items.some(x => x.id === game.id));
+});

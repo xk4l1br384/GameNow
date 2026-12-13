@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Add a non-Steam game straight to Games and Home → Your Games from Utilities → Add game ([#41](https://github.com/xk4l1br384/GameNow/issues/41)). Review its executable and display name before saving. Steam, program and website shortcuts remain available.
+
 - Tab switching is quicker ([#35](https://github.com/xk4l1br384/GameNow/issues/35)). Every LB/RB press used to throw away the tab you were leaving and build the next one from scratch: every Games card was made again and its cover loaded again (they popped in a moment after the tab appeared), Home and Media rebuilt every shelf, and Home slid down from its first shelf. Each tab now keeps the cards it built while another tab shows, so going back puts the same cards, with their covers already loaded, back at once; a tab is only rebuilt when its contents changed or the window size changed. Coming back to Home or Media shows the current shelf straight away, and the hero's entrance animation no longer makes the page lay out the old tab once more before it goes. LB/RB still act when the button is let go, so View + LB + RB can open Control Centre without switching tabs. Not yet timed on the mini PC; D-73.
 
 - Top tabs wrap with LB/RB; Games filters move to the left with larger labels and the Y Search shortcut stays visible. Media and Apps share a top tab; Move on the Apps shelf swaps the visible shortcuts without changing the positions of media shortcuts. See #35 / PR #40.

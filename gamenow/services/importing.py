@@ -192,6 +192,8 @@ class ImportMixin:
         name = (name or "").strip()
         args = (args or "").strip()
         target = (target or "").strip()
+        if kind == "nonsteam":
+            return self._add_nonsteam_game(target, name, args)
         try:
             if kind == "steam":
                 appid = config.parse_appid(target)
@@ -217,6 +219,38 @@ class ImportMixin:
         self._queue_icon(tile)
         self._queue_art(tile)
         return {"ok": True, "message": f"Added {tile.name}."}
+
+    def _add_nonsteam_game(self, target: str, name: str, args: str) -> dict:
+        """Save a local executable to the Games library without launching it."""
+        if self.safe_mode or self._shutdown.is_set():
+            return {"ok": False, "message": "Close safe mode before adding a game."}
+        path = Path(target)
+        if (not target or len(target) > 1024 or "\0" in target or target.startswith(("\\\\", "//"))
+                or ":" in ntpath.splitdrive(target)[1] or not path.is_absolute()
+                or path.suffix.lower() != ".exe" or not discovery.is_file(target)):
+            return {"ok": False, "message": "Choose an existing .exe on a local drive."}
+        key = discovery.path_key(target)
+        tile = discovery.local_tile(path)
+        tile.name = name or tile.name
+        tile.args = args
+        with self._state_lock:
+            existing = next((t for t in self.tiles if t.kind == config.PROGRAM
+                             and discovery.path_key(t.target) == key), None)
+            if existing is not None:
+                message = "This executable is already in GameNow."
+                if discovery.hidden_key(existing) in self.settings["hidden_games"]:
+                    message += " Use Restore hidden items to show it."
+                elif self._effective_category(existing) != "game":
+                    message += " Use its Options → Shelf → Game to move it."
+                return {"ok": False, "message": message}
+            self.tiles.append(tile)
+            if "local" in self._installed_sources:
+                snapshot = dict(self._installed_sources)
+                snapshot["local"] = set(snapshot["local"]) | {tile.id}
+                self._installed_sources = snapshot
+        self._save()
+        self._queue_icon(tile)
+        return {"ok": True, "message": f"Added {tile.name} to Your Games."}
 
     def programs(self) -> dict:
         """Start-menu programs for the controller picker. `added` marks ones already tiles."""

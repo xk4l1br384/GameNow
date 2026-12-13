@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Adding a non-Steam game (#41)
+
+- With a fresh disposable profile on Windows, open Utilities → Add game → Non-Steam game. Use only the normal controller. Pick a Start-menu shortcut, or scan a local folder and pick an executable. Check readable focus at 10 ft, the target path and editable name, and Back/Cancel before saving. Confirm save does not launch the game.
+- Verify the title in Games and Home → Your Games immediately and after restarting. Repeat with manual path. Confirm a missing file and alternate casing of the same executable do not add another item. If an existing Program uses that executable, its shelf should stay unchanged.
+- Open the new tile to check normal launch and return, without treating this as the separate #42 fix. Confirm Steam, Program and Website still add as before. Record exact Windows CI and packaged/controller results separately.
+
 ## Controller navigation and TV focus (PR #40)
 
 - On the 65-inch TV, run at 3840×2160 and sit about 10 feet away. Read the Games filters on the left at Normal and Larger text, identify focused controls without leaning forward, and check for clipping. Up from the first game row → filters; Left/Right through all three, Y opens Search, Back closes it, Down returns to the grid.
