@@ -137,7 +137,7 @@
       libraryFavourites = false;
       syncLibrary();
     }
-    return NAV.focusOn(st, navCtx().items, id, currentShelves());
+    return NAV.focusOn(st, navCtx().items, id, data.shelves, data.mediaShelves);
   }
 
   // --- data ----------------------------------------------------------------------------
@@ -206,9 +206,9 @@
       const fresh = await bridge().state();
       await resolveIcons([...Object.values(fresh.items || {}), ...(fresh.shelves || []).map((sh) => sh.items.filter((c) => typeof c !== 'string'))]);
       fresh.shelves = expandShelves(fresh);
-      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves, fresh.podcasts);
+      fresh.mediaShelves = NAV.mediaShelves(fresh.shelves, fresh.podcasts, fresh.items?.apps || []);
       // A presentation-only section: keep the Python library contract and search unchanged.
-      fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media' : id });
+      fresh.sections = NAV.SECTIONS.map(id => fresh.sections.find(s => s.id === id) || { id, title: id === 'media' ? 'Media & Apps' : id });
       if (fresh.items && fresh.items.settings) fresh.items.settings = groupSettings(fresh.items.settings);
       if (fresh.items && fresh.items.utilities) fresh.items.utilities = NAV.utilityItems(fresh.items.utilities);
       const selected = !st.moving && data ? currentItems()[st.index] : null;
@@ -1227,7 +1227,7 @@
       home: 'Import your games or add one from Utilities.',
       recent: 'Games and apps you play show up here.',
       games: 'Import your games or add one from Utilities.',
-      media: 'Restore streaming apps in Settings or add a video or music app to your library.',
+      media: 'Restore streaming apps in Settings or add an app to your library.',
       apps: 'Add a program (.exe) from Utilities.',
     }[section] || '';
   }
@@ -2342,7 +2342,10 @@
     closeModal();
     let next = focusItem(it.id);
     // Not on a Home shelf (a setting, say): go to its own section.
-    if (next === st && it.section) next = NAV.focusOn({ ...st, section: it.section, stack: [] }, navCtx().items, it.id, []);
+    if (next === st && it.section) {
+      const section = it.section === 'apps' ? 'media' : it.section;
+      next = NAV.focusOn({ ...st, section, stack: [] }, navCtx().items, it.id, data.shelves, data.mediaShelves);
+    }
     st = next;
     render();
     sound('select');

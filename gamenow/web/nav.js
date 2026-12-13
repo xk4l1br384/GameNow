@@ -12,7 +12,7 @@
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
 //   | { type: 'options', id, name } | { type: 'search' }
 (function (root) {
-  const SECTIONS = ['home', 'games', 'media', 'apps', 'utilities', 'settings'];
+  const SECTIONS = ['home', 'games', 'media', 'utilities', 'settings'];
 
   function initial() {
     return { section: 'games', zone: 'row', index: 0, moving: false, stack: [], shelf: 0 };
@@ -93,7 +93,9 @@
   }
 
   function changeSection(state, delta) {
-    const i = clamp(SECTIONS.indexOf(state.section) + delta, SECTIONS.length);
+    const section = state.section === 'apps' ? 'media' : state.section;
+    const index = Math.max(0, SECTIONS.indexOf(section));
+    const i = (index + delta + SECTIONS.length) % SECTIONS.length;
     // Moving on by hand means the remembered places no longer apply.
     return { ...state, section: SECTIONS[i], zone: state.zone === 'tools' ? 'row' : state.zone, index: 0, moving: false, stack: [], shelf: 0 };
   }
@@ -101,7 +103,7 @@
   // Select the item with this id (as used to start an app), so coming back from the app lands
   // on the same tile even if lists were reordered meanwhile. Looks in the current section
   // first, then the others. A Recent shortcut ("recent:<id>") and its tile match each other.
-  function focusOn(state, itemsBySection, id, shelves) {
+  function focusOn(state, itemsBySection, id, shelves, media = []) {
     if (!id || !itemsBySection) return state;
     const bare = String(id).replace(/^recent:/, '');
     const findIn = (list) => {
@@ -111,31 +113,42 @@
     };
     const find = (section) => findIn(itemsBySection[section]);
     // On Home: the same shelf first (lists reorder after playing), then the others.
-    if (isShelfSection(state.section)) {
-      const all = shelves || [];
-      const current = state.shelf || 0;
+    function findShelf(all, current) {
+      all = all || [];
       const order = [current, ...all.map((_, i) => i).filter((i) => i !== current)];
       for (const k of order) {
         const i = all[k] ? findIn(all[k].items) : -1;
         if (i >= 0) return { ...state, zone: 'row', shelf: k, index: i, moving: false };
       }
-      if (state.section === 'home') return state;   // keep the existing Home behavior
+      return null;
     }
-    const here = find(state.section);
-    if (here >= 0) return { ...state, zone: 'row', index: here, moving: false };
+    const currentSection = state.section === 'apps' ? 'media' : state.section;
+    if (isShelfSection(currentSection)) {
+      const here = findShelf(currentSection === 'media' ? media : shelves, state.shelf || 0);
+      if (here) return { ...here, section: currentSection };
+      if (currentSection === 'home') return state;   // keep the existing Home behavior
+    } else {
+      const here = find(currentSection);
+      if (here >= 0) return { ...state, zone: 'row', index: here, moving: false };
+    }
     for (const section of SECTIONS) {
+      if (section === 'media') {
+        const match = findShelf(media, 0);
+        if (match) return { ...match, section };
+        continue;
+      }
       const i = find(section);
-      if (i >= 0) return { ...state, section, zone: 'row', index: i, moving: false };
+      if (i >= 0) return { ...state, section, zone: 'row', index: i, shelf: 0, moving: false };
     }
     return state;
   }
 
   // Media is a view of existing shelves, never another library or API request. The
   // Podcasts shelf comes from the same state() answer (state.podcasts), not from Home.
-  function mediaShelves(shelves, podcasts) {
+  function mediaShelves(shelves, podcasts, apps = []) {
     const byId = new Map((shelves || []).map(sh => [sh.id, sh]));
     if (podcasts && Array.isArray(podcasts.items)) byId.set('podcasts', podcasts);
-    return ['video', 'music', 'podcasts', 'plex', 'plexnew', 'watchlist'].flatMap(id => {
+    const media = ['video', 'music', 'podcasts', 'plex', 'plexnew', 'watchlist'].flatMap(id => {
       const shelf = byId.get(id);
       if (!shelf) return [];
       const items = shelf.items.filter(it => id === 'video' || id === 'music'
@@ -144,6 +157,14 @@
           : it.kind === 'plex');
       return items.length ? [{ ...shelf, items }] : [];
     });
+    const listed = new Set(media.flatMap(shelf => shelf.items.map(item => item.id)));
+    const otherApps = apps.filter(item => {
+      if (listed.has(item.id)) return false;
+      listed.add(item.id);
+      return true;
+    });
+    if (otherApps.length) media.unshift({ id: 'apps', title: 'Apps', items: otherApps });
+    return media;
   }
   const isShelfSection = section => section === 'home' || section === 'media';
   function shelvesFor(state, ctx) {
@@ -179,7 +200,7 @@
     const cols = state.section === 'games' && ctx && Number.isInteger(ctx.gridCols) && ctx.gridCols > 0 ? ctx.gridCols : 0;
     const tools = cols && ctx.gameTools ? 3 : 0;
     const movable = (isTile || (!!cur && cur.kind === 'action' && !cur.fixed && !vertical)) &&
-      !(cols && ctx.gameReorder === false);
+      !(cols && ctx.gameReorder === false) && state.section !== 'media';
     const effects = [];
     const s = { ...state };
 
