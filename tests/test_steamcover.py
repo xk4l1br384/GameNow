@@ -660,5 +660,219 @@ class CoverSessionTests(unittest.TestCase):
         self.assertEqual(self.api._cover.appid, 1234)
 
 
+
+# --- Issue #24 Stage B: a faster return once a Steam game has verifiably exited ------------
+
+class ExitConfirmedTests(unittest.TestCase):
+    own = {500}
+
+    def decide(self, c=None, window="gone", process=False, app=0, folder=True,
+               front=(500, "Chrome_WidgetWin_1")):
+        calls = []
+
+        def probe(name, value):
+            def call():
+                calls.append(name)
+                return value
+            return call
+        result = steamcover.exit_confirmed(c or cover(), window, probe("process", process),
+                                           probe("steam", app), probe("folder", folder),
+                                           probe("front", front), self.own)
+        return result, calls
+
+    def test_every_check_has_to_agree(self):
+        self.assertEqual(self.decide()[0], (True, "GameNow in front"))
+        self.assertEqual(self.decide(front=(600, "Shell_TrayWnd"))[0], (True, "desktop in front"))
+        self.assertEqual(self.decide(c=cover(appid=0))[0], (False, "not a Steam game"))
+        for window in ("visible", "hidden", "minimized", None):
+            self.assertEqual(self.decide(window=window)[0], (False, "game window still there"), window)
+        for process in (True, None):
+            self.assertEqual(self.decide(process=process)[0], (False, "game process not confirmed ended"))
+        self.assertEqual(self.decide(app=None)[0], (False, "Steam status unreadable"))
+        self.assertEqual(self.decide(app=1234)[0], (False, "Steam still reports the game"))
+        for folder in (False, None):
+            self.assertEqual(self.decide(folder=folder)[0], (False, "game folder not confirmed clear"))
+
+    def test_only_gamenow_or_the_desktop_in_front(self):
+        for front in ((0, None), (650, "SDL_app"), (650, None), (700, "#32770")):
+            self.assertEqual(self.decide(front=front)[0], (False, "another window in front"), front)
+
+    def test_costly_checks_wait_for_the_window_to_go(self):
+        _, calls = self.decide(window="visible")
+        self.assertEqual(calls, [])
+        _, calls = self.decide(app=1234)
+        self.assertEqual(calls, ["process", "steam"])
+        _, calls = self.decide()
+        self.assertEqual(calls, ["process", "steam", "folder", "front"])
+
+    def test_steam_running_app_never_reads_a_failure_as_no_game(self):
+        from gamenow import win
+        with mock.patch.object(win, "_steam_reg_value", return_value=None):
+            self.assertIsNone(win.steam_running_app())
+        with mock.patch.object(win, "_steam_reg_value", return_value=0):
+            self.assertEqual(win.steam_running_app(), 0)
+        with mock.patch.object(win, "_steam_reg_value", return_value=1145360):
+            self.assertEqual(win.steam_running_app(), 1145360)
+
+    def test_timing_reports_the_confirmed_exit(self):
+        t = steamcover.Timing(0.0)
+        t.mark("exit_confirmed", 2.5)
+        self.assertIn("exit_confirmed 2.50", t.summary())
+
+
+class FastReturnSessionTests(unittest.TestCase):
+    """The Steam cover with every exit signal faked, from game window loss to return."""
+
+    setUp = CoverSessionTests.setUp
+    js_calls = CoverSessionTests.js_calls
+    start_and_confirm = CoverSessionTests.start_and_confirm
+
+    def confirm_ready(self, watch=None):
+        """Start a Steam game whose install folder is known, then let it quit: window gone,
+        process ended, Steam's flag cleared, folder clear, GameNow in front. RunWatch is
+        still inside its grace (poll() is False)."""
+        self.folder = [True]
+        self.steam_app = [0]
+        patch = mock.patch.object(session.win, "steam_running_app", side_effect=lambda: self.steam_app[0])
+        patch.start()
+        self.addCleanup(patch.stop)
+        watch = self.start_and_confirm()
+        self.api._cover.folder_clear = lambda: self.folder[0]
+        self.assertEqual(self.api._cover.game_started_at, 123.0)
+        web_app.system.window_state.return_value = "gone"
+        web_app.system.pid_state.return_value = False
+        self.fg[0] = (555, 500, "GameNow")
+        return watch
+
+    def test_verified_exit_returns_without_the_grace(self):
+        logs = []
+        watch = self.confirm_ready()
+        with mock.patch.object(session.log, "write", side_effect=logs.append):
+            self.api._cover_step(5.0)
+            self.assertIsNotNone(self.api._cover)       # one sample is not enough
+            self.front.assert_not_called()
+            with mock.patch.object(session.time, "monotonic", return_value=5.3):
+                self.api._cover_step(5.25)
+        self.assertFalse(watch.poll.return_value)       # RunWatch never finished its grace
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+        self.assertEqual(self.api.session_state, "idle")
+        self.front.assert_called_once_with(555)
+        self.assertTrue(self.api.window.on_top)
+        self.api.window.show.assert_not_called()
+        self.assertEqual(self.js_calls("restored"), ["steam-1234"])
+        self.assertEqual(self.js_calls("covered"), ["Fixture Game", None])
+        web_app.system.pid_state.assert_called_with(GAME_PID, started_at=123.0)
+        self.assertTrue(any("exit confirmed (GameNow in front)" in line for line in logs))
+        summary = next(line for line in logs if line.startswith("steam return timing"))
+        self.assertIn("exit_confirmed 3.95", summary)   # handoff was at 1.3
+        for line in logs:
+            self.assertNotIn("Fixture Game", line)
+
+    def test_desktop_in_front_also_counts(self):
+        self.confirm_ready()
+        self.fg[0] = (6, 600, "")
+        self.classes[6] = "WorkerW"
+        self.api._cover_step(5.0)
+        self.api._cover_step(5.25)
+        self.assertIsNone(self.api._cover)
+
+    def test_real_runwatch_grace_is_skipped_only_on_a_verified_exit(self):
+        clock = [0.0]
+        running = [True]
+        self.confirm_ready()
+        self.api.watch = launcher.RunWatch(lambda: running[0], 120.0, clock=lambda: clock[0])
+        self.steam_app[0] = 1234
+        web_app.system.window_state.return_value = "visible"
+        web_app.system.pid_state.return_value = True
+        self.api._cover_step(0.0)
+        running[0] = False                              # the game quits at 1.0
+        web_app.system.window_state.return_value = "gone"
+        for t in (1.0, 1.25, 1.5, 1.75):
+            clock[0] = t
+            self.api._cover_step(t)
+        self.assertIsNotNone(self.api._cover)           # process and Steam not done yet
+        web_app.system.pid_state.return_value = False
+        self.steam_app[0] = 0                           # Steam clears its flag at 2.0
+        for t in (2.0, 2.25):
+            clock[0] = t
+            self.api._cover_step(t)
+        self.assertIsNone(self.api._cover)              # 2.25 s, not 5.0 s
+        self.assertEqual(self.front.call_count, 1)
+
+    def test_any_uncertain_signal_keeps_the_usual_wait(self):
+        cases = {
+            "Steam still reports the game": lambda: self.steam_app.__setitem__(0, 1234),
+            "Steam unreadable": lambda: self.steam_app.__setitem__(0, None),
+            "process alive": lambda: setattr(web_app.system.pid_state, "return_value", True),
+            "process unreadable": lambda: setattr(web_app.system.pid_state, "return_value", None),
+            "folder busy (relaunch)": lambda: self.folder.__setitem__(0, False),
+            "folder scan failed": lambda: self.folder.__setitem__(0, None),
+            "window hidden": lambda: setattr(web_app.system.window_state, "return_value", "hidden"),
+            "window minimized": lambda: setattr(web_app.system.window_state, "return_value", "minimized"),
+            "Steam prompt in front": lambda: self.fg.__setitem__(0, (PROMPT, 650, "Steam Cloud")),
+            "Steam library in front": lambda: self.fg.__setitem__(0, (STEAM_LIBRARY, 650, "Steam")),
+            "nothing in front": lambda: self.fg.__setitem__(0, (0, 0, "")),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                self.js.clear()
+                self.api.hidden, self.api.watch, self.api._cover = False, None, None
+                self.api.window = mock.Mock(on_top=True)
+                watch = self.confirm_ready()
+                spoil()
+                for t in (5.0, 5.25, 5.5, 5.75, 6.0):
+                    self.api._cover_step(t)
+                self.assertIsNotNone(self.api._cover)
+                self.assertFalse(self.api._cover.ended)
+                self.assertEqual(self.js_calls("restored"), [])
+                self.assertTrue(watch.poll.called)
+
+    def test_unknown_folder_or_process_identity_keeps_the_usual_wait(self):
+        for field, value in (("folder_clear", None), ("game_started_at", None)):
+            with self.subTest(field):
+                self.api.hidden, self.api.watch, self.api._cover = False, None, None
+                self.api.window = mock.Mock(on_top=True)
+                self.confirm_ready()
+                setattr(self.api._cover, field, value)
+                for t in (5.0, 5.25, 5.5):
+                    self.api._cover_step(t)
+                self.assertIsNotNone(self.api._cover)
+                self.assertFalse(self.api._cover.ended)
+
+    def test_confirmations_must_be_in_a_row(self):
+        self.confirm_ready()
+        self.api._cover_step(5.0)
+        self.folder[0] = False                          # the game started again from its folder
+        self.api._cover_step(5.25)
+        self.folder[0] = True
+        self.api._cover_step(5.5)
+        self.assertIsNotNone(self.api._cover)
+        self.api._cover_step(5.75)
+        self.assertIsNone(self.api._cover)
+
+    def test_check_errors_keep_the_usual_wait_and_the_normal_return(self):
+        watch = self.confirm_ready()
+        web_app.system.pid_state.side_effect = OSError("denied")
+        for t in (5.0, 5.25, 5.5):
+            self.api._cover_step(t)
+        self.assertIsNotNone(self.api._cover)
+        self.end_game_normally(watch)
+        self.assertIsNone(self.api._cover)
+        self.assertEqual(self.js_calls("restored"), ["steam-1234"])
+
+    def end_game_normally(self, watch):
+        watch.poll.return_value = True
+        self.api._cover_step(9.0)
+
+    def test_games_outside_steam_keep_their_exit_wait(self):
+        self.confirm_ready()
+        self.api._cover.steam_early_focus = False       # what a non-Steam cover looks like (#42)
+        self.api._cover.appid = 0
+        for t in (5.0, 5.25, 5.5):
+            self.api._cover_step(t)
+        self.assertIsNotNone(self.api._cover)
+        self.assertFalse(self.api._cover.ended)
+
 if __name__ == "__main__":
     unittest.main()

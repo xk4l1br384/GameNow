@@ -1,4 +1,5 @@
-"""Covering the desktop while a Steam game runs (issue #24, Stage A).
+"""Covering the desktop while a Steam game runs (issue #24, Stage A), and returning
+promptly once the game has verifiably exited (Stage B).
 
 Pure logic, no Windows calls, so it is tested anywhere. The session mixin feeds it what the
 Windows helpers report and acts on its answers.
@@ -21,7 +22,7 @@ DIAG_SAMPLE_LIMIT = 6 * 60 * 60.0
 
 # The transitions that are timed, in the order they are reported.
 MARKS = ("window_lost", "early_focus", "process_exit", "steam_flag_clear", "folder_clear",
-         "return_decision", "page_restored", "coverage_confirmed", "focused")
+         "exit_confirmed", "return_decision", "page_restored", "coverage_confirmed", "focused")
 
 
 class Timing:
@@ -70,6 +71,8 @@ class Cover:
     game_started_at: float | None = None
     exit_wait_since: float | None = None
     awaiting_manual_return: bool = False
+    exit_streak: int = 0                   # samples in a row that confirmed the exit (Stage B)
+    exit_reason: str = ""                  # last reason the faster return waited (logged once each)
     _window_was_lost: bool = field(default=False, repr=False)
 
 
@@ -127,3 +130,44 @@ def early_focus_decision(fg_hwnd: int, fg_pid: int, fg_class: str | None, own_pi
     if fg_hwnd in cover.before:
         return True, "window from before play in front"
     return False, "new window in front"
+
+
+# --- Stage B: a faster return once a Steam game has verifiably exited -----------------------
+# RunWatch still waits GRACE_SECONDS after the last sign of the game. Every check below has to
+# agree on this many samples in a row (WATCH_EVERY apart) before GameNow skips that wait.
+EXIT_CONFIRMATIONS = 2
+
+
+def exit_confirmed(cover: Cover, window_state: str | None,
+                   process_running: Callable[[], bool | None],
+                   steam_app: Callable[[], int | None],
+                   folder_clear: Callable[[], bool | None],
+                   front: Callable[[], tuple[int, str | None]], own_pids: set[int]) -> tuple[bool, str]:
+    """Has the Steam game verifiably exited, with nothing in front that GameNow could cover?
+    Returns (confirmed, reason). The checks run in order and stop at the first that fails, so
+    the costlier ones (process list) run only once the game window is gone. `front` gives
+    the foreground window's process id and class (None when unreadable).
+
+    Every check must be a positive observation. A window that is only hidden or minimised, a
+    process that can't be read, Steam's state that can't be read, a folder scan that failed
+    and any window in front other than GameNow or the desktop keep the usual wait.
+    """
+    if not cover.appid:
+        return False, "not a Steam game"
+    if window_state != "gone":
+        return False, "game window still there"
+    if process_running() is not False:
+        return False, "game process not confirmed ended"
+    app = steam_app()
+    if app is None:
+        return False, "Steam status unreadable"
+    if app == cover.appid:
+        return False, "Steam still reports the game"
+    if folder_clear() is not True:
+        return False, "game folder not confirmed clear"
+    fg_pid, fg_class = front()
+    if fg_pid and fg_pid in own_pids:
+        return True, "GameNow in front"
+    if fg_class in SHELL_CLASSES:
+        return True, "desktop in front"
+    return False, "another window in front"
