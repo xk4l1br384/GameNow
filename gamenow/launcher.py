@@ -112,6 +112,7 @@ def program_probe(pid: int, exe_path: str, started_at: float,
         cache["value"] = value
         return value
 
+    probe.launched_pid = pid   # diagnostics only (#42): the process GameNow itself started
     return probe
 
 

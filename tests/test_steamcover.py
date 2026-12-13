@@ -633,17 +633,171 @@ class CoverSessionTests(unittest.TestCase):
         self.front.assert_called_once_with(GAME_HWND)
         self.api.window.hide.assert_not_called()
 
-    def test_non_steam_time_limit_and_back_still_step_aside(self):
-        _, watch = self.start_local()
-        watch.age = 26.0
-        self.api._launch_step(1.0, cancel=False)
-        self.api.window.hide.assert_called_once()
+    # --- #42: no native hide for games outside Steam -------------------------------------
+
+    def start_local_clocked(self):
+        """A local launch driven by a fake clock and a real RunWatch, so the time limit and
+        RunWatch's exit grace interact as they do on Windows. Returns (game, state, clock)."""
+        game, _ = self.start_local()
+        clock = [0.0]
+        state = {"running": True, "calls": 0}
+
+        def probe():
+            state["calls"] += 1
+            return state["running"]
+        self.api.watch = launcher.RunWatch(probe, 20.0, clock=lambda: clock[0])
+        self.api._launch_wall = 0.0
+        for patcher in (mock.patch.object(web_app.system, "main_window", return_value=GAME_HWND),
+                        mock.patch.object(web_app.system, "exe_readable", return_value=True),
+                        mock.patch.object(web_app.system, "pid_alive", return_value=True),
+                        mock.patch.object(web_app.system, "window_traits", return_value=None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return game, state, clock
+
+    def tick(self, clock, now, cancel=False):
+        clock[0] = now
+        self.api._launch_step(now, cancel=cancel)
+
+    def test_local_probe_is_sampled_once_per_tick(self):
+        _, state, clock = self.start_local_clocked()
+        for now in (1.0, 1.25, 1.5):
+            self.tick(clock, now)
+        self.assertEqual(state["calls"], 3)
+
+    def test_local_quit_just_before_the_time_limit_returns_without_hide_or_failure(self):
+        # Gemini's case: the game quits at about 24 s, so RunWatch is still in its 4 s grace
+        # when the 25 s limit fires. The old code hid GameNow here and showed the desktop.
+        game, state, clock = self.start_local_clocked()
+        self.fg[0] = (555, 500, "GameNow")      # the game's window never came forward
+        for now in (1.0, 10.0, 23.75):
+            self.tick(clock, now)
+        self.front.reset_mock()
+        state["running"] = False                # quit from the game's own menu
+        for now in (24.0, 25.0, 25.25, 27.0):
+            self.tick(clock, now)
+            self.api.window.hide.assert_not_called()
+            self.assertEqual(self.js_calls("launchFailed"), [])
+            self.assertIsNotNone(self.api.launching)
+            self.assertFalse(self.api._steam_ontop_deferred)
+        self.front.assert_not_called()          # no nudge during the exit grace
+        self.tick(clock, 28.0)                  # grace over: the normal return
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+        self.assertEqual(self.js_calls("launchFailed"), [])
+
+    def test_local_game_running_past_the_time_limit_stays_underneath(self):
+        # The game is in front but GameNow can't confirm its window (Castlevania in #42).
+        game, state, clock = self.start_local_clocked()
+        self.fg[0] = (GAME_HWND + 5, GAME_PID, "Game window title")
+        for now in (1.0, 10.0, 24.75, 25.0):
+            self.tick(clock, now)
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.hidden)
+        self.assertIsNone(self.api.launching)
+        self.assertIsNone(self.api._cover)              # no false "Playing" screen
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)        # page input stays with the game
+        self.assertTrue(self.api._controls_game())      # its controller mode still applies
+        self.assertFalse(self.api.window.on_top)
+        self.assertIsNone(self.js_calls("splash")[-1])
+        self.assertEqual(self.js_calls("launchFailed"), [])
+        self.front.assert_not_called()
+        # Play on, then quit: GameNow, already underneath, comes back with the tile selected.
+        for now in (60.0, 120.0):
+            clock[0] = now
+            self.api._steam_ontop_step(now)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        state["running"] = False
+        self.fg[0] = (0, 0, "")
+        for now in (130.0, 134.25):
+            clock[0] = now
+            self.api._steam_ontop_step(now)
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+        self.assertEqual(self.js_calls("launchFailed"), [None])   # nothing stale left open
+
+    def test_local_time_limit_with_gamenow_in_front_offers_retry_or_back(self):
+        game, state, clock = self.start_local_clocked()
+        self.fg[0] = (555, 500, "GameNow")
+        for now in (1.0, 25.0):
+            self.tick(clock, now)
+        self.api.window.hide.assert_not_called()
+        failed = self.js_calls("launchFailed")[-1]
+        self.assertEqual(failed["id"], game.id)
+        self.assertEqual(failed["title"], "Castlevania isn't showing")
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api._steam_covered)       # GameNow in front: the prompt answers
+        self.assertFalse(self.api._controls_game())
+        self.assertFalse(self.api.window.on_top)        # still watching: never back on top yet
+        # The game's window comes forward later: the prompt closes and GameNow steps behind it.
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        for now in (30.0, 30.25, 30.5):
+            clock[0] = now
+            self.api._steam_ontop_step(now)
+        self.assertIsNone(self.js_calls("launchFailed")[-1])
+        self.assertIsNotNone(self.api._cover)
+        self.api.window.hide.assert_not_called()
+
+    def test_local_new_prompt_at_the_time_limit_stays_on_top(self):
+        _, state, clock = self.start_local_clocked()
+        self.fg[0] = (PROMPT, 700, "Launcher sign-in")  # not the game: an unknown prompt
+        self.tops.append((PROMPT, 700, "Launcher sign-in"))
+        for now in (1.0, 12.0, 25.0, 25.25, 40.0):
+            self.tick(clock, now) if self.api.launching is not None else self.api._steam_ontop_step(now)
+        self.front.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.js_calls("launchFailed"), [])
+
+    def test_local_back_stays_in_gamenow_and_never_ends_the_game(self):
+        _, state, clock = self.start_local_clocked()
+        # Back while the game's window is in front belongs to the game, not GameNow.
+        self.fg[0] = (GAME_HWND + 5, GAME_PID, "Game window title")
+        self.tick(clock, 3.0, cancel=True)
+        self.assertIsNotNone(self.api.launching)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        # Back while GameNow is in front: the launch screen goes, GameNow stays.
+        self.fg[0] = (555, 500, "GameNow")
+        with mock.patch.object(web_app.system, "kill_tree") as kill:
+            self.tick(clock, 4.0, cancel=True)
+        kill.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.hidden)
         self.assertIsNone(self.api.launching)
         self.assertIsNone(self.js_calls("splash")[-1])
-        self.api._restore()
-        _, watch = self.start_local()
-        self.api._launch_step(1.0, cancel=True)
-        self.assertEqual(self.api.window.hide.call_count, 2)
+        self.assertEqual(self.js_calls("launchFailed"), [])
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertFalse(self.api.window.on_top)        # the game may still come forward
+        # Recall (Back to GameNow) puts it back on top and stops watching.
+        self.api._steam_ontop_step(5.0, recall=True)
+        self.assertTrue(self.api.window.on_top)
+        self.assertIsNone(self.api.watch)
+
+    def test_local_diagnostics_keep_titles_and_paths_out_of_the_log(self):
+        _, state, clock = self.start_local_clocked()
+        lines = []
+        with mock.patch.object(session.log, "write", side_effect=lines.append):
+            self.fg[0] = (GAME_HWND + 5, GAME_PID, "Private window title")
+            for now in (1.0, 1.25, 1.5, 25.0):
+                self.tick(clock, now)
+        text = "\n".join(lines)
+        self.assertNotIn("Private window title", text)
+        self.assertNotIn("C:\\Games", text)
+        self.assertIn("not an Alt+Tab window", text)
+        self.assertIn("fallback: stay underneath", text)
+        self.assertEqual(sum(line.startswith("launch: front check") for line in lines), 1)   # change-only
+
+    def test_steam_deferred_state_never_takes_controller_modes(self):
+        self.api.active_tile = self.tile
+        self.api._steam_ontop_deferred = self.api._steam_covered = True
+        self.assertFalse(self.api._controls_game())
 
     def test_non_steam_app_that_closes_before_its_window_returns_to_gamenow(self):
         game, watch = self.start_local()

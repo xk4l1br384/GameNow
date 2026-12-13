@@ -1450,7 +1450,7 @@
       return;
     }
     splash(null);
-    openConfirm({ title: `${f.name} did not start`, text: f.message, yes: 'Retry', no: 'Back', choice: 1 },
+    openConfirm({ title: f.title || `${f.name} did not start`, text: f.message, yes: 'Retry', no: 'Back', choice: 1 },
       () => runEffect({ type: 'activate', id: f.id }));
     modal.launchFailed = true;
   }

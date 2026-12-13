@@ -64,7 +64,7 @@ class InputMixin:
 
             # Leave mouse/keyboard mode whenever the app is not the thing on screen.
             want = (self._pad_mode(self.active_tile)
-                    if self.hidden and not self.menu_open and not self.web_mode else padmodes.OFF)
+                    if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
             prefs = self.settings["mouse"]
             if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
                 if mapper is not None:
@@ -146,7 +146,10 @@ class InputMixin:
                 # in front. Afterwards, nothing reaches the page until every button is let go,
                 # so the press that dismissed a prompt can't also pick Retry.
                 hold_input = bool(buttons) or (self._steam_ontop_deferred and self._steam_covered)
-                time.sleep(INPUT_LOOP_FAST)
+                if mapper is not None and pad is not None:
+                    # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
+                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_FAST)
                 continue
             self.recall.consume()  # discard presses while already visible
             if self._capture is not None:
