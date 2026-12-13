@@ -103,10 +103,12 @@ class LibraryMixin:
                 self._decorate_action(item)
         return items
 
+    def _effective_category(self, tile: config.Tile) -> str:
+        return self.item_state.get(tile.id).category or self.registry.provider_for(tile).category(tile)
+
     def _library_section(self, tile: config.Tile) -> str:
         """Use the same saved category and provider default as the Home shelves."""
-        category = self.item_state.get(tile.id).category or self.registry.provider_for(tile).category(tile)
-        return sections.section_of(tile, category)
+        return sections.section_of(tile, self._effective_category(tile))
 
     def _home_shelves(self) -> list[dict]:
         """Home's shelves (see sections.home_shelves)."""
@@ -368,9 +370,31 @@ class LibraryMixin:
         self._save()
         return {"ok": True}
 
-    def move(self, tile_id: str, delta: int) -> dict:
+    def _move_visible_app(self, tile_id: str, delta: int, neighbor_id: str) -> dict:
+        """Swap adjacent shortcuts on the Apps shelf but leave all other slots alone."""
+        rejected = {"ok": False, "message": "App order changed. Try the move again."}
+        if not isinstance(neighbor_id, str) or type(delta) is not int or delta not in (-1, 1):
+            return rejected
+        with self._state_lock:
+            visible = [tile.id for tile in self._visible_tiles()
+                       if self._library_section(tile) == sections.APPS
+                       and self._effective_category(tile) not in ("video", "music")]
+            if tile_id not in visible:
+                return rejected
+            other = visible.index(tile_id) + delta
+            if not 0 <= other < len(visible) or visible[other] != neighbor_id:
+                return rejected
+            positions = {tile.id: i for i, tile in enumerate(self.tiles)}
+            i, j = positions[tile_id], positions[neighbor_id]
+            self.tiles[i], self.tiles[j] = self.tiles[j], self.tiles[i]
+        self._save()
+        return {"ok": True}
+
+    def move(self, tile_id: str, delta: int, neighbor_id: str | None = None) -> dict:
         """Swap a tile with its nearest neighbour in the same section (X + left/right).
         Utilities and Settings cards are rearranged the same way, by remembered order."""
+        if neighbor_id is not None:
+            return self._move_visible_app(tile_id, delta, neighbor_id)
         if tile_id.startswith("action:"):
             return self._move_action(tile_id, delta)
         idx = next((i for i, t in enumerate(self.tiles) if t.id == tile_id), None)

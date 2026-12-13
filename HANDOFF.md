@@ -2,6 +2,14 @@
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
+## Faster tab switching (#35, candidate PR on top of PR #40)
+
+Branch `claude/issue-35-tab-switching-k5t5he`: PR #40's head `c63e53a`, merged with `ui-obsidian-chatgpt` at `4fc95fb` (CHANGELOG/HANDOFF conflicts kept both sides), then the speed fix. Merging it also merges PR #40. Cause, from reading `web/app.js`: each tab switch emptied `#row` (Games, Utilities) or rebuilt `#shelves` (Home vs Media, whose key includes the section), so the next tab was rebuilt from HTML, its lazy covers reloaded, and Home's shelf track slid from the top; `renderHero` also forced a layout (`offsetWidth`) of the outgoing tab before the row was rebuilt. Fix: `parkRow`/`unparkRow` and `parkShelves`/`unparkShelves` keep each tab's elements in a fragment and put them back when its contents key still matches (D-73); `restartEntrance` replays animations by switching keyframe names. Input timing is unchanged: LB/RB still act on release (the quick-menu chord rule in `navinput.py`). Not measured: the cloud session had no browser. Tests: `tests/js/tab-park.test.js`. Pending: Windows CI, owner's TV/controller comparison with build 29 (VALIDATION.md).
+
+## Navigation and TV readability (PR #40)
+
+Wraparound, left-aligned Games filters and one Media & Apps tab. Reordering the Apps shelf uses the visible neighbour’s shortcut ID; the backend rejects stale or cross-shelf requests. Use the exact-revision Windows package and the 65-inch 4K TV checklist in VALIDATION.md before delivery. No controller latency change is claimed.
+
 ## Issue #45 mouse click on the screensaver (candidate PR)
 
 Branch `claude/issue-45-screensaver-click` from `ui-obsidian-chatgpt` at `b8f9cac`. Cause: `#ambient` and `#dim` cover the page, so a click landed on the overlay, which had no handler; only `mousemove` (idle clock only), keys and controller input reached `wake()`. Fix in `web/app.js`: a click on either overlay calls the shared `wake()` and stops there, and a capture-phase guard drops `click`/`dblclick` for 400 ms after a click wake so a double click can't launch the tile underneath. Mouse movement, keyboard and controller wake are unchanged. Tests: `tests/js/wakeclick.test.js` (runs the production code with stand-ins) and the optional Chromium check `tests/browser/screensaver_click.py` (not run in the cloud session: browser download disabled there). Pending: Windows CI, independent review, owner check on the mini PC with mouse, keyboard and controller.

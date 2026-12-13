@@ -311,8 +311,19 @@
         return ok({ok:true, message:'Name updated.', refresh:true});
       },
       remove: (id) => { const i = tiles.findIndex((t) => t.id === id.replace(/^recent:/, '')); if (i >= 0) tiles.splice(i, 1); return ok({ ok: true }); },
-      move: (id, delta) => {
+      move: (id, delta, neighborId) => {
         const i = tiles.findIndex((t) => t.id === id);
+        if (neighborId != null) {
+          const apps = tiles.filter(t => sectionOf(t) === 'apps' && !['video', 'music'].includes(categoryOf(t)));
+          const at = apps.findIndex(t => t.id === id);
+          const neighbor = apps[at + delta];
+          if (at < 0 || ![-1, 1].includes(delta) || neighbor?.id !== neighborId) {
+            return ok({ ok: false, message: 'App order changed. Try the move again.' });
+          }
+          const other = tiles.indexOf(neighbor);
+          [tiles[i], tiles[other]] = [tiles[other], tiles[i]];
+          return ok({ ok: true });
+        }
         if (i < 0) return ok({ ok: false, message: 'That item no longer exists.' });
         const sec = sectionOf(tiles[i]);
         let j = i + delta;

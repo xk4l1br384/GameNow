@@ -22,19 +22,26 @@ test('section tabs: left/right change section and stay on the tabs', () => {
   assert.equal(reduce(s, 'up', ctx).state.zone, 'rail');   // nothing above the tabs
 });
 
-test('lb/rb switch sections from either zone and clamp at the ends', () => {
+test('lb/rb wrap the rail in both directions, including from the games toolbar', () => {
   assert.equal(reduce(initial(), 'rb', ctx).state.section, 'media');
-  assert.equal(reduce({ ...initial(), section: 'media' }, 'rb', ctx).state.section, 'apps');
+  assert.equal(reduce({ ...initial(), section: 'media' }, 'rb', ctx).state.section, 'utilities');
   assert.equal(reduce({ ...initial(), zone: 'rail' }, 'lb', ctx).state.section, 'home');
-  assert.equal(reduce({ ...initial(), section: 'home' }, 'lb', ctx).state.section, 'home');
-  assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'settings');
+  assert.equal(reduce({ ...initial(), section: 'home' }, 'lb', ctx).state.section, 'settings');
+  assert.equal(reduce({ ...initial(), section: 'settings' }, 'rb', ctx).state.section, 'home');
+  assert.equal(reduce({ ...initial(), section: 'settings', zone: 'rail' }, 'right', ctx).state.section, 'home');
+  assert.equal(reduce({ ...initial(), zone: 'tools' }, 'rb', ctx).state.zone, 'row');
+  let s = { ...initial(), section: 'home' };
+  for (const section of ['games', 'media', 'utilities', 'settings', 'home']) {
+    s = reduce(s, 'rb', ctx).state;
+    assert.equal(s.section, section);
+  }
 });
 
 test('down or A from the tabs enters the row when it has items, back on the same tile', () => {
   const s = reduce({ ...initial(), zone: 'rail' }, 'down', ctx).state;
   assert.deepEqual([s.zone, s.index], ['row', 0]);
   assert.equal(reduce({ ...initial(), zone: 'rail', index: 1 }, 'a', ctx).state.index, 1);
-  const empty = reduce({ ...initial(), zone: 'rail', section: 'apps' }, 'a', ctx).state;
+  const empty = reduce({ ...initial(), zone: 'rail', section: 'media' }, 'a', ctx).state;
   assert.equal(empty.zone, 'rail');
 });
 
@@ -143,12 +150,13 @@ test('focusOn follows a Recent shortcut after the list was reordered', () => {
   assert.strictEqual(s.index, 0);
 });
 
-test('focusOn finds the tile in another section, and matches a tile to its Recent shortcut', () => {
-  const items = { recent: [{ id: 'recent:p' }], games: [{ id: 'a' }], apps: [{ id: 'x' }, { id: 'p' }] };
-  const s = nav.focusOn({ section: 'games', zone: 'rail', index: 0, moving: false }, items, 'recent:p');
-  assert.deepStrictEqual([s.section, s.zone, s.index], ['apps', 'row', 1]);   // Recent is not in the rail
-  const only = nav.focusOn({ section: 'games', zone: 'row', index: 0, moving: false }, { games: [{ id: 'a' }], apps: [{ id: 'p' }] }, 'recent:p');
-  assert.deepStrictEqual([only.section, only.index], ['apps', 0]);
+test('focusOn finds a Recent app in the combined Media & Apps shelf', () => {
+  const apps = [{ id: 'x' }, { id: 'p' }];
+  const items = { recent: [{ id: 'recent:p' }], games: [{ id: 'a' }], apps };
+  const media = nav.mediaShelves([], null, apps);
+  const s = nav.focusOn({ section: 'games', zone: 'rail', index: 0 }, items, 'recent:p', [], media);
+  assert.deepEqual([s.section, s.zone, s.shelf, s.index], ['media', 'row', 0, 1]);
+  assert.equal(nav.focusOn({ ...s, section: 'apps' }, items, 'p', [], media).section, 'media');
 });
 
 test('focusOn leaves the selection alone when the item is gone', () => {
@@ -321,8 +329,8 @@ test('media view is a fixed-order, non-mutating projection of existing shelves',
   assert.equal(nav.itemsFor(s, c)[0].id, 'plex:5');
   assert.equal(reduce(s, 'down', c).state.shelf, 2);
   assert.equal(reduce(s, 'up', c).state.shelf, 1);
-  assert.equal(nav.focusOn(s, ctx.items, 'netflix', media).shelf, 0);
-  assert.equal(nav.focusOn(s, ctx.items, 'g1', media).section, 'games');
+  assert.equal(nav.focusOn(s, ctx.items, 'netflix', [], media).shelf, 0);
+  assert.equal(nav.focusOn(s, ctx.items, 'g1', [], media).section, 'games');
   assert.equal(reduce({ ...s, zone: 'rail' }, 'a', { ...c, mediaShelves: [] }).state.zone, 'rail');
 });
 
@@ -363,4 +371,34 @@ test('media view: the Podcasts shelf comes from state.podcasts, after music, epi
   assert.deepEqual(nav.mediaShelves(shelves, { id: 'podcasts', items: [] }).map(s => s.id), ['music', 'plex']);
   const s = { ...initial(), section: 'media', shelf: 1 };
   assert.deepEqual(reduce(s, 'a', { ...ctx, mediaShelves: media }).effects, [{ type: 'activate', id: 'pod:e1', name: 'Episode' }]);
+});
+
+test('combined Media & Apps keeps ordinary apps and does not repeat streaming tiles', () => {
+  const app = { id: 'custom', kind: 'tile', name: 'Custom app' };
+  const video = { id: 'video', name: 'Video', kind: 'tile', category: 'video', fixed: true };
+  const mediaShelves = nav.mediaShelves([{ id: 'video', items: [video] }], null, [video, app]);
+  assert.deepEqual(mediaShelves.map(s => [s.id, s.items.map(i => i.id)]), [
+    ['apps', ['custom']], ['video', ['video']],
+  ]);
+  const s = { ...initial(), section: 'media' };
+  const c = { ...ctx, mediaShelves };
+  assert.deepEqual(reduce(s, 'a', c).effects, [{ type: 'activate', id: 'custom', name: 'Custom app' }]);
+  assert.equal(reduce(s, 'x', c).effects[0].removable, true);
+});
+
+test('moving an app names its visible neighbour and leaves media shelves fixed', () => {
+  const apps = ['one', 'two'].map(id => ({ id, kind: 'tile' }));
+  const video = { id: 'service', name: 'Service', kind: 'tile', category: 'video', fixed: true };
+  const mediaShelves = nav.mediaShelves([{ id: 'video', items: [video] }], null, [apps[0], video, apps[1]]);
+  const c = { ...ctx, mediaShelves };
+  let s = { ...initial(), section: 'media' };
+  assert.equal(reduce(s, 'x', c).effects[0].movable, true);
+  s = reduce(s, 'startmove', c).state;
+  assert.deepEqual(reduce(s, 'right', c).effects, [
+    { type: 'move', id: 'one', delta: 1, neighborId: 'two' },
+  ]);
+  assert.deepEqual(reduce({ ...s, index: 1 }, 'left', c).effects, [
+    { type: 'move', id: 'two', delta: -1, neighborId: 'one' },
+  ]);
+  assert.equal(reduce({ ...s, moving: false, shelf: 1 }, 'startmove', c).state.moving, false);
 });
