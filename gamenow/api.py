@@ -14,6 +14,7 @@ from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
 from .services.inputloop import InputMixin
+from .services.inputtrace_svc import InputTraceMixin
 from .services.ambient import AmbientMixin
 from .services.artwork import ArtworkMixin
 from .services.cards import CardsMixin
@@ -35,7 +36,7 @@ from .services.updates import UpdatesMixin
 
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
-          SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin,
+          SessionMixin, SettingsMixin, InputMixin, InputTraceMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin,
           UpdatesMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
@@ -128,12 +129,14 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._plex_init()
         self._pod_init()
         self._remote_init()
+        self._inputtrace_init()
         for tile in self.tiles:
             self._queue_icon(tile)
 
     def on_launcher_closing(self) -> None:
         """Stop input and new window creation before the main window is destroyed."""
         self._shutdown.set()
+        self._inputtrace_flush("shutdown")
 
     def _close_auxiliary_windows(self) -> None:
         # Detach before destroy: a website's closed event must not restore the launcher.

@@ -33,7 +33,8 @@ def child_env() -> dict:
     PYINSTALLER_RESET_ENVIRONMENT makes a started GameNow unpack its own copy; the private
     markers are removed so other programs never see them."""
     env = {k: v for k, v in os.environ.items()
-           if not k.upper().startswith("_PYI_") and k.upper() not in ("_MEIPASS2", "_PYI_ONEDIR_MODE")}
+           if not k.upper().startswith("_PYI_")
+           and k.upper() not in ("_MEIPASS2", "_PYI_ONEDIR_MODE", "GAMENOW_INPUT_TRACE")}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return env
 

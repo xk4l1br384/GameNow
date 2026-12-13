@@ -176,7 +176,7 @@
     ['Updates', ['update', 'update-check', 'update-channel']],
     ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
-    ['Controller', ['menukey', 'mouse']],
+    ['Controller', ['menukey', 'mouse', 'inputtrace-toggle']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
     ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
     ['Profile and system', ['profiles', 'startup', 'shell', 'exit']],
@@ -246,6 +246,8 @@
       st.index = selectedIndex >= 0 ? selectedIndex : NAV.clamp(st.index, list.length);
       if (st.section === 'games' && !list.length && st.zone === 'row') st.zone = 'tools';
       render();
+      if (data.inputTrace && data.inputTrace.active) applyInputTrace(data.inputTrace);
+      else if (traceCfg) applyInputTrace(null);
       // A freshly updated build proves its Home screen works before the old build is let go.
       if (!homeReported && st.section === 'home') {
         homeReported = true;
@@ -272,11 +274,57 @@
 
   // --- input ---------------------------------------------------------------------------
 
+  // --- opt-in input diagnostic trace (inactive unless armed) ----------------------------
+  const TR = window.GN_INPUT_TRACE;
+  const PAGE_TRACE_ID = TR ? TR.makePageId() : '00000000';
+  let traceCfg = null;
+  let tracePageLoadLogged = false;
+  function traceSnap() {
+    return { section: st.section, zone: modal ? 'modal' : st.zone, index: st.index, shelf: st.shelf || 0 };
+  }
+  function traceInspectTarget(el) {
+    if (!el || !el.closest) return null;
+    const tab = el.closest('#rail .tab');
+    const btn = el.closest('button');
+    return {
+      railSection: tab && tab.dataset ? tab.dataset.section : null,
+      id: el.id || (btn && btn.id) || '',
+      inTools: Boolean(el.closest('#libraryTools')),
+      inModal: Boolean(el.closest('#modal')),
+      inSettingsRow: Boolean(el.closest('#settingsView .set-row')),
+      inCard: Boolean(el.closest('.card')),
+    };
+  }
+  function sendTraceEvent(ev) {
+    if (!ev || !traceCfg || !traceCfg.active || !window.pywebview || !bridge().activate) return Promise.resolve();
+    return bridge().activate(`action:inputtrace-web:${JSON.stringify(ev)}`).catch(() => {});
+  }
+  function applyInputTrace(cfg) {
+    if (!TR) return;
+    const active = Boolean(cfg && cfg.active && cfg.sessionId);
+    if (!active) { traceCfg = null; return; }
+    const freshSession = !traceCfg || traceCfg.sessionId !== cfg.sessionId;
+    traceCfg = { active: true, sessionId: cfg.sessionId, armedEpochMs: cfg.armedEpochMs || Date.now() };
+    if (freshSession) {
+      sendTraceEvent(TR.makeClockAlign(traceCfg.sessionId, PAGE_TRACE_ID, performance.now(), Date.now(), traceCfg.armedEpochMs, st.section));
+      if (!tracePageLoadLogged) {
+        tracePageLoadLogged = true;
+        sendTraceEvent(TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'page_load', st.section));
+      }
+    }
+  }
+
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
     if (coveredName) return;   // behind a game: nothing on this page may act
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
+    const before = TR && traceCfg && traceCfg.active ? traceSnap() : null;
+    const perf = before ? performance.now() : 0;
+    const epoch = before ? Date.now() : 0;
     handle(name);
+    if (before) {
+      sendTraceEvent(TR.makePadEvent(traceCfg, PAGE_TRACE_ID, perf, epoch, name, before, traceSnap()));
+    }
   }
 
   // Any input wakes a dimmed screen (and does nothing else), and skips the intro.
@@ -641,6 +689,16 @@
   // Keyboard: arrows, Enter, Escape, Delete, X, Tab/Shift+Tab for sections.
   document.addEventListener('keydown', (ev) => {
     if (coveredName) { ev.preventDefault(); return; }
+    if (data && data.inputTrace && data.inputTrace.enabled && ev.ctrlKey && ev.shiftKey && ev.key === 'F12' && !ev.repeat) {
+      ev.preventDefault();
+      if (window.pywebview && bridge().activate) {
+        bridge().activate('action:inputtrace-toggle').then((r) => {
+          if (r && r.message) toast(r.message);
+          if (r && r.refresh !== false) load();
+        }).catch(() => {});
+      }
+      return;
+    }
     if (wake()) { ev.preventDefault(); return; }
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
@@ -658,26 +716,77 @@
       setFieldValue(modal.osk.field, modal.osk.state.value);
       return renderModal();
     }
-    // Escape outside dialogs: tap for the Control Centre, hold to exit (issue #28). In a
-    // dialog it still cancels; Backspace stays Back everywhere.
-    if (ev.key === 'Escape' && !modal) {
-      ev.preventDefault();
-      return escapeDown(ev.repeat);
-    }
-    if (!modal && (ev.key === '/' || (ev.ctrlKey && (ev.key === 'f' || ev.key === 'F')))) {
-      ev.preventDefault();
-      return openSearch();
-    }
-    if (ev.key === 'Tab') {
-      ev.preventDefault();
-      return handle(ev.shiftKey ? 'lb' : 'rb');
-    }
-    const name = KEY_MAP[ev.key];
-    if (name) {
-      ev.preventDefault();
-      handle(name);
+    const editable = TR && TR.isEditableTarget(ev.target && ev.target.tagName, ev.target && ev.target.isContentEditable);
+    const traceBefore = (TR && traceCfg && traceCfg.active && !editable && !(modal && modal.osk) && TR.isAllowedKey(ev.key))
+      ? traceSnap() : null;
+    const tracePerf = traceBefore ? performance.now() : 0;
+    const traceEpoch = traceBefore ? Date.now() : 0;
+    let traceNavCmd = null;
+    try {
+      // Escape outside dialogs: tap for the Control Centre, hold to exit (issue #28). In a
+      // dialog it still cancels; Backspace stays Back everywhere.
+      if (ev.key === 'Escape' && !modal) {
+        ev.preventDefault();
+        return escapeDown(ev.repeat);
+      }
+      if (!modal && (ev.key === '/' || (ev.ctrlKey && (ev.key === 'f' || ev.key === 'F')))) {
+        ev.preventDefault();
+        return openSearch();
+      }
+      if (ev.key === 'Tab') {
+        ev.preventDefault();
+        traceNavCmd = ev.shiftKey ? 'lb' : 'rb';
+        return handle(traceNavCmd);
+      }
+      const name = KEY_MAP[ev.key];
+      if (name) {
+        ev.preventDefault();
+        traceNavCmd = name;
+        handle(name);
+      }
+    } finally {
+      if (traceBefore) {
+        sendTraceEvent(TR.makeKeyEvent(traceCfg, PAGE_TRACE_ID, tracePerf, traceEpoch, ev, traceNavCmd, traceBefore, traceSnap()));
+      }
     }
   });
+
+  // Opt-in pointer and lifecycle tracing (no-op unless armed).
+  for (const type of ['click', 'auxclick', 'mousedown']) {
+    document.addEventListener(type, (ev) => {
+      if (!TR || !traceCfg || !traceCfg.active) return;
+      if (!TR.pointerEventKind(ev.type, ev.button)) return;
+      const cfg = traceCfg;
+      const before = traceSnap();
+      const targetInfo = traceInspectTarget(ev.target);
+      const perf = performance.now();
+      const epoch = Date.now();
+      const button = ev.button;
+      Promise.resolve().then(() => {
+        sendTraceEvent(TR.makePointerEvent(cfg, PAGE_TRACE_ID, perf, epoch, type, button, targetInfo, before, traceSnap()));
+      });
+    }, { capture: true, passive: true });
+  }
+  window.addEventListener('blur', () => {
+    if (!TR || !traceCfg || !traceCfg.active) return;
+    const ev = TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'blur', st.section);
+    const sent = sendTraceEvent(ev);
+    traceCfg = null;
+    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate('action:inputtrace-stop:blur').catch(() => {}));
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !TR || !traceCfg || !traceCfg.active) return;
+    const ev = TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'visibility_hidden', st.section);
+    const sent = sendTraceEvent(ev);
+    traceCfg = null;
+    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate('action:inputtrace-stop:visibility_hidden').catch(() => {}));
+  });
+  for (const lc of ['popstate', 'pagehide', 'beforeunload']) {
+    window.addEventListener(lc, () => {
+      if (!TR || !traceCfg || !traceCfg.active) return;
+      sendTraceEvent(TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), lc, st.section));
+    });
+  }
 
   // --- Escape: tap for the Control Centre, hold three seconds to exit (issue #28) -------
   // The gesture logic is in escape.js. Only keys that reach this page count: Escape in a game
@@ -2956,6 +3065,7 @@
     remoteText,
     remoteLaunch,
     padPresence,
+    inputTrace: applyInputTrace,
     podcast: (cmd, arg) => podCommand(cmd, arg),
     menuActivity: () => { wake(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.

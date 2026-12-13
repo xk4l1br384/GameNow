@@ -24,7 +24,7 @@ class InputMixin:
     """The controller loop: navigation, controller modes and recording menu buttons."""
 
     def _input_loop(self) -> None:
-        controller = gamepads.Controllers.open()   # XInput, plus SDL3 for other pads
+        controller = gamepads.Controllers.open(on_sdl_lifecycle=self._inputtrace_on_sdl)   # XInput, plus SDL3 for other pads
         self.controller = controller
         log.write(f"controller: XInput {'found' if controller.xinput.available else 'missing'}, "
                   f"SDL3 {'on' if controller.sdl is not None else 'off'}, "
@@ -45,7 +45,12 @@ class InputMixin:
         while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
-            pad = controller.read()
+            tracing = self._trace.active
+            if tracing and hasattr(controller, "read_detailed"):
+                pad, x_samples, sdl_samples = controller.read_detailed()
+            else:
+                pad = controller.read()
+                x_samples, sdl_samples = [], []
             if pad is not None and self.settings["swap_ab"]:
                 pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
             buttons = pad.buttons if pad is not None else 0
@@ -61,6 +66,8 @@ class InputMixin:
             # Always fed, so button state stays in step while hidden or in the menu.
             nav.combo = combo
             nav_input = nav.step(pad, now)
+            if tracing:
+                self._inputtrace_on_poll(now, x_samples, sdl_samples, pad, nav_input)
 
             # Leave mouse/keyboard mode whenever the app is not the thing on screen.
             want = (self._pad_mode(self.active_tile)

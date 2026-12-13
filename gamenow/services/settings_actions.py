@@ -20,6 +20,8 @@ class SettingsMixin:
             return {"message": "Unavailable in this independent build.", "refresh": False}
         if action.startswith("podcasts-"):
             return self._podcast_action(action)
+        if action.startswith("inputtrace-"):
+            return self._inputtrace_action(action)
         if action == "restorehidden":
             if not self.settings["hidden_games"]:
                 return {"message": "No hidden items."}
