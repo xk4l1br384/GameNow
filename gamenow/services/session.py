@@ -425,7 +425,8 @@ class SessionMixin:
         self._cover = steamcover.Cover(
             tile_id=self._focus_after or tile.id, name=tile.name, appid=appid,
             game_hwnd=hwnd, game_pid=pid, before=before, timing=steamcover.Timing(now),
-            folder_clear=launcher.folder_clear_probe(str(folder)) if folder else None)
+            folder_clear=launcher.folder_clear_probe(str(folder)) if folder else None,
+            steam_early_focus=tile.kind == config.STEAM)
         self.hidden = True   # in-game routing (quick menu, controller modes) is unchanged
         if self.window is not None and self.window.on_top:
             self.window.on_top = False   # normally already lowered by the launch screen
@@ -435,18 +436,21 @@ class SessionMixin:
                      f"window.gn && window.gn.covered && window.gn.covered({json.dumps(tile.name)})")
 
     def _cover_step(self, now: float) -> None:
-        """While covering a Steam game (from the hidden loop, every WATCH_EVERY). The exit
-        decision is the usual RunWatch one; only what happens afterwards differs: GameNow takes
-        focus only when nothing that appeared during play is in front."""
+        """While covering a game (from the hidden loop, every WATCH_EVERY).
+        For non-Steam games, wait for RunWatch and confirmation that the process that
+        owned the game window exited; a hidden or recreated window is not an exit."""
         cover = self._cover
         if cover is None or self._shutdown.is_set():
             return
         if not cover.ended:
             self._cover_sample(cover, now)
-            self._cover_early_focus(cover, now)
+            if cover.steam_early_focus:
+                self._cover_early_focus(cover, now)
             watch = self.watch
             if watch is not None and not watch.poll():
                 return
+            if not cover.steam_early_focus and system.pid_state(cover.game_pid) is not False:
+                return  # A missed process scan or an unreadable PID is not proof of exit.
             cover.ended = True
             cover.timing.mark("return_decision", now)
             log.write("launch: game ended; GameNow is ready")

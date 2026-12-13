@@ -490,6 +490,7 @@ class CoverSessionTests(unittest.TestCase):
         self.assertEqual(self.api._cover.appid, 0)
         self.assertEqual(self.js_calls("covered")[-1], "Castlevania")
         # The game quits: GameNow is already underneath and comes back with the tile selected.
+        web_app.system.pid_state.return_value = False
         self.fg[0] = (0, 0, "")
         self.end_game(watch, 30.0)
         self.end_game(watch, 31.5)
@@ -497,6 +498,49 @@ class CoverSessionTests(unittest.TestCase):
         self.assertFalse(self.api.hidden)
         self.api.window.hide.assert_not_called()
         self.assertTrue(self.api.window.on_top)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_non_steam_fullscreen_recreation_does_not_take_focus(self):
+        self.start_local()
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        self.assertIsNotNone(self.api._cover)
+        self.fg[0] = (0, 0, "")
+        web_app.system.window_state.return_value = "gone"
+        for now in (2.0, 2.3, 2.6):
+            self.api._cover_step(now)
+        self.front.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertFalse(self.api.window.on_top)
+        self.fg[0] = (GAME_HWND + 1, GAME_PID, "Castlevania")
+        web_app.system.window_state.return_value = "visible"
+        self.api._cover_step(3.0)
+        self.front.assert_not_called()
+        self.assertFalse(self.api._cover.ended)
+
+    def test_non_steam_return_requires_confirmed_exit_and_safe_foreground(self):
+        game, watch = self.start_local()
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        self.assertIsNotNone(self.api._cover)
+        self.fg[0] = (STEAM_LIBRARY, 650, "Previously open app")
+        web_app.system.window_state.return_value = "gone"
+        watch.poll.return_value = True
+        for now, state in ((8.0, True), (9.0, None)):
+            web_app.system.pid_state.return_value = state
+            self.api._cover_step(now)
+            self.front.assert_not_called()
+            self.assertFalse(self.api._cover.ended)
+        web_app.system.pid_state.return_value = False
+        self.fg[0] = (PROMPT, 700, "New dialog")
+        self.api._cover_step(10.0)
+        self.front.assert_not_called()
+        self.assertTrue(self.api._cover.ended)
+        self.fg[0] = (STEAM_LIBRARY, 650, "Previously open app")
+        self.api._cover_step(10.3)
+        self.assertIsNone(self.api._cover)
         self.assertEqual(self.js_calls("restored")[-1], game.id)
 
     def test_non_steam_other_window_in_front_does_not_hide_gamenow(self):

@@ -49,7 +49,7 @@ class Timing:
 
 @dataclass
 class Cover:
-    """One Steam game being played with GameNow left visible behind it."""
+    """One game being played with GameNow left visible behind it."""
     tile_id: str
     name: str
     appid: int
@@ -64,6 +64,7 @@ class Cover:
     window_lost_count: int = 0
     lost_streak: int = 0                   # consecutive samples with the game window gone
     activated: bool = False                # GameNow took focus (not on top) after the window went
+    steam_early_focus: bool = True          # retain Steam's existing taskbar behavior
     _window_was_lost: bool = field(default=False, repr=False)
 
 
