@@ -97,6 +97,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         # Launch screen: the tile being started, while "Launching ..." is on screen.
         self.launching: config.Tile | None = None
         self._launch_seen_at: float | None = None
+        self._launch_wall = 0.0   # wall-clock time of the last launch (#42 handoff)
+        self._local_nudge_at = 0.0   # next check for a game window left behind GameNow (#42)
         self._steam_front_candidate: tuple[int, int] | None = None
         self._steam_front_since: float | None = None
         self._steam_front_matched = False

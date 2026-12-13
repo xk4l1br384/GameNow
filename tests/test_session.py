@@ -74,6 +74,23 @@ class RunningPidsTests(unittest.TestCase):
                  {"pid": 3, "exe": None}]
         self.assertEqual(launcher.running_pids(tile, procs), [1])
 
+    def test_handoff_counts_processes_a_launcher_stub_started_from_the_game_folder(self):
+        # #42: the window that counts as the game's own. Old processes from the same folder,
+        # and anything outside it, never do.
+        tile = config.Tile(config.PROGRAM, "Game", r"C:\Games\Game\Launcher.exe")
+        procs = [{"pid": 1, "exe": r"c:\games\game\launcher.exe", "create_time": 100.0},
+                 {"pid": 2, "exe": r"C:\Games\Game\Bin\Game.exe", "create_time": 1000.0},
+                 {"pid": 3, "exe": r"C:\Games\Game\Updater.exe", "create_time": 10.0},
+                 {"pid": 4, "exe": r"C:\Windows\explorer.exe", "create_time": 1000.0},
+                 {"pid": 5, "exe": r"C:\Games\GameTwo\Game.exe", "create_time": 1000.0},
+                 {"pid": 6, "exe": None, "create_time": 1000.0}]
+        self.assertEqual(launcher.handoff_pids(tile, 999.0, procs), [1, 2])
+
+    def test_handoff_uses_the_usual_match_for_other_kinds(self):
+        tile = config.Tile(config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App")
+        procs = [{"pid": 7, "exe": r"C:\Program Files\WindowsApps\4DF9E0F8.Netflix_6.9_x64__m\Netflix.exe"}]
+        self.assertEqual(launcher.handoff_pids(tile, 0.0, procs), [7])
+
     def test_store_app_matches_its_package_folder(self):
         tile = config.Tile(config.STORE, "Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App")
         procs = [{"pid": 7, "exe": r"C:\Program Files\WindowsApps\4DF9E0F8.Netflix_6.99_x64__mcm4njqhnhss8\Netflix.exe"},
