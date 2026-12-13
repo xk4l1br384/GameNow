@@ -302,6 +302,37 @@ def top_windows() -> list[tuple[int, int, str]]:
     return found
 
 
+def window_traits(hwnd: int) -> dict | None:
+    """Diagnostics for #42: why a window would or wouldn't count as an Alt+Tab window, as
+    yes/no facts only (never its title). None off Windows or when the window is gone."""
+    if not IS_WINDOWS or not hwnd:
+        return None
+    user32 = _u32()
+    h = wintypes.HWND(hwnd)
+    if not user32.IsWindow(h):
+        return None
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    ex = user32.GetWindowLongPtrW(h, -20)                                  # GWL_EXSTYLE
+    cloaked = wintypes.DWORD(0)
+    try:
+        ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(h, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+    except OSError:
+        pass
+    return {"visible": bool(user32.IsWindowVisible(h)), "owned": bool(user32.GetWindow(h, 4)),
+            "tool": bool(ex & 0x80), "topmost": bool(ex & 0x8), "cloaked": bool(cloaked.value),
+            "titled": bool(window_title(int(hwnd)).strip())}
+
+
+def exe_readable(pid: int) -> bool | None:
+    """Whether a process's exe path can be read (diagnostics: protected or elevated processes
+    hide it, which stops GameNow matching them). None when the process can't be found."""
+    try:
+        import psutil
+        return bool(psutil.Process(pid).exe())
+    except Exception as exc:   # noqa: BLE001
+        return False if type(exc).__name__ == "AccessDenied" else None
+
+
 def switchable(windows: list[tuple[int, int, str]], names: dict[int, str], own: set[int],
                limit: int = 8) -> list[tuple[int, int, str]]:
     """The windows the quick menu offers under Switch to: never GameNow or Windows itself.

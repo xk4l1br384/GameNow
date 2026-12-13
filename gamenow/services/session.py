@@ -91,6 +91,8 @@ class SessionMixin:
         # Keep the launcher up with a "Launching ..." screen until the app is really there,
         # instead of showing the desktop while it loads (see _launch_step).
         self._start_splash(tile)
+        if self._covers_local(tile):
+            self._local_launch_diag(tile, is_running)
         return {"splash": tile.name, "refresh": False}
 
     @property
@@ -143,6 +145,7 @@ class SessionMixin:
         self._steam_front_candidate = None
         self._steam_front_since = None
         self._steam_front_matched = False
+        self._local_diag = {}
         self.launching = tile
         self._steam_ontop_deferred = self._steam_covered = False   # a new launch owns the order
         if (tile.kind == config.STEAM or self._covers_local(tile)) and self.window is not None and self.window.on_top:
@@ -185,8 +188,9 @@ class SessionMixin:
           and go back on top once GameNow is positively in front."""
         if not self._steam_ontop_deferred or self._shutdown.is_set():
             return
+        what = "Steam game" if self.active_tile is None or self.active_tile.kind == config.STEAM else "game"
         if recall:
-            log.write("launch: recall after Steam time limit; GameNow comes forward")
+            log.write(f"launch: recall after {'Steam' if what == 'Steam game' else 'the'} time limit; GameNow comes forward")
             self.watch = self.active_tile = None
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
             self._reset_steam_splash_order()
@@ -197,7 +201,7 @@ class SessionMixin:
         if watch is not None and tile is not None:
             if not watch.poll():
                 if self._late_game_in_front(tile, now):
-                    log.write("launch: Steam game in front after the time limit; GameNow steps aside")
+                    log.write(f"launch: {what} in front after the time limit; GameNow steps aside")
                     self._steam_ontop_deferred = self._steam_covered = False   # reset on return
                     self._run_js("window.gn && window.gn.launchFailed(null)")
                     hwnd, pid = self._steam_front_candidate or (0, 0)
@@ -207,10 +211,15 @@ class SessionMixin:
                         self._hide()
                 return
             if watch.seen:
-                log.write("launch: Steam game ended after the time limit; returning to GameNow")
+                log.write(f"launch: {what} ended after the time limit; returning to GameNow")
+                if tile.kind != config.STEAM:
+                    # It did start: never greet the player with "didn't come to the front" (#42).
+                    self._run_js("window.gn && window.gn.launchFailed(null)")
                 self._restore()
                 return
-            log.write("launch: Steam never reported the game after the time limit; no longer watching")
+            log.write("launch: Steam never reported the game after the time limit; no longer watching"
+                      if what == "Steam game" else
+                      "launch: the game was never seen running after the time limit; no longer watching")
             self.watch = self.active_tile = None
         if in_front:
             log.write("launch: GameNow is in front again; always-on-top restored")
@@ -228,7 +237,9 @@ class SessionMixin:
             if candidate is None:
                 return False
             try:
-                if pid not in launcher.running_pids(tile):
+                pids = (launcher.running_pids(tile) if tile.kind == config.STEAM
+                        else launcher.handoff_pids(tile, self._launch_wall))
+                if pid not in pids:
                     self._steam_front_candidate = None
                     return False
             except Exception:   # noqa: BLE001 (no reliable identity: keep waiting)
@@ -262,7 +273,8 @@ class SessionMixin:
         if self.launching is not None and self.launching.kind == config.STEAM:
             self._steam_launch_step(self.launching, watch, now, cancel)
             return
-        if watch.poll() and not watch.seen:
+        stopped = watch.poll()   # sampled once per tick (#42)
+        if stopped and not watch.seen:
             tile = self.launching
             name = tile.name if tile else "The app"
             log.write(f"launch: '{name}' did not start within the time limit")
@@ -275,7 +287,7 @@ class SessionMixin:
             self._run_js(f"window.gn && window.gn.launchFailed({json.dumps(failure)})")
             return
         if self._covers_local(self.launching):
-            self._local_launch_step(self.launching, watch, now, cancel)
+            self._local_launch_step(self.launching, watch, now, cancel, stopped)
             return
         if watch.seen and self._launch_seen_at is None:
             self._launch_seen_at = now
@@ -336,14 +348,23 @@ class SessionMixin:
             self._steam_front_candidate = candidate
             self._steam_front_since = None
             self._steam_front_matched = False
+            self._front_identity_failed = False
             if candidate is not None:
                 try:
                     self._steam_front_matched = pid in game_pids()
                 except Exception:
                     # No reliable identity: leave the cover up and use the bounded fallback.
-                    pass
+                    self._front_identity_failed = True
         visible = self._steam_front_matched and any(
             window == hwnd and owner == pid for window, owner, _ in system.top_windows())
+        # Why nothing is confirmed yet, for the #42 diagnostics (never changes the decision).
+        self._front_reason = (
+            "no window in front" if not hwnd else
+            "GameNow in front" if candidate is None else
+            "could not check the window's process" if getattr(self, "_front_identity_failed", False) else
+            "not one of the game's processes" if not self._steam_front_matched else
+            "not an Alt+Tab window" if not visible else
+            "game window in front")
         if not visible:
             self._steam_front_since = None
         elif self._steam_front_since is None:
@@ -352,33 +373,160 @@ class SessionMixin:
             return hwnd, pid
         return None
 
-    def _local_launch_step(self, tile: config.Tile, watch: launcher.RunWatch, now: float, cancel: bool) -> None:
+    def _local_launch_step(self, tile: config.Tile, watch: launcher.RunWatch, now: float, cancel: bool,
+                           stopped: bool) -> None:
         """A game or app outside Steam (#42). Its process running, or another window coming
         forward, is not a handoff: GameNow stays up, below any dialog, until the game's own
-        window is in front and then stays behind it. Only Back or the time limit hide it."""
-        stopped = watch.poll()
-        if not cancel and not stopped and watch.seen:
-            found = self._stable_game_window(now, lambda: launcher.handoff_pids(tile, self._launch_wall))
-            if found is not None:
-                self._cover_game(tile, found[0], found[1], now)
-                return
-            self._nudge_local_game(tile, now)
-        elif not watch.seen:
-            self._steam_front_candidate = None
-            self._steam_front_since = None
-            self._steam_front_matched = False
-        if stopped and not cancel:
+        window is in front and then stays behind it.
+
+        GameNow never hides for these launches. At the time limit, or on Back while GameNow is
+        in front, it clears the launch screen and stays visible underneath, not always-on-top,
+        still watching the game (the Steam time limit's state, D-68). So when the game closes,
+        Windows shows GameNow rather than the desktop. A game that closes just before the time
+        limit is still in RunWatch's exit grace then: that waits for the normal return."""
+        self._local_watch_diag(watch, stopped)
+        if stopped:
             # It ran and closed before a window of its own came forward: nothing to step
             # aside for. Back to the library, with the tile selected.
             log.write(f"launch: '{tile.name}' closed before its window was confirmed; returning to GameNow")
             self._restore()
             return
-        if cancel or watch.age >= SPLASH_MAX:
-            why = "Back pressed" if cancel else "time limit, game window not confirmed"
-            log.write(f"launch: hiding launcher after {watch.age:.1f}s ({why})")
-            self.launching = None
-            self._hide()
-            self._run_js("window.gn && window.gn.splash(null)")
+        if cancel:
+            if not self._gamenow_in_front():
+                # The press belongs to the game or the prompt in front, not to GameNow.
+                self._local_diag_once("back", "launch: Back ignored; another window is in front")
+                return
+            log.write(f"launch: Back pressed after {watch.age:.1f}s; GameNow stays and keeps watching the game")
+            self._local_underneath(tile)
+            return
+        if watch.running:
+            found = self._stable_game_window(now, lambda: launcher.handoff_pids(tile, self._launch_wall))
+            self._local_front_diag(watch)
+            if found is not None:
+                self._cover_game(tile, found[0], found[1], now)
+                return
+            self._nudge_local_game(tile, now)
+        else:
+            self._steam_front_candidate = None
+            self._steam_front_since = None
+            self._steam_front_matched = False
+        if watch.age < SPLASH_MAX:
+            return
+        if watch.seen and not watch.running:
+            # Seen, now gone, and still within the exit grace (the quit at about 24 s): no
+            # failure, no nudge, no hide. The grace ends in the normal return above.
+            if self._diag_changed("grace", True):
+                log.write(f"launch: time limit at {watch.age:.1f}s while the game is closing; "
+                          "waiting for the normal return")
+            return
+        in_front = self._gamenow_in_front()
+        self._local_timeout_diag(tile, watch, in_front)
+        self._local_underneath(tile)
+        if in_front:
+            # Nothing came forward and GameNow is the window in front: say so and offer
+            # Retry or Back, rather than a "Playing" screen for a game nobody can see.
+            if watch.seen:
+                failure = self._failure(self._focus_after or tile.id, tile,
+                                        "GameNow could not find its window. It may still be starting, "
+                                        "or be behind GameNow. Retry tries again. Back stays here.")
+                failure["title"] = f"{tile.name} isn't showing"
+            else:
+                failure = self._failure(self._focus_after or tile.id, tile,
+                                        "It did not start within the time limit. Check that it is "
+                                        "installed, then try again.")
+            self._run_js(f"window.gn && window.gn.launchFailed({json.dumps(failure)})")
+
+    def _local_underneath(self, tile: config.Tile) -> None:
+        """Clear the launch screen and stay visible underneath, not always-on-top, still
+        watching the game (#42). _steam_ontop_step takes it from here: the page takes input
+        only while GameNow is positively in front, the game's window coming forward hands
+        over to the cover, and the game ending returns to the library with the tile selected."""
+        self.launching = None
+        self._steam_front_candidate = None
+        self._steam_front_since = None
+        self._steam_ontop_deferred = True
+        self._steam_covered = not self._gamenow_in_front()
+        log.write(f"launch: '{tile.name}' not confirmed; GameNow stays underneath "
+                  f"({'in front' if not self._steam_covered else 'another window in front'})")
+        self._run_js("window.gn && window.gn.splash(null)")
+
+    def _controls_game(self) -> bool:
+        """The controller belongs to the launched app: GameNow is hidden or covering it, or
+        GameNow is underneath an unconfirmed game outside Steam (#42). Controller modes
+        (mouse, keyboard) apply then."""
+        if self.hidden:
+            return True
+        tile = self.active_tile
+        return (self._steam_ontop_deferred and self._steam_covered
+                and tile is not None and tile.kind != config.STEAM)
+
+    # --- #42 diagnostics: change-only log lines, no titles, paths or arguments -------------
+
+    def _diag_changed(self, key: str, value) -> bool:
+        """True (and remembered) when `value` differs from the last one seen under `key`."""
+        diag = getattr(self, "_local_diag", None)
+        if diag is None:
+            diag = self._local_diag = {}
+        if diag.get(key, _UNSET) == value:
+            return False
+        diag[key] = value
+        return True
+
+    def _local_diag_once(self, key: str, text: str) -> None:
+        """Log `text` when it differs from the last line logged under `key`."""
+        if self._diag_changed(key, text):
+            log.write(text)
+
+    def _local_launch_diag(self, tile: config.Tile, probe) -> None:
+        pid = getattr(probe, "launched_pid", None)
+        try:
+            readable = system.exe_readable(pid) if pid else None
+        except Exception:   # noqa: BLE001 (diagnostics must never break a launch)
+            readable = None
+        self._launched_pid = pid
+        self._local_diag_once("start", f"launch: local {tile.kind} launch; started process "
+                                       f"{pid if pid else 'unknown'}, exe readable {_yn(readable)}")
+
+    def _local_watch_diag(self, watch: launcher.RunWatch, stopped: bool) -> None:
+        state = f"seen {_yn(watch.seen)}, running {_yn(watch.running)}, stopped {_yn(stopped)}"
+        if self._diag_changed("watch", state):
+            log.write(f"launch: local watch at {watch.age:.1f}s: {state}")
+
+    def _local_front_diag(self, watch: launcher.RunWatch) -> None:
+        reason = getattr(self, "_front_reason", None)
+        hwnd, pid = self._steam_front_candidate or (0, 0)
+        if not self._diag_changed("front", (reason, hwnd, pid)):
+            return
+        if not hwnd:
+            log.write(f"launch: front check at {watch.age:.1f}s: {reason or 'unknown'}")
+            return
+        detail = ""
+        try:
+            cls = system.window_class(hwnd) or "unknown"
+            if reason == "not an Alt+Tab window":
+                traits = system.window_traits(hwnd) or {}
+                if traits:
+                    detail = " (" + ", ".join(f"{k} {_yn(v)}" for k, v in traits.items()) + ")"
+            elif reason == "not one of the game's processes":
+                detail = f" (its exe readable {_yn(system.exe_readable(pid))})"
+        except Exception:   # noqa: BLE001 (diagnostics must never break a launch)
+            cls = "unknown"
+        log.write(f"launch: front check at {watch.age:.1f}s: {reason}; window class {cls}, pid {pid}{detail}")
+
+    def _local_timeout_diag(self, tile: config.Tile, watch: launcher.RunWatch, in_front: bool) -> None:
+        pid = getattr(self, "_launched_pid", None)
+        try:
+            alive = system.pid_alive(pid) if pid else None
+            readable = system.exe_readable(pid) if pid else None
+            count = len(launcher.handoff_pids(tile, self._launch_wall))
+        except Exception:   # noqa: BLE001
+            alive = readable = count = None
+        log.write(f"launch: local time limit at {watch.age:.1f}s: seen {_yn(watch.seen)}, running "
+                  f"{_yn(watch.running)}; started process alive {_yn(alive)}, exe readable "
+                  f"{_yn(readable)}; game processes {count if count is not None else 'unknown'}; "
+                  f"last front check: {getattr(self, '_front_reason', None) or 'none'}; "
+                  f"GameNow in front {_yn(in_front)}; fallback: stay underneath"
+                  f"{', offer Retry/Back' if in_front else ''}")
 
     def _nudge_local_game(self, tile: config.Tile, now: float) -> None:
         """GameNow is no longer always-on-top, but it may still be the active window when the
@@ -394,10 +542,20 @@ class SessionMixin:
         try:
             hwnd = system.main_window(launcher.handoff_pids(tile, self._launch_wall))
         except Exception:   # noqa: BLE001 (unknown: keep waiting; the time limit still applies)
+            self._local_diag_once("nudge", "launch: nudge skipped; could not list the game's processes")
             return
-        if hwnd:
-            log.write("launch: the game's window is behind GameNow; bringing it forward")
-            system.force_foreground(hwnd)
+        if not hwnd:
+            self._local_diag_once("nudge", "launch: nudge found no visible titled window of the game's processes")
+            return
+        log.write("launch: the game's window is behind GameNow; bringing it forward")
+        system.force_foreground(hwnd)
+        try:
+            in_top = any(w == hwnd for w, _, _ in system.top_windows())
+            fg_hwnd, _, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            in_top, fg_hwnd = None, 0
+        self._local_diag_once("nudge", f"launch: nudge result: window in front {_yn(fg_hwnd == hwnd)}, "
+                                       f"Alt+Tab window {_yn(in_top)}")
 
     # --- Steam games: GameNow stays behind the game (issue #24, Stage A) -----------------
     # Games outside Steam use the same cover once their window is confirmed (#42).
@@ -567,6 +725,8 @@ class SessionMixin:
             if lost and not cover._window_was_lost:
                 cover.window_lost_count += 1
                 cover.timing.mark("window_lost", now)
+                if not cover.steam_early_focus:
+                    self._cover_lost_diag(cover, now)
             cover._window_was_lost = lost
             if cover.timing.get("window_lost") is None:
                 return
@@ -581,6 +741,15 @@ class SessionMixin:
                 cover.timing.mark("folder_clear", now)
         except Exception as exc:   # noqa: BLE001 (diagnostics must never break the session)
             log.write(f"launch: return timing sample failed: {type(exc).__name__}")
+
+    def _cover_lost_diag(self, cover: steamcover.Cover, now: float) -> None:
+        """#42 diagnostics for a game outside Steam: what is in front when its window goes."""
+        watch = self.watch
+        fg_hwnd, fg_pid, _ = system.foreground()
+        who = ("nothing" if not fg_hwnd else "GameNow" if fg_pid in self._pids()
+               else "the game" if fg_pid == cover.game_pid else f"window class {system.window_class(fg_hwnd) or 'unknown'}")
+        log.write(f"launch: game window gone at {now - cover.timing.start:.1f}s (time {cover.window_lost_count}); "
+                  f"running {_yn(watch.running) if watch is not None else 'unknown'}; in front: {who}")
 
     def _cover_finish(self, cover: steamcover.Cover) -> None:
         """After the return: note focus and coverage, then log the timing once."""
@@ -827,3 +996,11 @@ class SessionMixin:
             if system.window_title(hwnd) == title:
                 return hwnd
         return 0
+
+
+_UNSET = object()
+
+
+def _yn(value) -> str:
+    """yes / no / unknown for log lines."""
+    return "unknown" if value is None else "yes" if value else "no"

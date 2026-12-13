@@ -152,7 +152,10 @@ Escape, X is Space, LB/RB are Page Up/Down and Start is play/pause.
 
 **Launch screen.** "Launching *name*..." covers the launcher until the game or app is on screen,
 instead of flashing the desktop. Press B to dismiss it early. When the app exits, GameNow comes back
-to the front with the tile you started it from selected.
+to the front with the tile you started it from selected. For a game outside Steam, GameNow stays open
+underneath it instead of hiding, even if it can't tell which window is the game's, so quitting shows
+GameNow rather than the desktop. B on the launch screen only works while GameNow is in front; it never
+closes the game.
 
 **Sessions.** GameNow knows a game is running from Steam itself or, for games Steam does not report,
 from any program running in the game's install folder. If you pick something that is already running
