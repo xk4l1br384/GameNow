@@ -98,6 +98,20 @@ class OffWindowsHelpersTests(unittest.TestCase):
                 mock.patch.object(psutil, "Process", side_effect=psutil.AccessDenied(123)):
             self.assertIs(system.pid_state(123), True)
 
+    def test_pid_state_distinguishes_a_reused_pid_and_an_unreadable_pid(self):
+        import psutil
+        process = mock.Mock()
+        process.create_time.return_value = 125.0
+        process.status.return_value = psutil.STATUS_RUNNING
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", return_value=process):
+            self.assertIs(system.pid_state(123, started_at=100.0), False)
+            self.assertIs(system.pid_state(123, started_at=125.0), True)
+            process.create_time.side_effect = psutil.AccessDenied(123)
+            self.assertIs(system.pid_state(123, started_at=125.0), True)
+            process.create_time.side_effect = RuntimeError("unreadable")
+            self.assertIsNone(system.pid_state(123, started_at=125.0))
+
 
 class CoverSessionTests(unittest.TestCase):
     """The Steam session from confirmed handoff to return, with Windows faked."""
@@ -121,6 +135,7 @@ class CoverSessionTests(unittest.TestCase):
             mock.patch.object(web_app.system, "window_state", return_value="visible"),
             mock.patch.object(web_app.system, "top_of_screen", return_value=None),
             mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "process_started_at", return_value=123.0),
             mock.patch.object(web_app.system, "force_foreground"),
             mock.patch.object(web_app.system, "allow_any_foreground"),
             mock.patch.object(launcher, "running_pids", return_value=[GAME_PID]),
@@ -542,6 +557,61 @@ class CoverSessionTests(unittest.TestCase):
         self.api._cover_step(10.3)
         self.assertIsNone(self.api._cover)
         self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_non_steam_cover_checks_the_identity_captured_at_handoff(self):
+        _, watch = self.start_local()
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        web_app.system.process_started_at.assert_called_once_with(GAME_PID)
+        self.fg[0] = (STEAM_LIBRARY, 650, "Previously open app")
+        watch.poll.return_value = True
+        web_app.system.pid_state.return_value = False  # original gone, including PID reuse
+        self.api._cover_step(8.0)
+        web_app.system.pid_state.assert_called_once_with(GAME_PID, started_at=123.0)
+        self.assertIsNone(self.api._cover)
+
+    def test_non_steam_uncertain_exit_releases_playing_overlay_without_raising_window(self):
+        game, watch = self.start_local()
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        self.api._launch_step(1.0, cancel=False)
+        self.api._launch_step(1.3, cancel=False)
+        self.fg[0] = (PROMPT, 700, "New dialog")
+        web_app.system.pid_state.return_value = None
+        watch.poll.return_value = True
+        self.api._cover_step(8.0)
+        self.api._cover_step(8.0 + steamcover.LOCAL_EXIT_WAIT - 0.1)
+        self.assertFalse(self.api._cover.ended)
+        self.api._cover_step(8.0 + steamcover.LOCAL_EXIT_WAIT)
+        self.assertTrue(self.api._cover.awaiting_manual_return)
+        self.assertIsNone(self.js_calls("covered")[-1])
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+        self.front.assert_not_called()
+        self.assertFalse(self.api.window.on_top)
+        # Even a later empty foreground cannot trigger a focus grab.
+        self.fg[0] = (0, 0, "")
+        self.api._cover_step(20.0)
+        self.front.assert_not_called()
+        # Selecting GameNow explicitly resumes normal launcher input.
+        self.fg[0] = (555, 500, "GameNow")
+        self.api._cover_step(21.0)
+        self.assertIsNone(self.api._cover)
+        self.assertFalse(self.api.hidden)
+
+    def test_store_app_window_owned_by_frame_host_gets_normal_handoff(self):
+        tile = config.Tile(config.STORE, "Netflix", "Package!App", id="store-fixture")
+        self.api.window.on_top = True
+        with mock.patch.object(launcher, "identifiable", return_value=True):
+            self.api._start_splash(tile)
+            self.assertTrue(self.api.window.on_top)
+            self.api.watch = mock.Mock(seen=True, age=0.5, played=0)
+            self.api.watch.poll.return_value = False
+            self.fg[0] = (PROMPT, 700, "ApplicationFrameHost")
+            self.api._launch_step(1.0, cancel=False)
+        self.assertIsNone(self.api._cover)
+        self.assertIsNone(self.api.launching)
+        self.assertTrue(self.api.hidden)  # Existing controller mouse fallback can take over.
+        self.api.window.hide.assert_called_once()
 
     def test_non_steam_other_window_in_front_does_not_hide_gamenow(self):
         self.start_local()

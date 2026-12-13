@@ -14,6 +14,8 @@ SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd", "Shell_Seconda
 # With no foreground window at all, wait this long before treating the screen as free.
 # Windows leaves the foreground empty for a moment while it picks the next window.
 BLANK_SETTLE = 1.0
+# Once RunWatch finishes, stop showing Playing if process exit remains uncertain.
+LOCAL_EXIT_WAIT = 5.0
 # Stop sampling diagnostics this long after the handoff so a long session costs nothing.
 DIAG_SAMPLE_LIMIT = 6 * 60 * 60.0
 
@@ -65,6 +67,9 @@ class Cover:
     lost_streak: int = 0                   # consecutive samples with the game window gone
     activated: bool = False                # GameNow took focus (not on top) after the window went
     steam_early_focus: bool = True          # retain Steam's existing taskbar behavior
+    game_started_at: float | None = None
+    exit_wait_since: float | None = None
+    awaiting_manual_return: bool = False
     _window_was_lost: bool = field(default=False, repr=False)
 
 

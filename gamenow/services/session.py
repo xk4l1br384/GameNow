@@ -155,7 +155,9 @@ class SessionMixin:
     def _covers_local(tile: config.Tile | None) -> bool:
         """A game or app outside Steam whose own window GameNow can recognise. GameNow stays
         behind it, as for Steam games, instead of hiding and showing the desktop (#42)."""
-        if tile is None or tile.kind not in (config.PROGRAM, config.URI, config.STORE):
+        # Store windows can be owned by a frame host rather than the app process.
+        # Keep their existing handoff so controller mouse mode becomes available promptly.
+        if tile is None or tile.kind not in (config.PROGRAM, config.URI):
             return False
         try:
             return launcher.identifiable(tile)
@@ -426,7 +428,8 @@ class SessionMixin:
             tile_id=self._focus_after or tile.id, name=tile.name, appid=appid,
             game_hwnd=hwnd, game_pid=pid, before=before, timing=steamcover.Timing(now),
             folder_clear=launcher.folder_clear_probe(str(folder)) if folder else None,
-            steam_early_focus=tile.kind == config.STEAM)
+            steam_early_focus=tile.kind == config.STEAM,
+            game_started_at=(None if tile.kind == config.STEAM else system.process_started_at(pid)))
         self.hidden = True   # in-game routing (quick menu, controller modes) is unchanged
         if self.window is not None and self.window.on_top:
             self.window.on_top = False   # normally already lowered by the launch screen
@@ -442,22 +445,40 @@ class SessionMixin:
         cover = self._cover
         if cover is None or self._shutdown.is_set():
             return
+        if cover.awaiting_manual_return:
+            # GameNow can be activated explicitly with Recall, or selected in Windows.
+            # Never raise it above a game or prompt merely because the wait expired.
+            if self._gamenow_in_front():
+                self._restore()
+            return
         if not cover.ended:
             self._cover_sample(cover, now)
             if cover.steam_early_focus:
                 self._cover_early_focus(cover, now)
             watch = self.watch
             if watch is not None and not watch.poll():
+                cover.exit_wait_since = None
                 return
-            if not cover.steam_early_focus and system.pid_state(cover.game_pid) is not False:
-                return  # A missed process scan or an unreadable PID is not proof of exit.
+            if (not cover.steam_early_focus
+                    and system.pid_state(cover.game_pid, started_at=cover.game_started_at) is not False):
+                if cover.exit_wait_since is None:
+                    cover.exit_wait_since = now
+                    log.write("launch: waiting for confirmation of the original game process exit")
+                if now - cover.exit_wait_since < steamcover.LOCAL_EXIT_WAIT:
+                    return
+                cover.awaiting_manual_return = True
+                log.write("launch: exit unconfirmed; ready underneath, use Back to GameNow to return")
             cover.ended = True
             cover.timing.mark("return_decision", now)
-            log.write("launch: game ended; GameNow is ready")
+            if not cover.awaiting_manual_return:
+                log.write("launch: game ended; GameNow is ready")
             # The library and the original tile come back underneath, whatever is in front.
             self._run_js("window.gn && window.gn.covered && window.gn.covered(null); "
                          f"window.gn && window.gn.restored({json.dumps(cover.tile_id)})")
             cover.timing.mark("page_restored", now)
+            if cover.awaiting_manual_return:
+                self._toast("Game exit could not be confirmed. Choose Back to GameNow to return.")
+                return
         fg_hwnd, fg_pid, _ = system.foreground()
         fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
         safe, reason = steamcover.focus_decision(fg_hwnd, fg_pid, fg_class, self._pids(), cover, now)
