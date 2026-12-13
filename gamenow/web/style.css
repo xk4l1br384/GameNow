@@ -272,6 +272,9 @@ body[data-theme="light"] .hero-alt { background: rgba(15, 23, 42, .06); }
 .hero.enter .hero-body > :nth-child(3) { animation-delay: 60ms; }
 .hero.enter .hero-body > :nth-child(4) { animation-delay: 90ms; }
 @keyframes heroTextIn { from { opacity: 0; transform: translateY(calc(8 * var(--px))); } }
+/* Same entrance under a second name: switching names replays it without a forced layout (app.js restartEntrance). */
+.hero.enter.again .hero-body > * { animation-name: heroTextIn2; }
+@keyframes heroTextIn2 { from { opacity: 0; transform: translateY(calc(8 * var(--px))); } }
 
 /* A utility's icon, large, on the right of the hero (games and apps use their artwork instead). */
 .hero-icon {
@@ -296,6 +299,8 @@ body[data-theme="light"] .hero-alt { background: rgba(15, 23, 42, .06); }
 .row::-webkit-scrollbar { display: none; }
 .row.shelf-in { animation: shelfIn var(--t-section) var(--ease); }
 @keyframes shelfIn { from { opacity: 0; transform: translateY(calc(12 * var(--px))); } }
+.row.shelf-in.again { animation-name: shelfIn2; }
+@keyframes shelfIn2 { from { opacity: 0; transform: translateY(calc(12 * var(--px))); } }
 .empty { color: var(--text-2); font-size: var(--fs-body); padding: var(--s-2) 0; max-width: calc(760 * var(--px)); line-height: 1.5; }
 
 /* --- Cards ------------------------------------------------------------------------------- */

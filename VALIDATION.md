@@ -6,6 +6,7 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 
 - On the 65-inch TV, run at 3840×2160 and sit about 10 feet away. Read the Games filters on the left at Normal and Larger text, identify focused controls without leaning forward, and check for clipping. Up from the first game row → filters; Left/Right through all three, Y opens Search, Back closes it, Down returns to the grid.
 - LB from Home wraps to Settings; RB from Settings wraps to Home. Walk the full cycle in both directions. Select a non-first game, switch away and back, verify focus returns to it. Try rapid alternating presses and verify View + LB + RB opens Control Centre without switching tabs.
+- Tab speed (#35): with the full library, press RB around every tab twice, then LB back, on this build and on build 29. On the second lap, Games covers should already be there (no pop-in), Home should open on the shelf you left without sliding, and the highlight should move as soon as the button is let go. Then refresh games or add one, and check Games shows the change. Change the resolution in Control Centre and check every tab still lines up.
 - Open Media & Apps: launch an ordinary app, then find and relaunch it via Search. Use X → Move on the Apps shelf to swap two visible neighbors. Relaunch and verify the order persists; Movies & TV / Music shortcuts and their positions should remain unchanged. Verify movie/music tiles appear only on their matching shelf and Move does not appear there.
 
 ## Pre-merge Windows CI

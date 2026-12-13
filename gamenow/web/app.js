@@ -777,6 +777,15 @@
   }
 
 
+  // Replays an entrance animation. Switching between two keyframe names (the `again` class)
+  // restarts it without reading layout first; removing and re-adding the class needed a forced
+  // reflow, which on a tab switch laid out the old tab's cards once more just to throw them away (#35).
+  function restartEntrance(el, on, cls = 'enter') {
+    if (!on) { el.classList.remove(cls, 'again'); return; }
+    if (el.classList.contains(cls)) el.classList.toggle('again');
+    else el.classList.add(cls);
+  }
+
   let heroKey = null;
   function renderHero() {
     const items = currentItems();
@@ -786,12 +795,7 @@
     const key = cur ? cur.id : `empty:${st.section}`;
     if (key !== heroKey) {
       heroKey = key;
-      const hero = $('hero');
-      hero.classList.remove('enter');
-      if (st.section !== 'games' && !reducedMotion()) {
-        void hero.offsetWidth;
-        hero.classList.add('enter');
-      }
+      restartEntrance($('hero'), st.section !== 'games' && !reducedMotion());
     }
     renderHeroIcon(cur);
     setBackdrop(st.section === 'games' ? null : cur);
@@ -931,6 +935,45 @@
 
   let rowItems = null, rowKey = null;
 
+  // Each tab keeps the cards it built (#35). Leaving Games or Utilities parks the row's
+  // elements here instead of throwing them away, so LB/RB back to the tab puts the same
+  // elements back, with their covers already loaded, rather than building, loading and laying
+  // out every card again. A parked tab is reused only while its contents key still matches;
+  // otherwise it is rebuilt as before. Scroll positions come from the scroll event, because
+  // reading scrollTop while the tab is changing would force an extra layout.
+  const parkedRows = new Map();
+  const rowScroll = { top: 0, left: 0 };
+  function parkRow(row) {
+    const section = row.dataset.shelf;
+    if (section && rowKey && row.firstChild) {
+      const nodes = document.createDocumentFragment();
+      while (row.firstChild) nodes.appendChild(row.firstChild);
+      parkedRows.set(section, { key: rowKey, items: rowItems, nodes, columns: row.dataset.columns || '',
+        tail: row.style.getPropertyValue('--library-tail'), top: rowScroll.top, left: rowScroll.left });
+    } else if (row.firstChild) {
+      row.textContent = '';
+    }
+    row.style.removeProperty('--library-tail');
+    row.dataset.shelf = '';
+    rowItems = null;
+    rowKey = null;
+    rowScroll.top = rowScroll.left = 0;
+  }
+  // Puts a parked tab back into the row. True when it did.
+  function unparkRow(row, section) {
+    const parked = parkedRows.get(section);
+    if (!parked) return false;
+    parkedRows.delete(section);
+    row.appendChild(parked.nodes);
+    rowItems = parked.items;
+    rowKey = parked.key;
+    row.dataset.columns = parked.columns;
+    if (parked.tail) row.style.setProperty('--library-tail', parked.tail);
+    if (parked.top) row.scrollTop = parked.top;
+    if (parked.left) row.scrollLeft = parked.left;
+    return true;
+  }
+
   function scrollLibraryCard(grid, card) {
     // The Games grid shows whole portrait rows at its leading edge. The
     // browser's nearest-edge scroll can leave the preceding row sliced in
@@ -982,11 +1025,8 @@
     $('shelves').classList.toggle('hidden', !home);
     $('settingsView').classList.toggle('hidden', !settings);
     if (home || settings) {
-      // The section row is hidden here: empty it, so no stale focused card is left behind.
-      if ($('row').dataset.shelf || $('row').childElementCount) $('row').innerHTML = '';
-      $('row').dataset.shelf = '';
-      rowItems = null;
-      rowKey = null;
+      // The section row is hidden here: park its cards, so no stale focused card is left behind.
+      if ($('row').dataset.shelf || $('row').firstChild) parkRow($('row'));
     }
     if (home) return renderShelves();
     if (settings) return renderSettings();
@@ -1000,17 +1040,15 @@
     if (verticalGrid) row.style.setProperty('--columns', String(games ? gameColumns() : utilityColumns()));
     $('sectionTitle').textContent = games ? 'Games library' : sectionInfo(st.section).title;
     $('sectionCount').textContent = `${items.length} ${games ? (items.length === 1 ? 'game' : 'games') : (items.length === 1 ? 'item' : 'items')}`;
-    if (row.dataset.shelf !== st.section) {
-      row.dataset.shelf = st.section;
-      rowItems = null;
-      rowKey = null;
-      row.classList.remove('shelf-in');
-      if (!reducedMotion() && !verticalGrid) {
-        void row.offsetWidth;
-        row.classList.add('shelf-in');
-      }
-    }
     let rebuilt = false;
+    if (row.dataset.shelf !== st.section) {
+      if (row.dataset.shelf || row.firstChild) parkRow(row);
+      row.dataset.shelf = st.section;
+      restartEntrance(row, !reducedMotion() && !verticalGrid, 'shelf-in');
+      // Back on a tab built earlier: its cards are already made. Treat them as new for
+      // scrolling, so the focused card is brought into view as on a rebuild.
+      rebuilt = unparkRow(row, st.section);
+    }
     const utilityLayout = utilities ? NAV.utilityRows(items, utilityColumns()) : null;
     const layoutKey = utilities ? utilityColumns() : 0;
     if (rowItems !== items || (utilities && row.dataset.columns !== String(layoutKey))) {
@@ -1019,7 +1057,7 @@
       const key = JSON.stringify([st.section, layoutKey, items.map(it => [it.group, NAV.cardKey(it)])]);
       if (key !== rowKey) {
         rowKey = key;
-        const scroll = verticalGrid ? row.scrollTop : row.scrollLeft;
+        const scroll = verticalGrid ? rowScroll.top : rowScroll.left;
         row.innerHTML = items.length ? (utilities ? utilityLayout.map((line, i) => {
           const heading = i === 0 || line.group !== utilityLayout[i - 1].group
             ? '<h3 class="utility-heading">' + esc(line.group) + '</h3>' : '';
@@ -1102,9 +1140,49 @@
   let shelvesKey = null, shelfData = null;
   let shelfElements = [], activeShelf = null, focusedShelfCard = null;
   let shelfRail = null, shelfNodes = [], activeShelfNode = null;
+  // Home and Media share this box. As with the Games row, leaving one parks its shelves and
+  // returning puts them back, instead of rebuilding every shelf and reloading its covers (#35).
+  const parkedShelves = new Map();
+  function parkShelves(box) {
+    const section = box.dataset.section;
+    if (section && shelvesKey && box.firstChild) {
+      const nodes = document.createDocumentFragment();
+      while (box.firstChild) nodes.appendChild(box.firstChild);
+      parkedShelves.set(section, { nodes, shelvesKey, shelfData, shelfElements, activeShelf, focusedShelfCard,
+        shelfRail, shelfNodes, activeShelfNode });
+    } else if (box.firstChild) {
+      box.textContent = '';
+    }
+    box.classList.remove('has-rail');
+    box.dataset.section = '';
+    shelvesKey = shelfData = null;
+    shelfElements = [];
+    activeShelf = focusedShelfCard = null;
+    shelfRail = activeShelfNode = null;
+    shelfNodes = [];
+  }
+  // Puts a parked Home or Media back. True when it did.
+  function unparkShelves(box, section) {
+    const parked = parkedShelves.get(section);
+    if (!parked) return false;
+    parkedShelves.delete(section);
+    box.appendChild(parked.nodes);
+    ({ shelvesKey, shelfData, shelfElements, activeShelf, focusedShelfCard, shelfRail, shelfNodes, activeShelfNode } = parked);
+    box.classList.toggle('has-rail', Boolean(shelfRail));
+    return true;
+  }
   function renderShelves() {
     const shelves = currentShelves();
     const box = $('shelves');
+    // Entering Home or Media from another tab: the view jumps straight to the shelf instead
+    // of sliding down from the first one.
+    let entered = false;
+    if (box.dataset.section !== st.section) {
+      if (box.dataset.section || box.firstChild) parkShelves(box);
+      box.dataset.section = st.section;
+      unparkShelves(box, st.section);
+      entered = true;
+    }
     const cur = Math.min(st.shelf || 0, Math.max(0, shelves.length - 1));
     if (!shelves.length) {
       shelvesKey = null;
@@ -1175,13 +1253,14 @@
       focused.classList.toggle('moving', st.moving);
     }
     const track = box.querySelector('.shelf-track');
-    track.classList.toggle('instant', reducedMotion() || (fresh && box.dataset.shown !== '1'));
+    track.classList.toggle('instant', reducedMotion() || entered || (fresh && box.dataset.shown !== '1'));
     const transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
     if (track.style.transform !== transform) track.style.transform = transform;
     box.dataset.shown = '1';
-    if (focused && (changedFocus || changedShelf || fresh)) {
+    // A row put back from the parked shelves starts scrolled to its first card again.
+    if (focused && (changedFocus || changedShelf || fresh || entered)) {
       const target = focused.offsetLeft - (row.clientWidth - focused.offsetWidth) / 2;
-      row.scrollTo({ left: Math.max(0, target), behavior: fresh ? 'auto' : scrollBehavior() });
+      row.scrollTo({ left: Math.max(0, target), behavior: fresh || entered ? 'auto' : scrollBehavior() });
     }
     activeShelf = active;
     focusedShelfCard = focused;
@@ -1285,6 +1364,10 @@
     handle('a');
   });
 
+  $('row').addEventListener('scroll', () => {
+    rowScroll.top = $('row').scrollTop;
+    rowScroll.left = $('row').scrollLeft;
+  }, { passive: true });
   $('row').addEventListener('click', (ev) => {
     const card = ev.target.closest('.card');
     if (!card) return;
@@ -1321,6 +1404,9 @@
     resizePending = true;
     requestAnimationFrame(() => {
       resizePending = false;
+      // Parked tabs were laid out for the old size; let them rebuild when next shown.
+      parkedRows.clear();
+      parkedShelves.clear();
       if (NAV.isShelfSection(st.section)) {
         if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
         focusedShelfCard = null;

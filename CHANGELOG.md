@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Tab switching is quicker ([#35](https://github.com/xk4l1br384/GameNow/issues/35)). Every LB/RB press used to throw away the tab you were leaving and build the next one from scratch: every Games card was made again and its cover loaded again (they popped in a moment after the tab appeared), Home and Media rebuilt every shelf, and Home slid down from its first shelf. Each tab now keeps the cards it built while another tab shows, so going back puts the same cards, with their covers already loaded, back at once; a tab is only rebuilt when its contents changed or the window size changed. Coming back to Home or Media shows the current shelf straight away, and the hero's entrance animation no longer makes the page lay out the old tab once more before it goes. LB/RB still act when the button is let go, so View + LB + RB can open Control Centre without switching tabs. Not yet timed on the mini PC; D-73.
+
 - Top tabs wrap with LB/RB; Games filters move to the left with larger labels and the Y Search shortcut stays visible. Media and Apps share a top tab; Move on the Apps shelf swaps the visible shortcuts without changing the positions of media shortcuts. See #35 / PR #40.
 
 - A mouse click wakes the screensaver ([#45](https://github.com/xk4l1br384/GameNow/issues/45)). One click on the artwork screensaver or the dark screen now brings the launcher back, like a key or a controller button already did. The waking click does nothing else: the tile under the pointer isn't launched, the selection stays where it was, and a second click within 0.4 s (a double click) is dropped. Moving the mouse still only resets the idle timer.
