@@ -41,10 +41,40 @@ class InputMixin:
         presence = navinput.PadPresence()
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
+        map_hold = False     # a mapper created over held buttons stays silent until neutral
+        was_hidden = False
+        def _sync_mapper() -> None:
+            nonlocal mapper, mapper_mode, mapper_prefs, map_hold
+            want = (self._pad_mode(self.active_tile)
+                    if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
+            prefs = self.settings["mouse"]
+            if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
+                if mapper is not None:
+                    released = mapper.release()
+                    if not map_hold:   # a muted mapper forwarded no downs, so it owes no ups
+                        self._apply_pad_actions(released)
+                mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
+                mapper_prefs = dict(prefs)
+                # Buttons already held when a mapper starts (the B that dismissed the menu, the A
+                # that chose Home) are not fresh presses for the app underneath.
+                map_hold = want != padmodes.OFF and pad is not None and not navinput.is_neutral(pad)
+                if want != padmodes.OFF:
+                    log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
+
+        def _step_mapper(pad_, dt_, now_) -> None:
+            nonlocal map_hold
+            actions = mapper.step(pad_, dt_, now_)   # always step: its own state stays in step
+            if map_hold:
+                if navinput.is_neutral(pad_):
+                    map_hold = False
+                return
+            self._apply_pad_actions(actions)
+
         last = time.monotonic()
         while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
+            frame_veto = False   # a foreground rejected this frame blocks page input for the frame
             pad = controller.read()
             if pad is not None and self.settings["swap_ab"]:
                 pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
@@ -62,19 +92,9 @@ class InputMixin:
             nav.combo = combo
             nav_input = nav.step(pad, now)
 
-            # Leave mouse/keyboard mode whenever the app is not the thing on screen.
-            want = (self._pad_mode(self.active_tile)
-                    if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
-            prefs = self.settings["mouse"]
-            if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
-                if mapper is not None:
-                    self._apply_pad_actions(mapper.release())
-                mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
-                mapper_prefs = dict(prefs)
-                if want != padmodes.OFF:
-                    log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
-
             if self.menu_open:
+                was_hidden = True
+                _sync_mapper()
                 if menu_combo:
                     self._close_menu()
                 elif pad is not None:
@@ -87,11 +107,16 @@ class InputMixin:
                 continue
 
             if menu_combo:
+                was_hidden = True
+                _sync_mapper()
                 self._open_menu()
+                _sync_mapper()
                 time.sleep(INPUT_LOOP_FAST)
                 continue
 
             if self.web_mode:
+                was_hidden = True
+                _sync_mapper()
                 # Website on screen: Back (View) or the recall hotkey returns to the launcher;
                 # everything else drives the page through the controller layer (pad.js).
                 if self.recall.consume():
@@ -122,6 +147,7 @@ class InputMixin:
                 continue
 
             if self.hidden:
+                was_hidden = True
                 if self.recall.consume():
                     self._restore()
                 elif now >= next_watch:
@@ -130,38 +156,78 @@ class InputMixin:
                         self._cover_step(now)   # Steam game with GameNow left behind it
                     elif self.watch is not None and self.watch.poll():
                         self._restore()
-                if mapper is not None and pad is not None:
-                    self._apply_pad_actions(mapper.step(pad, dt, now))
-                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
+                _sync_mapper()
+                if self.hidden and mapper is not None and pad is not None:
+                    _step_mapper(pad, dt, now)
+                time.sleep(INPUT_LOOP_MOUSE if (self.hidden and mapper is not None) else INPUT_LOOP_HIDDEN)
                 continue
 
             if self._steam_ontop_deferred:
                 # A Steam time limit left GameNow lowered (#33). Recall brings it forward.
                 recall = self.recall.consume()
+                stepped = False
                 if recall or now >= next_watch:
                     next_watch = now + WATCH_EVERY
                     self._steam_ontop_step(now, recall)
-            if (self._steam_ontop_deferred and self._steam_covered) or hold_input:
-                # Until GameNow is positively in front, controller input belongs to the window
-                # in front. Afterwards, nothing reaches the page until every button is let go,
-                # so the press that dismissed a prompt can't also pick Retry.
-                hold_input = bool(buttons) or (self._steam_ontop_deferred and self._steam_covered)
-                if mapper is not None and pad is not None:
-                    # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
-                    self._apply_pad_actions(mapper.step(pad, dt, now))
-                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_FAST)
-                continue
-            self.recall.consume()  # discard presses while already visible
-            if self._capture is not None:
-                self._capture_step(buttons, now)
+                    stepped = True
+                if self.hidden:
+                    was_hidden = True
+                    _sync_mapper()
+                    time.sleep(INPUT_LOOP_FAST)
+                    continue
+                if self._steam_ontop_deferred:
+                    # Refresh coverage every tick so a foreground change between watch polls
+                    # cannot leak controller input to GameNow; the same observation feeds
+                    # post-exit blank settling (any prompt or unreadable sample resets it).
+                    # A foreground the watch step just rejected stays rejected for this whole
+                    # frame, even if the per-frame read happens to see GameNow again.
+                    # The page veto is kept apart from `_steam_covered`, which must follow the
+                    # CURRENT foreground (it decides whether the mapper may drive the app).
+                    frame_veto = stepped and self._steam_covered
+                    self._steam_covered = not self._deferred_observe()
+
+            _sync_mapper()
+
+            if getattr(self, "_activating", False):
+                was_hidden = True
                 time.sleep(INPUT_LOOP_FAST)
                 continue
+
             if self.launching is not None:
+                was_hidden = True
                 if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
                     self._launch_step(now, cancel=True)
                 elif now >= next_watch:
                     next_watch = now + WATCH_EVERY
                     self._launch_step(now, cancel=False)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
+            if was_hidden:
+                # Consume the first launcher transition sample completely (including release
+                # taps such as View/LB/RB held in hidden, website, menu, splash or prep states)
+                # and stay blocked until all controls are neutral.
+                was_hidden = False
+                hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
+                if self._controls_game() and mapper is not None and pad is not None:
+                    _step_mapper(pad, dt, now)
+                time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
+                continue
+
+            if (self._steam_ontop_deferred and self._steam_covered) or hold_input or frame_veto:
+                # Until GameNow is positively in front, controller input belongs to the window
+                # in front. Afterwards, nothing reaches the page until every control is neutral,
+                # so the press or release that dismissed a prompt can't also act in GameNow.
+                hold_input = ((not navinput.is_neutral(pad)) or frame_veto
+                              or (self._steam_ontop_deferred and self._steam_covered))
+                if self._controls_game() and mapper is not None and pad is not None:
+                    # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
+                    _step_mapper(pad, dt, now)
+                time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
+                continue
+            self.recall.consume()  # discard presses while already visible
+            if self._capture is not None:
+                self._capture_step(buttons, now)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
             if nav_input == "start":
@@ -170,7 +236,9 @@ class InputMixin:
                 self._emit(nav_input)
             time.sleep(INPUT_LOOP_FAST)
         if mapper is not None:
-            self._apply_pad_actions(mapper.release())
+            released = mapper.release()
+            if not map_hold:
+                self._apply_pad_actions(released)
 
     def _capture_step(self, buttons: int, now: float) -> None:
         """Recording new quick menu buttons: wait for every button to be let go (the A press

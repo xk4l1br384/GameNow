@@ -5,6 +5,7 @@ from __future__ import annotations
 from .. import (
     config,
     griddb,
+    launcher,
     padmodes,
     sections,
 )
@@ -216,11 +217,10 @@ class CardsMixin:
                             "controller navigation.",
              "color": "#0078d4"},
             {"id": "action:youtubetv", "kind": "action", "name": "YouTube",
-             "subtitle": "TV interface" if self.settings["youtube_tv"] else "Website",
+             "subtitle": self._youtube_card_subtitle(),
              "kicker": "Setting", "glyph": "\u25B6",
-             "description": "TV interface: YouTube's big-screen layout, made for a controller "
-                            "(opens in Microsoft Edge). Website: the regular YouTube site inside "
-                            "GameNow. GameNow uses the website by itself if Edge is missing.",
+             "description": "Choose how YouTube opens: TV interface in Microsoft Edge, the regular "
+                            "website inside GameNow, or optional VacuumTube launched fullscreen.",
              "color": "#ff0000"},
             {"id": "action:systems", "kind": "action", "name": "Emulator shelves",
              "subtitle": "On" if self.settings["system_shelves"] else "Off", "kicker": "Setting",
@@ -254,3 +254,12 @@ class CardsMixin:
              "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
              "description": "Closes GameNow.", "color": "#ff4d6d"},
         ]
+
+    def _youtube_card_subtitle(self) -> str:
+        player = self.settings.get("youtube_player", "edge_tv")
+        if player == "vacuumtube":
+            ok, _, _ = launcher.validate_vacuumtube_path(self.settings.get("youtube_vacuumtube_path", ""))
+            return "VacuumTube" if ok else "VacuumTube (not set up)"
+        if player == "website":
+            return "Website"
+        return "TV interface"

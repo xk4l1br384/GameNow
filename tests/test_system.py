@@ -108,3 +108,111 @@ class DockBottomTests(unittest.TestCase):
         self.assertEqual(system.dock_bottom(1920,1080)[2],921)
         self.assertEqual(system.dock_bottom(3840,2160)[2],1843)
 
+
+class OwnPidsTests(unittest.TestCase):
+    ME = 500
+    ME_EXE = r"C:\Program Files\GameNow\GameNow.exe"
+    WV_EXE = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe"
+
+    def test_includes_host_webview2_tree_and_frozen_bootloader_parent(self):
+        parent = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": 100.0}
+        procs = [
+            {"pid": 401, "ppid": 400, "name": "sibling.exe", "exe": r"C:\Other\sibling.exe", "create_time": 101.0},
+            {"pid": 510, "ppid": 500, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 102.0},
+            {"pid": 511, "ppid": 510, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 103.0},
+            {"pid": 512, "ppid": 511, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 104.0},
+        ]
+        found = system.own_pids_from(self.ME, self.ME_EXE, 101.0, parent, procs, frozen=True)
+        self.assertEqual(found, {400, 500, 510, 511, 512})
+
+    def test_parent_and_child_strict_vs_conservative_protection(self):
+        foreign = {"pid": 300, "name": "explorer.exe", "exe": r"C:\Windows\explorer.exe", "create_time": 50.0}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, foreign, (), frozen=True), {self.ME})
+        same_exe = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": 100.0}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, same_exe, (), frozen=False), {self.ME})
+        # Strict mode (foreground authority) rejects unreadable parent path and missing timestamps.
+        unreadable = {"pid": 400, "name": "GameNow.exe", "exe": "", "create_time": 100.0}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, unreadable, (), frozen=True, strict=True), {self.ME})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, unreadable, (), frozen=True, strict=False), {400, self.ME})
+        missing_ts_parent = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": None}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, missing_ts_parent, (), frozen=True, strict=True), {self.ME})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, missing_ts_parent, (), frozen=True, strict=False), {400, self.ME})
+        reused = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": 105.0}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, reused, (), frozen=True), {self.ME})
+        # Strict mode also excludes WebView2 children whose creation time is unknown,
+        # while conservative Close protection (strict=False) retains them.
+        wv_unknown_ts = [
+            {"pid": 510, "ppid": self.ME, "name": "msedgewebview2.exe", "create_time": None},
+            {"pid": 511, "ppid": self.ME, "name": "msedgewebview2.exe", "create_time": 102.0},
+        ]
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, None, wv_unknown_ts, strict=True), {self.ME, 511})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, None, wv_unknown_ts, strict=False), {self.ME, 510, 511})
+
+    def test_pid_matches_and_kill_tree_require_positive_identity(self):
+        from unittest import mock
+        import psutil
+        self.assertFalse(system.pid_matches(0, 100.0))
+        self.assertFalse(system.pid_matches(900, None))
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", side_effect=psutil.AccessDenied(900)):
+            self.assertFalse(system.pid_matches(900, 100.0))
+        reused_proc = mock.Mock(create_time=mock.Mock(return_value=200.0), status=mock.Mock(return_value="running"),
+                                name=mock.Mock(return_value="other.exe"))
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", return_value=reused_proc), \
+                mock.patch.object(system, "own_pids", return_value={self.ME}):
+            self.assertFalse(system.pid_matches(900, 100.0))
+            self.assertFalse(system.kill_tree(900, started_at=100.0))
+            reused_proc.kill.assert_not_called()
+
+    def test_force_foreground_skips_alt_and_restore_when_already_front(self):
+        from unittest import mock
+        u32 = mock.Mock()
+        u32.GetForegroundWindow.return_value = 77
+        u32.IsIconic.return_value = False
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "_u32", return_value=u32), \
+                mock.patch.object(system, "tap") as tap:
+            system.force_foreground(77)
+        tap.assert_not_called()
+        u32.ShowWindow.assert_not_called()
+        u32.SetForegroundWindow.assert_not_called()
+
+    def test_excludes_launched_apps_their_webview2_steam_edge_and_source_python(self):
+        procs = [
+            # Launched VacuumTube Electron app and its own renderer/GPU children
+            {"pid": 600, "ppid": 500, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube\VacuumTube.exe", "create_time": 110.0},
+            {"pid": 601, "ppid": 600, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube\VacuumTube.exe", "create_time": 111.0},
+            # Launched local game hosting its own WebView2 (must NOT be reached by filter-after)
+            {"pid": 700, "ppid": 500, "name": "GameLauncher.exe", "exe": r"C:\Games\Launcher.exe", "create_time": 110.0},
+            {"pid": 701, "ppid": 700, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 112.0},
+            # Cold-started Steam + game grandchild
+            {"pid": 800, "ppid": 500, "name": "steam.exe", "exe": r"C:\Steam\steam.exe", "create_time": 110.0},
+            {"pid": 801, "ppid": 800, "name": "Hades.exe", "exe": r"C:\Steam\Hades.exe", "create_time": 115.0},
+            # Edge TV window
+            {"pid": 900, "ppid": 500, "name": "msedge.exe", "exe": r"C:\Edge\msedge.exe", "create_time": 110.0},
+            # Source run child python.exe
+            {"pid": 950, "ppid": 500, "name": "python.exe", "exe": r"C:\Tools\python.exe", "create_time": 110.0},
+            # GameNow's own WebView2
+            {"pid": 510, "ppid": 500, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 102.0},
+            # Stale ppid orphan created BEFORE its supposed parent (PID reuse)
+            {"pid": 960, "ppid": 510, "name": "msedgewebview2.exe", "exe": self.WV_EXE, "create_time": 90.0},
+        ]
+        found = system.own_pids_from(self.ME, self.ME_EXE, 101.0, None, procs, frozen=False)
+        self.assertEqual(found, {500, 510})
+
+    def test_cycle_and_max_nodes_bound_and_psutil_error_fallback(self):
+        from unittest import mock
+        procs = [
+            {"pid": 501, "ppid": 500, "name": "msedgewebview2.exe", "create_time": 10.0},
+            {"pid": 502, "ppid": 501, "name": "msedgewebview2.exe", "create_time": 11.0},
+            {"pid": 503, "ppid": 502, "name": "msedgewebview2.exe", "create_time": 12.0},
+            {"pid": 501, "ppid": 503, "name": "msedgewebview2.exe", "create_time": 10.0},
+        ]
+        found = system.own_pids_from(500, self.ME_EXE, 9.0, None, procs, max_nodes=3)
+        self.assertEqual(len(found), 3)
+        self.assertIn(500, found)
+
+        with mock.patch("psutil.Process", side_effect=RuntimeError("boom")):
+            self.assertEqual(system.own_pids(), {system.os.getpid()})
+

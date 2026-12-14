@@ -157,6 +157,7 @@
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
+      { id: 'action:youtubetv', kind: 'action', name: 'YouTube', subtitle: ytState.player === 'vacuumtube' ? (ytState.pathOk ? 'VacuumTube' : 'VacuumTube (not set up)') : ytState.player === 'website' ? 'Website' : 'TV interface', description: 'Choose how YouTube opens: TV interface in Microsoft Edge, the regular website inside GameNow, or an optional local VacuumTube install.', kicker: 'Setting', glyph: 'TV', color: '#ff0033' },
       { id: 'action:mouse', kind: 'action', name: 'Controller as mouse', subtitle: mouse.stick === 'right' ? 'Right stick · ' + MOUSE.speed[mouse.speed] : 'Left stick · ' + MOUSE.speed[mouse.speed], description: 'How the controller drives the mouse in apps set to Mouse.', kicker: 'Setting', glyph: '\u2316', color: '#26a69a',
         mouse: Object.keys(MOUSE).map((key) => ({ key, label: MOUSE_LABELS[key], value: MOUSE[key][mouse[key]] })) },
       { id: 'action:plex', kind: 'action', name: 'Plex', subtitle: plexLinked ? 'Linked · Living Room' : 'Not linked', description: 'Shows your Plex Continue Watching on Home.', kicker: 'Setting', glyph: '\u25B6', color: '#e5a00d' },
@@ -221,10 +222,38 @@
 
   const ok = (v) => Promise.resolve(v);
   let prismVolume=10, prismMuted=false;
+  const ytState = { player: 'edge_tv', pathOk: false, detected: true };
+  const ytPayload = (extra) => ({
+    open: 'youtubeplayer',
+    player: ytState.player,
+    pathStatus: ytState.pathOk ? 'ok' : 'unset',
+    reason: ytState.pathOk ? 'ok' : 'unset',
+    exeName: ytState.pathOk ? 'VacuumTube.exe' : '',
+    detected: ytState.detected,
+    refresh: false,
+    ...(extra || {}),
+  });
   window.pywebview = {
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:youtubetv') return ok(ytPayload());
+        if (id.startsWith('action:youtube-player:')) {
+          const mode = id.slice('action:youtube-player:'.length);
+          if (['edge_tv', 'website', 'vacuumtube'].includes(mode)) ytState.player = mode;
+          return ok(ytPayload({ refresh: true }));
+        }
+        if (id === 'action:youtube-vacuumtube-browse' || id === 'action:youtube-vacuumtube-detect') {
+          ytState.pathOk = true;
+          ytState.player = 'vacuumtube';
+          return ok(ytPayload({ refresh: true, message: 'VacuumTube saved.' }));
+        }
+        if (id === 'action:youtube-open-browser' || id.startsWith('action:youtube-open-browser:')) {
+          return ok({ message: 'YouTube website preview.', refresh: false });
+        }
+        if (id === 'action:youtube-recovery-dismiss' || id.startsWith('action:youtube-recovery-dismiss:')) {
+          return ok({ refresh: false });
+        }
         if (id.startsWith('pod:')) return ok({ message: 'Sample episode: playback is not available in the preview.', refresh: false });
         if (id === 'action:podcasts-shows') return ok({ open: 'podcasts', view: 'shows', title: 'All podcasts', items: [
           { id: 'pods:f1', kind: 'podshow', name: 'Checkpoint Radio', subtitle: '12 episodes', icon: PODCASTS.items[0].icon },

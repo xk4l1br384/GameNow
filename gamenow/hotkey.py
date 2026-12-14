@@ -26,6 +26,10 @@ class RecallHotkey:
         if win.IS_WINDOWS:
             threading.Thread(target=self._loop, daemon=True).start()
 
+    def request(self) -> None:
+        """Ask the input loop to bring GameNow back (same signal as the hotkey)."""
+        self._pressed.set()
+
     def consume(self) -> bool:
         if self._pressed.is_set():
             self._pressed.clear()
