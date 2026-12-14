@@ -108,6 +108,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_covered = False   # ...and GameNow is not known to be in front
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
+        self._youtube_recovery: str | None = None   # originating item id for explicit browser fallback
+        self._launch_token: int = 0
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False

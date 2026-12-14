@@ -157,9 +157,22 @@ class LibraryMixin:
         elif tile.kind == config.STORE:
             subtitle, description, kicker = "App", f"Opens the {tile.name} app.", "App"
         elif tile.kind == config.TV:
-            subtitle, description, kicker = ("TV app", "The TV version, in Microsoft Edge. Your "
-                                             "controller works as a remote; the quick menu closes it.",
-                                             "TV app")
+            if tile.id == "stock-youtube" and self.settings.get("youtube_player") == "vacuumtube":
+                subtitle, description, kicker = (
+                    "VacuumTube",
+                    "YouTube in VacuumTube (fullscreen, native controller).",
+                    "App",
+                )
+            elif tile.id == "stock-youtube" and self.settings.get("youtube_player") == "website":
+                subtitle, description, kicker = (
+                    "Website",
+                    "The regular YouTube website inside GameNow.",
+                    "Website",
+                )
+            else:
+                subtitle, description, kicker = ("TV app", "The TV version, in Microsoft Edge. Your "
+                                                 "controller works as a remote; the quick menu closes it.",
+                                                 "TV app")
         elif tile.kind == config.URI:
             subtitle, description, kicker = "Epic Games", "Starts through the Epic Games Launcher.", "Epic Games"
         elif tile.id.startswith("gog-"):
@@ -260,6 +273,8 @@ class LibraryMixin:
             state.set_category(tile.id, "" if nxt == default else nxt)
             message = ""
         elif action == "padmode":
+            if self._is_vacuumtube_tile(tile):
+                return {"ok": True, "message": "VacuumTube uses the controller directly.", "refresh": False}
             state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
             message = ""
         elif action == "coop":

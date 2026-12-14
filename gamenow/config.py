@@ -164,6 +164,8 @@ DEFAULT_SETTINGS = {
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
     "web_in_edge": False,
     "youtube_tv": True,        # YouTube opens its TV interface (Edge); off: the regular site      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
+    "youtube_player": "edge_tv",        # "edge_tv", "website" or "vacuumtube"
+    "youtube_vacuumtube_path": "",      # validated local VacuumTube.exe path when youtube_player == "vacuumtube"
     "podcast_volume": 80,      # the podcast player's own volume (0-100); not Windows' volume
     "system_shelves": True,    # a Home shelf per emulator system (RetroArch) instead of Your Games
     # Accessibility
@@ -181,6 +183,8 @@ DEFAULT_SETTINGS = {
     "action_order": {},        # section -> action ids in the order the player arranged them
 }
 APPEARANCE_CHOICES = {"accent":["prism","ocean","violet","ember","jade"],"glow":["balanced","soft","vivid","off"],"bg_intensity":["normal","subtle","vivid"],"art_fit":["fill","fit"]}
+YOUTUBE_PLAYERS = ("edge_tv", "website", "vacuumtube")
+YOUTUBE_PATH_MAX = 1024
 TILE_SIZES = ("small", "large")
 # Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
 THEMES = ("obsidian", "light")
@@ -224,6 +228,18 @@ def settings_from(data) -> dict:
                  "high_contrast", "reduce_motion", "swap_ab", "auto_import_games"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
+    player = stored.get("youtube_player")
+    if player in YOUTUBE_PLAYERS:
+        settings["youtube_player"] = player
+    else:
+        settings["youtube_player"] = "edge_tv" if settings["youtube_tv"] else "website"
+    if settings["youtube_player"] == "edge_tv":
+        settings["youtube_tv"] = True
+    elif settings["youtube_player"] == "website":
+        settings["youtube_tv"] = False
+    vt_path = stored.get("youtube_vacuumtube_path")
+    if isinstance(vt_path, str) and len(vt_path) <= YOUTUBE_PATH_MAX and "\x00" not in vt_path:
+        settings["youtube_vacuumtube_path"] = vt_path
     if isinstance(stored.get("mouse"), dict):
         from .padmodes import mouse_prefs   # padmodes imports win only; no cycle with config
         settings["mouse"] = mouse_prefs(stored["mouse"])

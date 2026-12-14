@@ -183,6 +183,145 @@ EDGE_CANDIDATES = (
 )
 TV_PROFILE = config.APP_DIR / "edge-tv"
 WEB_PROFILES = config.APP_DIR / "edge-apps"   # one Edge profile per website item
+VACUUMTUBE_EXE_NAME = "vacuumtube.exe"
+VACUUMTUBE_ARGS = ("--fullscreen",)
+VACUUMTUBE_CANDIDATES = (r"%LOCALAPPDATA%\Programs\VacuumTube\VacuumTube.exe",)
+
+
+def program_command(path: str, extra_args: tuple[str, ...] = ()) -> list[str]:
+    """Build an explicit process argv list (never a shell command string)."""
+    return [path, *extra_args]
+
+
+def _is_remote_prefix(path: str) -> bool:
+    return path.startswith(("\\\\", "//"))
+
+
+def validate_vacuumtube_path(
+    raw: str,
+    *,
+    is_file: Callable[[str], bool] = os.path.isfile,
+    is_dir: Callable[[str], bool] = os.path.isdir,
+    drive_type: Callable[[str], int | None] | None = None,
+    realpath: Callable[[str], str] = os.path.realpath,
+    is_windows: bool | None = None,
+) -> tuple[bool, str, str]:
+    """Validate an optional local VacuumTube.exe path.
+
+    Returns `(ok, reason_code, expanded_path)`. Reason codes never embed the path.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return False, "unset", ""
+    if len(raw) > config.YOUTUBE_PATH_MAX or any(ord(c) < 32 for c in raw) or '"' in raw or "'" in raw or "://" in raw:
+        return False, "invalid", ""
+    cleaned = raw.strip()
+    if _is_remote_prefix(cleaned):
+        return False, "remote", ""
+    win_mode = win.IS_WINDOWS if is_windows is None else bool(is_windows)
+    expanded = ntpath.expandvars(cleaned) if win_mode else os.path.expandvars(cleaned)
+    if "%" in expanded or any(ord(c) < 32 for c in expanded):
+        return False, "invalid", ""
+    if _is_remote_prefix(expanded):
+        return False, "remote", ""
+    dt_fn = drive_type
+    if win_mode:
+        if (len(expanded) < 3 or not expanded[0].isascii() or not expanded[0].isalpha()
+                or expanded[1] != ":" or expanded[2] not in ("\\", "/") or ":" in expanded[2:]):
+            return False, "invalid", ""
+        if ntpath.basename(expanded).lower() != VACUUMTUBE_EXE_NAME:
+            return False, "wrong_exe", ""
+        if dt_fn is None:
+            from . import system
+            dt_fn = system.drive_type
+        if dt_fn(expanded) in (0, 1, 4):
+            return False, "remote", ""
+    else:
+        if not expanded.startswith("/") or ":" in expanded:
+            return False, "invalid", ""
+        if os.path.basename(expanded).lower() != VACUUMTUBE_EXE_NAME:
+            return False, "wrong_exe", ""
+    if is_dir(expanded):
+        return False, "not_file", ""
+    if not is_file(expanded):
+        return False, "missing", ""
+    resolved = realpath(expanded)
+    if _is_remote_prefix(resolved):
+        return False, "remote", ""
+    if win_mode:
+        if dt_fn is not None and dt_fn(resolved) in (0, 1, 4):
+            return False, "remote", ""
+        if not ntpath.basename(resolved).lower().endswith(".exe"):
+            return False, "wrong_exe", ""
+    else:
+        if ":" in resolved:
+            return False, "invalid", ""
+        if not os.path.basename(resolved).lower().endswith(".exe"):
+            return False, "wrong_exe", ""
+    return True, "ok", expanded
+
+
+def vacuumtube_probe(
+    launched_pid: int,
+    exe_path: str,
+    processes: Callable[[], Iterable[dict]] = _psutil_processes,
+    pid_state: Callable[[int], bool | None] | None = None,
+    clock: Callable[[], float] = time.time,
+    interval: float = PROGRAM_SCAN_INTERVAL,
+) -> Callable[[], bool]:
+    """Probe for VacuumTube: running while `launched_pid` is still alive or any running
+    process matches `exe_path` exactly (covers single-instance quit when already open)."""
+    from . import system
+    target = _norm(exe_path)
+    if pid_state is None:
+        started_at = system.process_started_at(launched_pid) if launched_pid else None
+        check_pid = lambda pid: system.pid_state(pid, started_at=started_at) is True
+    else:
+        check_pid = lambda pid: pid_state(pid) is True
+    cache: dict = {"at": None, "value": False}
+
+    def probe() -> bool:
+        now = clock()
+        if cache["at"] is not None and now - cache["at"] < interval:
+            return cache["value"]
+        value = bool(launched_pid and check_pid(launched_pid))
+        if not value:
+            for info in processes():
+                exe = info.get("exe")
+                if exe and _norm(exe) == target:
+                    value = True
+                    break
+        cache["at"] = now
+        cache["value"] = value
+        return value
+
+    probe.launched_pid = launched_pid
+    return probe
+
+
+def launch_vacuumtube(path: str) -> tuple[Callable[[], bool], float]:
+    """Start VacuumTube fullscreen with a fixed argument list (no shell)."""
+    ok, reason, resolved = validate_vacuumtube_path(path)
+    if not ok:
+        raise ValueError(reason)
+    proc = subprocess.Popen(
+        program_command(resolved, VACUUMTUBE_ARGS),
+        cwd=os.path.dirname(resolved) or None,
+        env=win.child_env(),
+        shell=False,
+    )
+    return vacuumtube_probe(proc.pid, resolved), 20.0
+
+
+def detect_vacuumtube_path(
+    candidates: tuple[str, ...] = VACUUMTUBE_CANDIDATES,
+    validator: Callable[[str], tuple[bool, str, str]] = validate_vacuumtube_path,
+) -> str:
+    """Return the first valid installed VacuumTube.exe path, or ''."""
+    for candidate in candidates:
+        ok, _, resolved = validator(candidate)
+        if ok:
+            return resolved
+    return ""
 
 
 def web_profile(tile: config.Tile) -> Path:

@@ -4,6 +4,7 @@
   const OSK = window.GN_OSK;
   const SEARCH = window.GN_SEARCH;
   const PICK = window.GN_PICK;
+  const YOUTUBE = window.GN_YOUTUBE;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -589,6 +590,8 @@
         if (r.open === 'podcasts') return openPodList(r);
         if (r.open === 'podsetup') return openPodSetup(r);
         if (r.failed) return launchFailed(r.failed);
+        if (r.youtubeSetup) return openYoutubeSetup(r.youtubeSetup);
+        if (r.open === 'youtubeplayer') return openYoutubePlayer(r);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
@@ -1487,7 +1490,7 @@
   // launchFailed(null) closes that prompt (a Steam game that started late, issue #33).
   function launchFailed(f) {
     if (!f) {
-      if (modal && modal.launchFailed) closeModal();
+      if (modal && (modal.launchFailed || modal.kind === 'youtubesetup')) closeModal();
       return;
     }
     splash(null);
@@ -1496,8 +1499,133 @@
     modal.launchFailed = true;
   }
 
+  function closeYoutubeReturn(origin) {
+    closeModal();
+    if (origin && data) {
+      st = focusItem(origin);
+      render();
+    }
+  }
+
+  function openYoutubeSetup(info) {
+    splash(null);
+    const origin = (info && info.id) || 'stock-youtube';
+    modal = { kind: 'youtubesetup', info: info || {}, origin, choice: 0, busy: false, seq: 0 };
+    renderModal();
+  }
+
+  function renderYoutubeSetup() {
+    const reason = modal.info && modal.info.reason;
+    const choices = YOUTUBE.setupChoices();
+    const rows = choices.map((c, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(c.label)}</span></button>`
+    ).join('');
+    return `<h3>${esc(YOUTUBE.failureTitle(reason))}</h3><p>${esc(YOUTUBE.failureMessage(reason))}</p>` +
+      `<div class="options">${rows}</div>`;
+  }
+
+  function handleYoutubeSetup(name) {
+    const choices = YOUTUBE.setupChoices();
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(choices.length - 1, modal.choice + 1);
+    else if (name === 'b') return closeYoutubeReturn(modal.origin);
+    else if (name === 'a') {
+      if (modal.busy) return;
+      const picked = choices[modal.choice];
+      if (!picked || picked.id === 'back') return closeYoutubeReturn(modal.origin);
+      const origin = modal.origin;
+      if (picked.id === 'setup') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        return bridge().activate('action:youtubetv').then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          if (r && r.open === 'youtubeplayer') return openYoutubePlayer(r, origin);
+          closeYoutubeReturn(origin);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      if (picked.id === 'browser') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        return bridge().activate('action:youtube-open-browser').then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          closeModal();
+          if (r && r.message) toast(r.message);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      return;
+    } else return;
+    renderModal();
+  }
+
+  function openYoutubePlayer(info, returnTo) {
+    modal = {
+      kind: 'youtubeplayer', info: info || {}, choice: 0, error: (info && info.error) || '',
+      returnTo: returnTo || null, busy: false, seq: 0,
+    };
+    renderModal();
+  }
+
+  function renderYoutubePlayer() {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    const rows = entries.map((en, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`
+    ).join('');
+    const note = modal.error
+      ? `<p class="combo-note">${esc(modal.error)}</p>`
+      : `<p class="combo-note">${esc(YOUTUBE.playerNote(modal.info))}</p>`;
+    return `<h3>YouTube player</h3><p>Choose how YouTube opens from Media &amp; Apps.</p>` +
+      `<div class="options">${rows}</div>${note}`;
+  }
+
+  function handleYoutubePlayer(name) {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(entries.length - 1, modal.choice + 1);
+    else if (name === 'b') {
+      const backTo = modal.returnTo;
+      return backTo ? closeYoutubeReturn(backTo) : closeModal();
+    } else if (name === 'a') {
+      if (modal.busy) return;
+      const en = entries[modal.choice];
+      if (!en || !en.id) {
+        const backTo = modal.returnTo;
+        return backTo ? closeYoutubeReturn(backTo) : closeModal();
+      }
+      modal.busy = true;
+      const cur = modal;
+      const seq = ++modal.seq;
+      return bridge().activate(en.id).then((r) => {
+        if (modal !== cur || modal.seq !== seq) return;
+        modal.busy = false;
+        if (r && r.open === 'youtubeplayer') {
+          const count = YOUTUBE.playerEntries(r).length;
+          modal.info = r;
+          modal.choice = Math.min(modal.choice, Math.max(0, count - 1));
+          modal.error = r.error || '';
+          renderModal();
+          if (r.message) toast(r.message);
+          load();
+        } else {
+          const backTo = modal.returnTo;
+          if (backTo) closeYoutubeReturn(backTo); else closeModal();
+          if (r && r.message) toast(r.message);
+          load();
+        }
+      }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+    } else return;
+    renderModal();
+  }
+
   // Back from an app: reload, then select the tile it was started from.
   function restored(id) {
+    if (modal && modal.kind === 'youtubesetup') {
+      modal = null;
+      $('modal').classList.add('hidden');
+    }
     return load().then(() => {
       if (!data || modal) return;
       st = focusItem(id);
@@ -2646,6 +2774,7 @@
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
+    if (modal.kind === 'youtubesetup' || modal.kind === 'youtubeplayer') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Back']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
       const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
@@ -2696,6 +2825,10 @@
         `only the essentials. Choose what to do. Details are in gamenow.log.</p><div class="options">` +
         safeEntries().map((en, i) => `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
           `<span>${esc(en.label)}</span></button>`).join('') + `</div>`;
+    } else if (modal.kind === 'youtubesetup') {
+      body = renderYoutubeSetup();
+    } else if (modal.kind === 'youtubeplayer') {
+      body = renderYoutubePlayer();
     } else if (modal.kind === 'stats') {
       body = renderStats();
     } else if (modal.kind === 'storage') {
@@ -2760,6 +2893,8 @@
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
+        if (modal.kind === 'youtubesetup') return handleYoutubeSetup('a');
+        if (modal.kind === 'youtubeplayer') return handleYoutubePlayer('a');
         if (modal.kind === 'podcasts' || modal.kind === 'podsetup') {
           modal.index = modal.choice;
           return modal.kind === 'podcasts' ? handlePodList('a') : handlePodSetup('a');
@@ -2787,6 +2922,8 @@
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
+    if (modal.kind === 'youtubesetup') return handleYoutubeSetup(name);
+    if (modal.kind === 'youtubeplayer') return handleYoutubePlayer(name);
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
@@ -3077,6 +3214,7 @@
     isCovered: () => Boolean(coveredName),
     captured,
     launchFailed,
+    youtubeSetup: openYoutubeSetup,
     restored,
     plexLinked,
     remoteText,

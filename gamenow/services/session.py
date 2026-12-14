@@ -58,8 +58,15 @@ class SessionMixin:
                 return resolved
             tile = resolved
         if tile.kind == config.TV:
-            reason = ("" if self.settings["youtube_tv"] and launcher.edge_path() is not None
-                      else "set to the website" if not self.settings["youtube_tv"] else "Edge not found")
+            if tile.id == "stock-youtube" and self.settings.get("youtube_player") == "vacuumtube":
+                return self._activate_vacuumtube(item_id, tile)
+            use_edge_tv = (
+                self.settings.get("youtube_player", "edge_tv") == "edge_tv"
+                if tile.id == "stock-youtube"
+                else self.settings["youtube_tv"]
+            )
+            reason = ("" if use_edge_tv and launcher.edge_path() is not None
+                      else "set to the website" if not use_edge_tv else "Edge not found")
             if reason:
                 # The TV interface needs Edge (it identifies as a TV browser); the regular site
                 # works in GameNow's own window with controller navigation.
@@ -103,6 +110,112 @@ class SessionMixin:
         if self.hidden or self.web_mode:
             return "running"
         return "idle"
+
+    def _is_vacuumtube_tile(self, tile: config.Tile | None) -> bool:
+        """True for the stock YouTube tile when configured for or running VacuumTube."""
+        return (tile is not None and tile.id == "stock-youtube"
+                and (tile.kind == config.PROGRAM or self.settings.get("youtube_player") == "vacuumtube"))
+
+    def _local_pids(self, tile: config.Tile) -> list[int]:
+        if self._is_vacuumtube_tile(tile):
+            return launcher.running_pids(tile)
+        return launcher.handoff_pids(tile, self._launch_wall)
+
+    def _youtube_player_status(self) -> dict:
+        raw = self.settings.get("youtube_vacuumtube_path", "")
+        ok, reason, _ = launcher.validate_vacuumtube_path(raw)
+        path_status = "ok" if ok else ("unset" if reason == "unset" else "missing")
+        exe_name = "VacuumTube.exe" if ok or raw.strip() else ""
+        return {
+            "open": "youtubeplayer",
+            "player": self.settings.get("youtube_player", "edge_tv"),
+            "pathStatus": path_status,
+            "reason": reason,
+            "exeName": exe_name,
+            "detected": bool(launcher.detect_vacuumtube_path()),
+            "refresh": False,
+        }
+
+    def _activate_vacuumtube(self, item_id: str, tile: config.Tile) -> dict:
+        ok, reason, valid_path = launcher.validate_vacuumtube_path(
+            self.settings.get("youtube_vacuumtube_path", "")
+        )
+        if not ok:
+            log.write(f"youtube: VacuumTube unavailable ({reason})")
+            self._youtube_recovery = item_id
+            return {"youtubeSetup": {"id": item_id, "reason": reason}, "refresh": False}
+        vt_tile = config.Tile(kind=config.PROGRAM, name=tile.name, target=valid_path,
+                              color=tile.color, id=tile.id)
+        try:
+            pids = launcher.running_pids(vt_tile)
+            match = next(((h, p) for h, p, _ in system.top_windows() if p in pids), None) if pids else None
+        except Exception as exc:
+            log.write(f"youtube: could not check running VacuumTube ({type(exc).__name__})")
+            match = None
+        if match is not None:
+            hwnd, owner_pid = match
+            started_at = system.process_started_at(owner_pid)
+            self.watch = launcher.RunWatch(launcher.vacuumtube_probe(owner_pid, valid_path), 5.0)
+            self.active_tile = vt_tile
+            self._upd_track_game(vt_tile, seen=True)
+            self._mark_recent(vt_tile)
+            system.allow_any_foreground()
+            self._start_splash(vt_tile)
+            self._youtube_recovery = None
+            self._launch_token += 1
+            token = self._launch_token
+            threading.Timer(
+                0.05, self._focus_running_local, args=(token, vt_tile, hwnd, owner_pid, started_at)
+            ).start()
+            return {"splash": vt_tile.name, "refresh": False}
+        system.allow_any_foreground()
+        try:
+            is_running, timeout = launcher.launch_vacuumtube(valid_path)
+        except (OSError, ValueError) as exc:
+            code = str(exc) if isinstance(exc, ValueError) and str(exc) in (
+                "unset", "invalid", "remote", "wrong_exe", "not_file", "missing"
+            ) else "launch_failed"
+            log.write(f"youtube: VacuumTube launch failed ({code}, {type(exc).__name__})")
+            self._youtube_recovery = item_id
+            return {"youtubeSetup": {"id": item_id, "reason": code}, "refresh": False}
+        log.write(f"launching '{vt_tile.name}' (vacuumtube), controller mode {self._pad_mode(vt_tile)}")
+        self.watch = launcher.RunWatch(is_running, timeout)
+        self.active_tile = vt_tile
+        self._upd_track_game(vt_tile)
+        self._mark_recent(vt_tile)
+        self._start_splash(vt_tile)
+        self._youtube_recovery = None
+        self._local_launch_diag(vt_tile, is_running)
+        return {"splash": vt_tile.name, "refresh": False}
+
+    def _focus_running_local(self, token: int, tile: config.Tile, hwnd: int,
+                             owner_pid: int, started_at: float | None) -> None:
+        if self._shutdown.is_set() or self.launching is not tile or self._launch_token != token:
+            return
+        if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
+            return
+        if started_at is not None and system.pid_state(owner_pid, started_at=started_at) is not True:
+            return
+        system.force_foreground(hwnd)
+
+    def _vacuumtube_early_failure(self, tile: config.Tile, reason: str) -> None:
+        in_front = self._gamenow_in_front()
+        self.watch = None
+        self.active_tile = None
+        self.launching = None
+        if in_front:
+            origin = self._focus_after or tile.id
+            self._youtube_recovery = origin
+            self._reset_steam_splash_order()
+            payload = {"id": origin, "reason": reason}
+            self._run_js(
+                "window.gn && window.gn.splash(null); "
+                f"window.gn && window.gn.youtubeSetup && window.gn.youtubeSetup({json.dumps(payload)})"
+            )
+        else:
+            self._steam_ontop_deferred = True
+            self._steam_covered = True
+            self._run_js("window.gn && window.gn.splash(null)")
 
     def _failure(self, item_id: str, tile: config.Tile, message: str) -> dict:
         """What the page needs for its Retry / Back prompt."""
@@ -238,7 +351,7 @@ class SessionMixin:
                 return False
             try:
                 pids = (launcher.running_pids(tile) if tile.kind == config.STEAM
-                        else launcher.handoff_pids(tile, self._launch_wall))
+                        else self._local_pids(tile))
                 if pid not in pids:
                     self._steam_front_candidate = None
                     return False
@@ -276,6 +389,10 @@ class SessionMixin:
         stopped = watch.poll()   # sampled once per tick (#42)
         if stopped and not watch.seen:
             tile = self.launching
+            if self._is_vacuumtube_tile(tile):
+                log.write("youtube: VacuumTube did not start within the time limit")
+                self._vacuumtube_early_failure(tile, "timeout")
+                return
             name = tile.name if tile else "The app"
             log.write(f"launch: '{name}' did not start within the time limit")
             self.watch = None
@@ -344,7 +461,7 @@ class SessionMixin:
         in a row. `game_pids` lists the game's processes; it is asked once per new window."""
         hwnd, pid, _ = system.foreground()
         candidate = (hwnd, pid) if hwnd and pid and pid not in self._pids() else None
-        if candidate != self._steam_front_candidate:
+        if candidate != self._steam_front_candidate or getattr(self, "_front_identity_failed", False):
             self._steam_front_candidate = candidate
             self._steam_front_since = None
             self._steam_front_matched = False
@@ -386,6 +503,10 @@ class SessionMixin:
         limit is still in RunWatch's exit grace then: that waits for the normal return."""
         self._local_watch_diag(watch, stopped)
         if stopped:
+            if self._is_vacuumtube_tile(tile):
+                log.write("youtube: VacuumTube exited before a window was confirmed")
+                self._vacuumtube_early_failure(tile, "early_exit")
+                return
             # It ran and closed before a window of its own came forward: nothing to step
             # aside for. Back to the library, with the tile selected.
             log.write(f"launch: '{tile.name}' closed before its window was confirmed; returning to GameNow")
@@ -400,7 +521,7 @@ class SessionMixin:
             self._local_underneath(tile)
             return
         if watch.running:
-            found = self._stable_game_window(now, lambda: launcher.handoff_pids(tile, self._launch_wall))
+            found = self._stable_game_window(now, lambda: self._local_pids(tile))
             self._local_front_diag(watch)
             if found is not None:
                 self._cover_game(tile, found[0], found[1], now)
@@ -518,7 +639,7 @@ class SessionMixin:
         try:
             alive = system.pid_alive(pid) if pid else None
             readable = system.exe_readable(pid) if pid else None
-            count = len(launcher.handoff_pids(tile, self._launch_wall))
+            count = len(self._local_pids(tile))
         except Exception:   # noqa: BLE001
             alive = readable = count = None
         log.write(f"launch: local time limit at {watch.age:.1f}s: seen {_yn(watch.seen)}, running "
@@ -540,7 +661,12 @@ class SessionMixin:
         if not self._gamenow_in_front():
             return
         try:
-            hwnd = system.main_window(launcher.handoff_pids(tile, self._launch_wall))
+            pids = self._local_pids(tile)
+            if self._is_vacuumtube_tile(tile):
+                pid_set = set(pids)
+                hwnd = next((h for h, p, _ in system.top_windows() if p in pid_set), 0)
+            else:
+                hwnd = system.main_window(pids)
         except Exception:   # noqa: BLE001 (unknown: keep waiting; the time limit still applies)
             self._local_diag_once("nudge", "launch: nudge skipped; could not list the game's processes")
             return
@@ -566,6 +692,7 @@ class SessionMixin:
         always-on-top, below the game and without focus. When the game closes, Windows then
         shows GameNow rather than the desktop."""
         self.launching = None
+        self._youtube_recovery = None
         if self._shutdown.is_set():
             return
         try:
@@ -778,7 +905,7 @@ class SessionMixin:
         return pids
 
     def _pad_mode(self, tile: config.Tile | None) -> str:
-        if tile is None:
+        if tile is None or self._is_vacuumtube_tile(tile):
             return padmodes.OFF
         mode = self.item_state.pad_mode(tile.id)
         if mode:
@@ -939,11 +1066,14 @@ class SessionMixin:
                 log.write(f"could not close website window: {exc}")
         log.write("closed website")
         started, self._web_started = self._web_started, None
+        focus, self._focus_after = self._focus_after, None
         if started is not None:
             self._record_play(started[0], time.monotonic() - started[1])
         if self._plex_token_for_web:   # back from Plex: its progress has changed
             self._plex_token_for_web = None
             self._plex_wake.set()
+        if focus and not self._shutdown.is_set():
+            self._run_js(f"window.gn && window.gn.restored && window.gn.restored({json.dumps(focus)})")
 
     def _on_web_closed(self) -> None:
         """The website window closed some other way (Alt+F4): bring the launcher back."""

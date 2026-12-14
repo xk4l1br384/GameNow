@@ -165,7 +165,7 @@ class QuickMenuMixin:
                           {"id": "media", "arg": "next", "label": "Next", "icon": "\u23ED"},
                           {"id": "media", "arg": "prev", "label": "Previous", "icon": "\u23EE"},
                       ]})
-        if self.hidden and self.active_tile is not None:
+        if self.hidden and self.active_tile is not None and not self._is_vacuumtube_tile(self.active_tile):
             mode = self._pad_mode(self.active_tile)
             items.append({"id": "mode", "label": "Controller as", "icon": "\U0001F3AE",
                           "value": padmodes.MODE_LABELS[mode],
@@ -350,7 +350,7 @@ class QuickMenuMixin:
             return {}
         if action == "mode":
             tile = self.active_tile
-            if tile is not None:
+            if tile is not None and not self._is_vacuumtube_tile(tile):
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}

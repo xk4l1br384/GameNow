@@ -328,8 +328,9 @@ class UpdatesMixin:
     def _upd_track_game(self, tile: config.Tile, seen: bool = False) -> None:
         """Called whenever GameNow starts an item (or switches to one already running: seen)."""
         if getattr(self, "_upd_enabled", False):
+            key = (tile.id, tile.kind, tile.target.lower())
             with self._upd_lock:
-                self._upd_games[tile.id] = _Tracked(tile, time.monotonic(), seen=seen)
+                self._upd_games[key] = _Tracked(tile, time.monotonic(), seen=seen)
 
     def _upd_busy(self) -> str:
         """Why the update must not restart GameNow yet ("" when nothing is in the way): GameNow
