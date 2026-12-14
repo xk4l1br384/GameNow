@@ -456,6 +456,25 @@ class QuickMenuTests(unittest.TestCase):
         self.assertNotIn("kill", items)
         self.assertEqual(self.api._menu_close_tokens, fresh)
 
+    def test_refresh_stalled_before_target_resolution_cannot_erase_a_newer_generations_tokens(self):
+        self.api.menu_open = True
+        self.api._menu_gen = 4
+        fresh = {"fresh-close": ("close", {"kind": "window", "hwnd": 77, "pid": 900}),
+                 "fresh-kill": ("kill", {"kind": "window", "hwnd": 77, "pid": 900})}
+
+        def stalled_window_listing():
+            # The old request is paused in an earlier step while the menu is retired and reopened.
+            self.api._menu_gen = 5
+            self.api._menu_close_tokens = dict(fresh)
+            return []
+        with mock.patch.object(self.api, "_switch_items", side_effect=stalled_window_listing), \
+                mock.patch.object(self.api, "_resolve_menu_close_target",
+                                  return_value={"kind": "window", "hwnd": 77, "pid": 900,
+                                                "label": "App", "started_at": 100.0}):
+            items = self._items()
+        self.assertNotIn("close", items)
+        self.assertEqual(self.api._menu_close_tokens, fresh)
+
     def test_concurrent_close_and_kill_and_refresh_before_delivery_dispatch_at_most_once(self):
         import threading
         from gamenow.services import quickmenu

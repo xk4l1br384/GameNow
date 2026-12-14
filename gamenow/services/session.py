@@ -429,33 +429,48 @@ class SessionMixin:
         except Exception:   # noqa: BLE001
             return False
 
-    def _deferred_observe(self, now: float) -> bool:
+    def _deferred_observe(self, now: float | None = None) -> bool:
         """Per-frame foreground observation while deferred (between watch polls).
 
-        Feeds the same post-exit blank-settling state as the watch tick: any nonblank or
-        unreadable sample clears the blank interval, and a blank observed while a return is
-        pending starts it at observation time. Returns True only when GameNow is positively
-        in front (the caller blocks page input otherwise)."""
+        One foreground read decides both page-input coverage and post-exit blank settling, so a
+        prompt seen by that read can never be followed by an input frame that passes on a later,
+        different read. The blank interval is started here, at the moment a blank is observed
+        (the only place it starts; watch polls only verify it), and any nonblank or unreadable
+        sample clears it. Returns True only when GameNow is positively in front."""
         try:
-            fg_hwnd, _fg_pid, _ = system.foreground()
+            fg_hwnd, fg_pid, _ = system.foreground()
         except Exception:   # noqa: BLE001
             self._deferred_empty_since = None
             return False
-        if fg_hwnd != 0:
-            self._deferred_empty_since = None
-        elif getattr(self, "_deferred_return_pending", False) and self._deferred_empty_since is None:
-            self._deferred_empty_since = now
-        return self._gamenow_in_front()
+        if fg_hwnd == 0:
+            if getattr(self, "_deferred_return_pending", False) and self._deferred_empty_since is None:
+                self._deferred_empty_since = time.monotonic() if now is None else now
+            return False
+        self._deferred_empty_since = None
+        try:
+            if not self._is_gamenow_foreground(fg_hwnd, fg_pid):
+                return False
+            fg2_hwnd, fg2_pid, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            return False
+        return (fg2_hwnd, fg2_pid) == (fg_hwnd, fg_pid)
 
-    def _check_deferred_return(self, now: float, *, allow_shell_and_blank: bool,
-                               start_blank: bool = True) -> tuple[bool, int, bool]:
+    def _claim_deferred_return(self) -> bool:
+        """Atomically take the one pending deferred return (automatic or explicit, never both)."""
+        with self._deferred_return_lock:
+            if not self._deferred_return_pending:
+                return False
+            self._deferred_return_pending = False
+            return True
+
+    def _check_deferred_return(self, now: float, *, allow_shell_and_blank: bool) -> tuple[bool, int, bool]:
         """Validate whether GameNow may safely complete a deferred return.
 
         Resolves host window handles and any child/class identity BEFORE reconfirming the
         foreground pair and shutdown state so a prompt appearing during handle lookup cannot
-        be covered or lose focus. `start_blank=False` (the exit-detection tick, whose `now`
-        predates a possibly slow poll) never starts the blank interval, so settling time is
-        only counted from a blank observed after exit detection completed.
+        be covered or lose focus. The blank interval is never started here (only by the
+        per-frame `_deferred_observe`, at the time a blank is actually observed), so slow
+        polling or handle lookups can neither pre-charge nor backdate it.
         Returns `(safe, launcher_hwnd, gamenow_in_front)`.
         """
         launcher_hwnd = self._hwnd(LAUNCHER_TITLE)
@@ -472,9 +487,7 @@ class SessionMixin:
         if fg_hwnd == 0:
             if allow_shell_and_blank:
                 if getattr(self, "_deferred_empty_since", None) is None:
-                    if not start_blank:
-                        return False, 0, False
-                    self._deferred_empty_since = now
+                    return False, 0, False
                 if (now - self._deferred_empty_since) >= steamcover.BLANK_SETTLE:
                     try:
                         fg2_hwnd, fg2_pid, _ = system.foreground()
@@ -540,9 +553,8 @@ class SessionMixin:
             return
         what = "Steam game" if self.active_tile is None or self.active_tile.kind == config.STEAM else "game"
         if recall:
-            pending = bool(getattr(self, "_deferred_return_pending", False))
+            pending = self._claim_deferred_return()
             self.watch = self.active_tile = None
-            self._deferred_return_pending = False
             self._deferred_empty_since = None
             if pending:
                 # The game already ended (play recorded): finish the pending return once,
@@ -581,15 +593,15 @@ class SessionMixin:
                     self.watch = self.active_tile = None
                     self._deferred_empty_since = None
                     self._deferred_return_pending = True
-                    safe, launcher_hwnd, _ = self._check_deferred_return(
-                        now, allow_shell_and_blank=True, start_blank=False)
+                    safe, launcher_hwnd, _ = self._check_deferred_return(now, allow_shell_and_blank=True)
                     if not safe:
                         self._steam_covered = True
                         log.write(f"launch: {what} ended after the time limit while foreground is unsafe/uncertain; "
                                   "GameNow stays ready underneath")
                         return
                     # No file I/O between the final foreground check and the transition.
-                    self._deferred_return_pending = False
+                    if not self._claim_deferred_return():
+                        return   # an explicit return (Back to GameNow) already took it
                     self._restore(launcher_hwnd=launcher_hwnd)
                     log.write(f"launch: {what} ended after the time limit; returning to GameNow")
                     return
@@ -609,7 +621,8 @@ class SessionMixin:
             return
         if allow_shell_and_blank:
             # No file I/O between the final foreground check and the transition.
-            self._deferred_return_pending = False
+            if not self._claim_deferred_return():
+                return   # an explicit return (Back to GameNow) already took it
             self._restore(launcher_hwnd=launcher_hwnd)
             log.write("launch: deferred return settled; returning to GameNow")
             return

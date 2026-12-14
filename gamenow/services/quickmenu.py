@@ -138,6 +138,14 @@ class QuickMenuMixin:
         system.set_taskbar_visible(True)
         if not refocus:
             return
+        if getattr(self, "_steam_ontop_deferred", False):
+            # GameNow is deliberately lowered (a prompt or the app is in front): dismissing the
+            # menu never raises it. Only Back to GameNow / recall, or the verified automatic
+            # return, bring it forward. Give the previous window its input back.
+            target = self._menu_target[0]
+            if target and target != self._hwnd(LAUNCHER_TITLE):
+                system.force_foreground(target)
+            return
         if not self.hidden and not self.web_mode:
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
         elif self._menu_target[0]:
@@ -205,6 +213,13 @@ class QuickMenuMixin:
         return target["label"] if target is not None else None
 
     def menu_state(self) -> dict:
+        # Capture the generation first, before any blocking work, so a refresh that stalls
+        # (window listing, audio) can never mint into, or clear, a later generation.
+        with self._menu_state_lock():
+            gen_before = getattr(self, "_menu_gen", 0)
+            pending = getattr(self, "_menu_pending_close", None)
+            has_pending = pending is not None and pending[0] == gen_before
+            can_mint = getattr(self, "menu_open", False) and not self._is_shutting_down() and not has_pending
         items = []
         if self.hidden or self.web_mode or self._steam_ontop_deferred:
             items.append({"id": "home", "label": "Back to GameNow", "icon": "\u2302"})
@@ -240,11 +255,6 @@ class QuickMenuMixin:
         if switch:
             items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
                           "hint": "Another open app or game", "children": switch})
-        with self._menu_state_lock():
-            gen_before = getattr(self, "_menu_gen", 0)
-            pending = getattr(self, "_menu_pending_close", None)
-            has_pending = pending is not None and pending[0] == gen_before
-            can_mint = getattr(self, "menu_open", False) and not self._is_shutting_down() and not has_pending
         close_target = self._resolve_menu_close_target(gen=gen_before) if can_mint else None
         close_token = kill_token = ""
         with self._menu_state_lock():

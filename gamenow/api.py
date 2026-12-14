@@ -109,6 +109,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_covered = False   # ...and GameNow is not known to be in front
         self._deferred_return_pending = False   # seen local exit waiting for safe foreground/blank settle
         self._deferred_empty_since: float | None = None
+        self._deferred_return_lock = threading.Lock()   # one deferred return, automatic or explicit
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
         self._activate_lock = threading.Lock()

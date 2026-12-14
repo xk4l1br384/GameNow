@@ -718,18 +718,20 @@ class CoverSessionTests(unittest.TestCase):
         for now in (130.0, 134.25):
             clock[0] = now
             self.api._steam_ontop_step(now)
+            if self.api._steam_ontop_deferred:
+                self.api._deferred_observe(now)   # the input loop's per-frame observation
         # Pre-exit blank never pre-charges BLANK_SETTLE; GameNow waits 1.0s after the exit.
         self.assertTrue(self.api._steam_ontop_deferred)
         self.assertTrue(self.api._deferred_return_pending)
         self.assertFalse(self.api.window.on_top)
-        # The exit-detection tick (134.25) never starts the interval; the first blank seen
-        # afterwards (135.30) does, so the return needs a full second more.
+        # The exit-detection tick (134.25) never starts the interval; the per-frame observation
+        # after it does (134.25 here), so the return needs a full second from that blank.
+        self.assertEqual(self.api._deferred_empty_since, 134.25)
+        clock[0] = 135.0
+        self.api._steam_ontop_step(135.0)
+        self.assertTrue(self.api._steam_ontop_deferred)
         clock[0] = 135.30
         self.api._steam_ontop_step(135.30)
-        self.assertTrue(self.api._steam_ontop_deferred)
-        self.assertEqual(self.api._deferred_empty_since, 135.30)
-        clock[0] = 136.35
-        self.api._steam_ontop_step(136.35)
         self.api.window.hide.assert_not_called()
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertTrue(self.api.window.on_top)
@@ -1371,7 +1373,7 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.fg = (0, 0, "")
         with mock.patch.object(self.api, "_record_play") as rec:
             # Exit tick at t=10.0: records play once, starts post-exit blank timer, stays underneath.
-            self.api._steam_ontop_step(10.0)
+            self._step(10.0)
             self.assertEqual(rec.call_count, 1)
             self.assertTrue(self.api._steam_ontop_deferred)
             self.assertTrue(self.api._steam_covered)
@@ -1379,30 +1381,30 @@ class RealOwnershipFlowTests(unittest.TestCase):
             self.assertEqual(self.api._focus_after, "recent:stock-youtube")
             web_app.system.force_foreground.assert_not_called()
             # Before BLANK_SETTLE (1.0s): stays underneath with input blocked.
-            self.api._steam_ontop_step(10.25)
-            self.api._steam_ontop_step(10.95)
+            self._step(10.25)
+            self._step(10.95)
             self.assertTrue(self.api._steam_ontop_deferred)
             self.assertTrue(self.api._steam_covered)
             web_app.system.force_foreground.assert_not_called()
             # Prompt interrupts the blank window and resets blank settling.
             self.fg = (999, 8888, "Foreign Prompt")
             with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
-                self.api._steam_ontop_step(11.05)
+                self._step(11.05)
             self.assertIsNone(self.api._deferred_empty_since)
             self.assertTrue(self.api._steam_ontop_deferred)
             # Unreadable foreground also resets blank settling.
             self.fg = (0, 0, "")
-            self.api._steam_ontop_step(11.2)
+            self._step(11.2)
             with mock.patch.object(web_app.system, "foreground", side_effect=OSError("no desktop")):
-                self.api._steam_ontop_step(11.5)
+                self._step(11.5)
             self.assertIsNone(self.api._deferred_empty_since)
             # Continuous blank from 12.0 -> 12.9 stays underneath, 13.05 (>= 1.0s) restores once.
             self.fg = (0, 0, "")
-            self.api._steam_ontop_step(12.0)
-            self.api._steam_ontop_step(12.9)
+            self._step(12.0)
+            self._step(12.9)
             self.assertTrue(self.api._steam_ontop_deferred)
             web_app.system.force_foreground.assert_not_called()
-            self.api._steam_ontop_step(13.05)
+            self._step(13.05)
             self.assertFalse(self.api._steam_ontop_deferred)
             self.assertFalse(self.api._steam_covered)
             self.assertFalse(self.api._deferred_return_pending)
@@ -1431,6 +1433,12 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.assertTrue(self.api.window.on_top)
         web_app.system.force_foreground.assert_called_once_with(10)
 
+    def _step(self, now):
+        """One input-loop frame: the watch step, then the per-frame deferred observation."""
+        self.api._steam_ontop_step(now)
+        if self.api._steam_ontop_deferred:
+            self.api._deferred_observe(now)
+
     def _seen_local_exit(self, played=42.0):
         tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
         self.api.active_tile = tile
@@ -1452,8 +1460,9 @@ class RealOwnershipFlowTests(unittest.TestCase):
             self.assertTrue(self.api._deferred_return_pending)
             self.assertIsNone(self.api._deferred_empty_since)
             # The first blank observed AFTER exit detection starts the interval, not 10.0.
-            self.api._steam_ontop_step(11.26)
+            self.api._deferred_observe(11.26)
             self.assertEqual(self.api._deferred_empty_since, 11.26)
+            self.api._steam_ontop_step(11.27)
             web_app.system.force_foreground.assert_not_called()
             self.api._steam_ontop_step(12.2)
             web_app.system.force_foreground.assert_not_called()
@@ -1527,9 +1536,9 @@ class RealOwnershipFlowTests(unittest.TestCase):
             order.clear()
             self._seen_local_exit()
             self.fg = (0, 0, "")
-            self.api._steam_ontop_step(20.0)
-            self.api._steam_ontop_step(20.1)
-            self.api._steam_ontop_step(21.2)
+            self._step(20.0)
+            self._step(20.1)
+            self._step(21.2)
             self.assertLess(order.index("force"), order.index("log"))
             # Never-seen exit: selection is announced before the log line.
             order.clear()
@@ -1553,6 +1562,86 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.assertIsNone(self.api._focus_after)
         web_app.system.force_foreground.assert_called_once_with(10)
         self.assertEqual(sum('restored("recent:stock-youtube")' in call for call in self.js), 1)
+
+    def test_prompt_seen_by_the_only_read_blocks_the_press_even_if_later_reads_show_gamenow(self):
+        from gamenow import win
+        self._seen_local_exit()
+        # A deferred local watch is still running and GameNow is in front between watch polls.
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        script = []
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        def press_a_over_a_flickering_prompt():
+            script[:] = [(999, 8888, "Foreign Prompt")]   # the single read this frame sees a prompt
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(0, 0, 0), win.Pad(0, 0, 0), win.Pad(0, 0, 0),
+                                      press_a_over_a_flickering_prompt,
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # still held after GameNow is back
+                                      win.Pad(0, 0, 0),
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # a fresh press is delivered
+                                      win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, ["a"])
+
+    def test_watch_tick_with_slow_lookup_never_backdates_the_blank_interval(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.fg = (999, 8888, "Foreign Prompt")
+        real_hwnd = self.api._hwnd
+
+        def slow_lookup(title):
+            self.fg = (0, 0, "")    # the prompt goes away while the lookup is slow
+            return real_hwnd(title)
+        self.api._hwnd = slow_lookup
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(0.256)
+        self.assertIsNone(self.api._deferred_empty_since)   # the tick did not start it
+        self.api._deferred_observe(1.5)                     # first blank actually observed
+        self.api._steam_ontop_step(1.52)
+        web_app.system.force_foreground.assert_not_called()
+        self.api._steam_ontop_step(2.5)
+        web_app.system.force_foreground.assert_called_once_with(10)
+
+    def test_dismissing_the_menu_while_deferred_does_not_raise_gamenow_over_a_prompt(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api.menu_open = True
+        self.api._inline_menu = False
+        self.api.menu = mock.Mock()
+        self.api._menu_target = (999, 8888, "Foreign Prompt", )
+        with mock.patch.object(self.api, "_menu_js"), \
+                mock.patch.object(web_app.system, "set_taskbar_visible"):
+            self.api._menu_do("dismiss")
+        web_app.system.force_foreground.assert_called_once_with(999)   # the prompt keeps its input
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertEqual([c for c in self.js if "restored(" in c], [])
+
+    def test_explicit_home_and_automatic_return_restore_once(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.fg = (0, 0, "")
+        self.api._deferred_empty_since = 1.0
+        real_check = self.api._check_deferred_return
+        restores = []
+
+        def check_then_home(now, **kw):
+            result = real_check(now, **kw)
+            # Back to GameNow lands while the automatic path is between its check and its restore.
+            self.api._steam_ontop_step(now, recall=True)
+            return result
+        with mock.patch.object(self.api, "_check_deferred_return", side_effect=check_then_home), \
+                mock.patch.object(self.api, "_restore", side_effect=lambda **_k: restores.append(1)):
+            self.api._steam_ontop_step(2.5)
+        self.assertEqual(len(restores), 1)
+        self.assertFalse(self.api._deferred_return_pending)
 
     def test_deferred_exit_respects_prompt_appearing_inside_host_windows_of_lookup(self):
         tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")

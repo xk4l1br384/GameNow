@@ -161,7 +161,7 @@ class InputMixin:
                     # Refresh coverage every tick so a foreground change between watch polls
                     # cannot leak controller input to GameNow; the same observation feeds
                     # post-exit blank settling (any prompt or unreadable sample resets it).
-                    self._steam_covered = not self._deferred_observe(time.monotonic())
+                    self._steam_covered = not self._deferred_observe()
 
             _sync_mapper()
 
