@@ -171,7 +171,7 @@ its own profile in `%APPDATA%\GameNow\edge-tv`. It runs in keyboard mode. Close 
 menu. **Settings → YouTube** switches between the TV interface and the regular website (inside
 GameNow, with controller navigation); GameNow also uses the website when Edge is not installed.
 
-**Home.** The first section is a dashboard of shelves; up/down moves between them:
+**Home.** The first section is a dashboard of shelves, one at a time under a large hero, with a line naming the next shelf; up/down moves between them:
 **Jump Back In** (your five most recently played games and apps: Steam's own history plus launches
 from GameNow, ending with **Surprise me** and **All Games**, which opens the Games tab), **Favorites**,
 then **Movies & TV**, **Music** and **Apps**. Before anything has been played, **Your Games** takes Jump

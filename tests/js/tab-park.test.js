@@ -163,3 +163,22 @@ test('the tab-switch render path has no forced reflow before the new tab is buil
     assert.match(css, new RegExp(`@keyframes ${name} `));
   }
 });
+
+test('Home sizes its one shelf above the fold from the tallest shelf, without re-measuring on a tab switch', () => {
+  const block = slice('    // Home shows one shelf above the fold', '    const track = box.querySelector');
+  const run = vm.runInContext(`(function (st, fresh, box, shelfElements) {\n${block}\n})`, context());
+  const tall = (h) => ({ get offsetHeight() { reads += 1; return h; } });
+  let reads = 0;
+  const box = new Element('shelves');
+  run({ section: 'home' }, true, box, [tall(280), tall(312)]);
+  assert.equal(box.style.getPropertyValue('--front-shelf-h'), '312px');
+  reads = 0;
+  run({ section: 'home' }, false, box, [tall(280), tall(312)]);
+  assert.equal(reads, 0, 'parked shelves put back: no layout read');
+  box.style.removeProperty('--front-shelf-h');   // the window changed size
+  run({ section: 'home' }, false, box, [tall(300)]);
+  assert.equal(box.style.getPropertyValue('--front-shelf-h'), '300px');
+  const media = new Element('shelves');
+  run({ section: 'media' }, true, media, [tall(280)]);
+  assert.equal(media.style.getPropertyValue('--front-shelf-h'), '', 'Media keeps its own layout');
+});

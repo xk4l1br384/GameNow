@@ -780,6 +780,50 @@ body[data-text="larger"] .stage.home .hero { flex-basis: calc(392 * var(--px)); 
   width: 94%; height: auto; transform: translate(-50%, -50%); }
 body[data-theme="light"] .hero-icon.stock-brand { background: #151d2a; border-radius: var(--r-3); }
 body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2px solid #fff; }
+/* Home (Option B look, D-77). Media keeps the layout above. One main shelf sits above the fold
+   with a quiet cue naming the next shelf; the hero takes the remaining height, so it shrinks with
+   larger text or a short window instead of clipping. --front-shelf-h is the tallest shelf,
+   measured by app.js; the fallback is a typical shelf at normal text size. */
+.stage.front { --front-cue-h: calc(var(--fs-meta) * 1.5 + var(--s-2)); }
+.stage.front .hero, body[data-text="larger"] .stage.front .hero { flex: 1 1 0; align-items: flex-end; padding-bottom: var(--s-2); }
+.stage.front .hero-body { position: relative; padding-bottom: 0; }
+.stage.front .row-panel { flex: 0 0 auto; }
+.stage.front .shelves { flex: 0 0 calc(var(--s-2) + var(--front-shelf-h, calc(300 * var(--px))) + var(--front-cue-h)); }
+.stage.front .shelves-view { bottom: var(--front-cue-h); -webkit-mask-image: none; mask-image: none; }
+.stage.front .shelf-cue.down {
+  display: block; position: absolute; left: var(--margin-x); right: var(--s-8); bottom: 0;
+  height: var(--front-cue-h); line-height: var(--front-cue-h); pointer-events: none;
+  font-size: var(--fs-meta); font-weight: 600; letter-spacing: .02em; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stage.front .shelf-cue.down.off { visibility: hidden; }
+/* A soft dark pool behind the hero text, so a title stays readable over bright artwork. */
+.stage.front .hero::before {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 70%; height: 100%; pointer-events: none;
+  background: radial-gradient(80% 70% at 0% 100%, rgba(9, 13, 20, .55), transparent 72%);
+}
+body[data-theme="light"] .stage.front .hero::before, body[data-contrast="high"] .stage.front .hero::before { display: none; }
+/* The header stays readable when the artwork behind it is bright. */
+body.home-front:not([data-theme="light"]) .bg-scrim {
+  background: linear-gradient(180deg, rgba(9, 13, 20, .55) 0, transparent 18%),
+              linear-gradient(90deg, rgba(9, 13, 20, .7) 0, rgba(9, 13, 20, .25) 45%, transparent 70%),
+              linear-gradient(0deg, var(--bg) 0, transparent 52%);
+}
+/* Bright brand logos (Plex) sit in a dark vignette rather than straight on the artwork. */
+body:not([data-theme="light"]):not([data-contrast="high"]) .stage.front .hero-icon.stock-brand {
+  background: radial-gradient(closest-side, rgba(10, 13, 20, .72), rgba(10, 13, 20, .35) 70%, transparent);
+}
+/* Smoked-glass icon and action cards (Surprise me, All Games, program icons, initials) on the
+   dark theme: a slate tile with a faint glow in the item's colour instead of a flat fill. Light
+   and high contrast keep their own tiles. */
+body:not([data-theme="light"]):not([data-contrast="high"]) .stage.front .card .art:is(.icon, .action, .glyph-art) {
+  background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 16%, #181f2c), #181f2c 75%);
+  border: 1px solid var(--line); color: var(--text-2);
+}
+body:not([data-theme="light"]):not([data-contrast="high"]) .stage.front .card.focus .art:is(.icon, .action, .glyph-art) {
+  background: radial-gradient(80% 90% at 50% 45%, color-mix(in srgb, var(--c) 26%, #1d2636), #1d2636 75%);
+  color: var(--text);
+}
 /* Six sections still fit at television scaling. Use less tab padding, not smaller text. */
 .tabs .tab { padding-inline: var(--s-2); }
 

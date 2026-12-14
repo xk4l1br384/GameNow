@@ -21,6 +21,7 @@
     syncgames: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
     restorehidden: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
     scanfolder: '<path d="M3 7V5h6l2 2h10v12H3z"/><circle cx="11" cy="12" r="2.5"/><path d="m13 14 3 3"/>',
+    'nav:games': '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
     pick: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/><circle cx="8.5" cy="15.5" r="1.3"/>',
     art: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5.5-5.5L5 20"/>',
     size: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 13v3h3M16 11V8h-3M8 16l3.5-3.5M16 8l-3.5 3.5"/>',
@@ -781,6 +782,9 @@
     $('stage').classList.toggle('games', st.section === 'games');
     $('stage').classList.toggle('home', NAV.isShelfSection(st.section));
     $('stage').classList.toggle('media', st.section === 'media');
+    // Home only (not Media): one main row above the fold, a taller hero and a next-shelf cue.
+    $('stage').classList.toggle('front', st.section === 'home');
+    document.body.classList.toggle('home-front', st.section === 'home');
   }
 
 
@@ -1260,6 +1264,14 @@
       focused.classList.add('focus');
       focused.classList.toggle('moving', st.moving);
     }
+    // Home shows one shelf above the fold: its area is sized to the tallest shelf. Measured only
+    // when the shelves are rebuilt or the window changed size; a tab switch that puts the parked
+    // shelves back keeps the value, so it adds no layout read (#35).
+    if (st.section === 'home' && (fresh || !box.style.getPropertyValue('--front-shelf-h'))) {
+      const tallest = shelfElements.reduce((h, el) => Math.max(h, el.offsetHeight || 0), 0);
+      const value = tallest ? tallest + 'px' : '';
+      if (value && box.style.getPropertyValue('--front-shelf-h') !== value) box.style.setProperty('--front-shelf-h', value);
+    }
     const track = box.querySelector('.shelf-track');
     track.classList.toggle('instant', reducedMotion() || entered || (fresh && box.dataset.shown !== '1'));
     const transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
@@ -1415,6 +1427,7 @@
       // Parked tabs were laid out for the old size; let them rebuild when next shown.
       parkedRows.clear();
       parkedShelves.clear();
+      $('shelves').style.removeProperty('--front-shelf-h');
       if (NAV.isShelfSection(st.section)) {
         if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
         focusedShelfCard = null;
