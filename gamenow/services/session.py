@@ -1071,7 +1071,7 @@ class SessionMixin:
         if cover.awaiting_manual_return:
             # GameNow can be activated explicitly with Recall, or selected in Windows.
             # Never raise it above a game or prompt merely because the wait expired.
-            if self._gamenow_in_front():
+            if self._gamenow_in_front(include_menu=False):   # the closing Quick Menu is not GameNow
                 self._restore()
             return
         if not cover.ended:
@@ -1105,7 +1105,7 @@ class SessionMixin:
                 return
         fg_hwnd, fg_pid, _ = system.foreground()
         fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
-        verified_own = {fg_pid} if self._is_gamenow_foreground(fg_hwnd, fg_pid) else set()
+        verified_own = {fg_pid} if self._is_gamenow_foreground(fg_hwnd, fg_pid, include_menu=False) else set()
         safe, reason = steamcover.focus_decision(fg_hwnd, fg_pid, fg_class, verified_own, cover, now)
         if safe:
             log.write(f"launch: returning to GameNow ({reason})")

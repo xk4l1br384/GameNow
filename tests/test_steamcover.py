@@ -1662,6 +1662,69 @@ class RealOwnershipFlowTests(unittest.TestCase):
                                       win.Pad(0, 0, 0)])
         self.assertEqual(emitted, ["a"])
 
+    def _local_game_in_keys_mode(self):
+        """A deferred local watch whose controller mode maps to the keyboard."""
+        from gamenow import padmodes
+        self._seen_local_exit()
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        patcher = mock.patch.object(self.api, "_pad_mode", return_value=padmodes.KEYS)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        applied = []
+        self.api._apply_pad_actions = lambda actions: applied.extend(actions) if actions else None
+        return applied
+
+    def test_rejected_watch_frame_never_lets_the_mapper_drive_gamenow(self):
+        from gamenow import win
+        applied = self._local_game_in_keys_mode()
+        self.fg = (10, self.me_pid, "GameNow")
+        script = [(999, 8888, "Foreign Prompt")]   # the watch tick's first read sees the prompt
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(win.BUTTON["a"], 0, 0), win.Pad(win.BUTTON["a"], 0, 0),
+                                      win.Pad(0, 0, 0), win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, [])
+        self.assertEqual(applied, [])   # Enter/clicks must not reach GameNow, which is in front
+
+    def test_button_held_through_menu_dismissal_is_not_a_fresh_press_for_the_app(self):
+        from gamenow import win
+        applied = self._local_game_in_keys_mode()
+        self.fg = (999, 8888, "Foreign Prompt")     # focus went back to the prompt
+        self.api.menu_open = True
+
+        def menu_dismissed():
+            self.api.menu_open = False
+            return win.Pad(win.BUTTON["b"], 0, 0)
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([win.Pad(win.BUTTON["b"], 0, 0), win.Pad(win.BUTTON["b"], 0, 0),
+                            menu_dismissed, win.Pad(win.BUTTON["b"], 0, 0),
+                            win.Pad(win.BUTTON["b"], 0, 0), win.Pad(0, 0, 0)])
+        self.assertEqual(applied, [])   # no Escape to the prompt for the B that closed the menu
+        # A fresh B press after everything is neutral reaches the app as usual.
+        applied.clear()
+        self.api._shutdown.clear()
+        self.api.menu_open = False
+        self._run_loop([win.Pad(0, 0, 0), win.Pad(win.BUTTON["b"], 0, 0), win.Pad(0, 0, 0)])
+        self.assertTrue(applied)
+
+    def test_cover_wait_for_manual_return_ignores_the_closing_native_menu(self):
+        from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE
+        self.api.menu = mock.Mock()
+        self.api._hwnd = lambda title: {LAUNCHER_TITLE: 10, MENU_TITLE: 11}[title]
+        self.api._cover = mock.Mock(awaiting_manual_return=True, ended=True)
+        self.fg = (11, self.me_pid, "GameNow Quick Menu")
+        with mock.patch.object(self.api, "_restore") as restore:
+            self.api._cover_step(1.0)
+            restore.assert_not_called()
+            self.fg = (10, self.me_pid, "GameNow")
+            self.api._cover_step(2.0)
+            restore.assert_called_once()
+
     def test_closing_native_menu_is_never_proof_that_gamenow_may_return(self):
         from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE
         self._seen_local_exit()

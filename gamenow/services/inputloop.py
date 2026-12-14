@@ -41,9 +41,10 @@ class InputMixin:
         presence = navinput.PadPresence()
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
+        map_hold = False     # a mapper created over held buttons stays silent until neutral
         was_hidden = False
         def _sync_mapper() -> None:
-            nonlocal mapper, mapper_mode, mapper_prefs
+            nonlocal mapper, mapper_mode, mapper_prefs, map_hold
             want = (self._pad_mode(self.active_tile)
                     if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
             prefs = self.settings["mouse"]
@@ -52,13 +53,26 @@ class InputMixin:
                     self._apply_pad_actions(mapper.release())
                 mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
                 mapper_prefs = dict(prefs)
+                # Buttons already held when a mapper starts (the B that dismissed the menu, the A
+                # that chose Home) are not fresh presses for the app underneath.
+                map_hold = want != padmodes.OFF and pad is not None and not navinput.is_neutral(pad)
                 if want != padmodes.OFF:
                     log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
+
+        def _step_mapper(pad_, dt_, now_) -> None:
+            nonlocal map_hold
+            actions = mapper.step(pad_, dt_, now_)   # always step: its own state stays in step
+            if map_hold:
+                if navinput.is_neutral(pad_):
+                    map_hold = False
+                return
+            self._apply_pad_actions(actions)
 
         last = time.monotonic()
         while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
+            frame_veto = False   # a foreground rejected this frame blocks page input for the frame
             pad = controller.read()
             if pad is not None and self.settings["swap_ab"]:
                 pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
@@ -142,7 +156,7 @@ class InputMixin:
                         self._restore()
                 _sync_mapper()
                 if self.hidden and mapper is not None and pad is not None:
-                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                    _step_mapper(pad, dt, now)
                 time.sleep(INPUT_LOOP_MOUSE if (self.hidden and mapper is not None) else INPUT_LOOP_HIDDEN)
                 continue
 
@@ -165,8 +179,10 @@ class InputMixin:
                     # post-exit blank settling (any prompt or unreadable sample resets it).
                     # A foreground the watch step just rejected stays rejected for this whole
                     # frame, even if the per-frame read happens to see GameNow again.
-                    rejected = stepped and self._steam_covered
-                    self._steam_covered = rejected or not self._deferred_observe()
+                    # The page veto is kept apart from `_steam_covered`, which must follow the
+                    # CURRENT foreground (it decides whether the mapper may drive the app).
+                    frame_veto = stepped and self._steam_covered
+                    self._steam_covered = not self._deferred_observe()
 
             _sync_mapper()
 
@@ -192,18 +208,19 @@ class InputMixin:
                 was_hidden = False
                 hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
                 if self._controls_game() and mapper is not None and pad is not None:
-                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                    _step_mapper(pad, dt, now)
                 time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
                 continue
 
-            if (self._steam_ontop_deferred and self._steam_covered) or hold_input:
+            if (self._steam_ontop_deferred and self._steam_covered) or hold_input or frame_veto:
                 # Until GameNow is positively in front, controller input belongs to the window
                 # in front. Afterwards, nothing reaches the page until every control is neutral,
                 # so the press or release that dismissed a prompt can't also act in GameNow.
-                hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
+                hold_input = ((not navinput.is_neutral(pad)) or frame_veto
+                              or (self._steam_ontop_deferred and self._steam_covered))
                 if self._controls_game() and mapper is not None and pad is not None:
                     # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
-                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                    _step_mapper(pad, dt, now)
                 time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
                 continue
             self.recall.consume()  # discard presses while already visible
