@@ -125,15 +125,58 @@ class OwnPidsTests(unittest.TestCase):
         found = system.own_pids_from(self.ME, self.ME_EXE, 101.0, parent, procs, frozen=True)
         self.assertEqual(found, {400, 500, 510, 511, 512})
 
-    def test_parent_rules_exclude_foreign_or_non_frozen_and_fallback_name_when_unreadable(self):
+    def test_parent_and_child_strict_vs_conservative_protection(self):
         foreign = {"pid": 300, "name": "explorer.exe", "exe": r"C:\Windows\explorer.exe", "create_time": 50.0}
         self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, foreign, (), frozen=True), {self.ME})
         same_exe = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": 100.0}
         self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, same_exe, (), frozen=False), {self.ME})
+        # Strict mode (foreground authority) rejects unreadable parent path and missing timestamps.
         unreadable = {"pid": 400, "name": "GameNow.exe", "exe": "", "create_time": 100.0}
-        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, unreadable, (), frozen=True), {400, self.ME})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, unreadable, (), frozen=True, strict=True), {self.ME})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, unreadable, (), frozen=True, strict=False), {400, self.ME})
+        missing_ts_parent = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": None}
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, missing_ts_parent, (), frozen=True, strict=True), {self.ME})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, missing_ts_parent, (), frozen=True, strict=False), {400, self.ME})
         reused = {"pid": 400, "name": "GameNow.exe", "exe": self.ME_EXE, "create_time": 105.0}
         self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, reused, (), frozen=True), {self.ME})
+        # Strict mode also excludes WebView2 children whose creation time is unknown,
+        # while conservative Close protection (strict=False) retains them.
+        wv_unknown_ts = [
+            {"pid": 510, "ppid": self.ME, "name": "msedgewebview2.exe", "create_time": None},
+            {"pid": 511, "ppid": self.ME, "name": "msedgewebview2.exe", "create_time": 102.0},
+        ]
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, None, wv_unknown_ts, strict=True), {self.ME, 511})
+        self.assertEqual(system.own_pids_from(self.ME, self.ME_EXE, 101.0, None, wv_unknown_ts, strict=False), {self.ME, 510, 511})
+
+    def test_pid_matches_and_kill_tree_require_positive_identity(self):
+        from unittest import mock
+        import psutil
+        self.assertFalse(system.pid_matches(0, 100.0))
+        self.assertFalse(system.pid_matches(900, None))
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", side_effect=psutil.AccessDenied(900)):
+            self.assertFalse(system.pid_matches(900, 100.0))
+        reused_proc = mock.Mock(create_time=mock.Mock(return_value=200.0), status=mock.Mock(return_value="running"),
+                                name=mock.Mock(return_value="other.exe"))
+        with mock.patch.object(psutil, "pid_exists", return_value=True), \
+                mock.patch.object(psutil, "Process", return_value=reused_proc), \
+                mock.patch.object(system, "own_pids", return_value={self.ME}):
+            self.assertFalse(system.pid_matches(900, 100.0))
+            self.assertFalse(system.kill_tree(900, started_at=100.0))
+            reused_proc.kill.assert_not_called()
+
+    def test_force_foreground_skips_alt_and_restore_when_already_front(self):
+        from unittest import mock
+        u32 = mock.Mock()
+        u32.GetForegroundWindow.return_value = 77
+        u32.IsIconic.return_value = False
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "_u32", return_value=u32), \
+                mock.patch.object(system, "tap") as tap:
+            system.force_foreground(77)
+        tap.assert_not_called()
+        u32.ShowWindow.assert_not_called()
+        u32.SetForegroundWindow.assert_not_called()
 
     def test_excludes_launched_apps_their_webview2_steam_edge_and_source_python(self):
         procs = [

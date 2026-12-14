@@ -134,7 +134,7 @@ def is_neutral(pad: win.Pad | None) -> bool:
     if pad is None:
         return True
     return (pad.buttons == 0
-            and max(abs(pad.lx), abs(pad.ly)) < STICK_THRESHOLD
+            and max(abs(pad.lx), abs(pad.ly), abs(pad.rx), abs(pad.ry)) < STICK_THRESHOLD
             and pad.lt < TRIGGER_OFF and pad.rt < TRIGGER_OFF)
 
 

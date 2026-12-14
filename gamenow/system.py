@@ -219,7 +219,7 @@ def _norm_exe(path: str | None) -> str:
     return ntpath.normcase(ntpath.normpath(cleaned))
 
 
-def own_pids_from(
+def own_pid_identities_from(
     me_pid: int,
     me_exe: str,
     me_created: float | None,
@@ -228,32 +228,42 @@ def own_pids_from(
     *,
     frozen: bool = False,
     max_nodes: int = 256,
-) -> set[int]:
-    """Build GameNow's own PID set from one process snapshot.
+    strict: bool = True,
+) -> dict[int, float | None]:
+    """Build GameNow's own PID -> creation-time map from one process snapshot.
 
     Includes `me_pid`, an unbroken WebView2 UI child tree (`msedgewebview2.exe`)
     ordered by creation time, and (in frozen builds only) the matching bootloader
     parent without descending into sibling processes.
+
+    When `strict=True` (foreground/input authority), requires positive exact-path
+    matching for the frozen parent and positive creation-time ordering for both
+    parent and children. When `strict=False` (conservative Close protection),
+    unreadable parent paths matching by basename and unreadable child creation
+    times are still protected from termination.
     """
     admitted: dict[int, float | None] = {me_pid: me_created}
-    result: set[int] = {me_pid}
+    result: dict[int, float | None] = {me_pid: me_created}
 
     if frozen and isinstance(parent_info, dict):
         ppid = parent_info.get("pid")
         if isinstance(ppid, int) and not isinstance(ppid, bool) and ppid > 0 and ppid != me_pid:
             p_created = parent_info.get("create_time")
-            order_ok = (p_created is None or me_created is None or p_created <= me_created)
+            if strict:
+                order_ok = p_created is not None and me_created is not None and p_created <= me_created
+            else:
+                order_ok = p_created is None or me_created is None or p_created <= me_created
             if order_ok:
                 norm_me = _norm_exe(me_exe)
                 norm_parent = _norm_exe(parent_info.get("exe"))
                 if norm_me and norm_parent:
                     if norm_parent == norm_me:
-                        result.add(ppid)
-                else:
+                        result[ppid] = p_created
+                elif not strict:
                     me_name = ntpath.basename(norm_me) if norm_me else ""
                     p_name = str(parent_info.get("name") or "").strip().lower()
                     if me_name and p_name and p_name == me_name:
-                        result.add(ppid)
+                        result[ppid] = p_created
 
     by_parent: dict[int, list[dict]] = {}
     for info in procs:
@@ -273,21 +283,43 @@ def own_pids_from(
             if cid in admitted or cid in result:
                 continue
             c_created = info.get("create_time")
-            if cur_created is not None and c_created is not None and c_created < cur_created:
+            if strict:
+                if cur_created is None or c_created is None or c_created < cur_created:
+                    continue
+            elif cur_created is not None and c_created is not None and c_created < cur_created:
                 continue
             cname = str(info.get("name") or "").strip().lower()
             if cname != _WEBVIEW2_EXE:
                 continue
             admitted[cid] = c_created
-            result.add(cid)
+            result[cid] = c_created
             queue.append((cid, c_created))
             if len(admitted) >= max_nodes:
                 break
     return result
 
 
-def own_pids() -> set[int]:
-    """GameNow's process, its one-file bootloader parent and its own WebView2 children."""
+def own_pids_from(
+    me_pid: int,
+    me_exe: str,
+    me_created: float | None,
+    parent_info: dict | None,
+    procs: Iterable[dict],
+    *,
+    frozen: bool = False,
+    max_nodes: int = 256,
+    strict: bool = True,
+) -> set[int]:
+    """Build GameNow's own PID set from one process snapshot."""
+    return set(own_pid_identities_from(
+        me_pid, me_exe, me_created, parent_info, procs,
+        frozen=frozen, max_nodes=max_nodes, strict=strict,
+    ))
+
+
+def own_pid_identities(*, include_unverified: bool = False) -> dict[int, float | None]:
+    """GameNow's process, its one-file bootloader parent and its own WebView2 children
+    mapped to their creation times."""
     me_pid = os.getpid()
     try:
         import psutil
@@ -320,17 +352,23 @@ def own_pids() -> set[int]:
         except Exception:
             parent_info = None
         procs: list[dict] = []
-        for proc in psutil.process_iter(["pid", "ppid", "name", "exe", "create_time"]):
+        for proc in psutil.process_iter(["pid", "ppid", "name", "create_time"]):
             try:
                 procs.append(dict(proc.info))
             except Exception:
                 continue
-        return own_pids_from(
+        return own_pid_identities_from(
             me_pid, me_exe, me_created, parent_info, procs,
             frozen=bool(getattr(sys, "frozen", False)),
+            strict=not include_unverified,
         )
     except Exception:
-        return {me_pid}
+        return {me_pid: None}
+
+
+def own_pids(*, include_unverified: bool = False) -> set[int]:
+    """GameNow's process, its one-file bootloader parent and its own WebView2 children."""
+    return set(own_pid_identities(include_unverified=include_unverified))
 
 
 def close_window(hwnd: int) -> None:
@@ -347,19 +385,53 @@ def pid_alive(pid: int) -> bool:
         return False
 
 
-def kill_tree(pid: int) -> None:
-    """End a process and everything it started."""
+def kill_tree(pid: int, *, started_at: float | None = None) -> bool:
+    """End a process and everything it started.
+
+    When `started_at` is provided, re-verifies the live Process handle's creation time
+    and protection status immediately before terminating to avoid PID-reuse races.
+    """
     try:
         import psutil
         proc = psutil.Process(pid)
-        procs = proc.children(recursive=True) + [proc]
-    except Exception:
-        return
-    for p in procs:
+        own = own_pids(include_unverified=True)
         try:
+            pname = proc.name()
+        except Exception:
+            pname = ""
+        if is_protected(pid, pname, own):
+            return False
+        if started_at is not None:
+            if proc.create_time() != started_at:
+                return False
+        children = proc.children(recursive=True)
+    except Exception:
+        return False
+    targets = []
+    for child in children:
+        try:
+            cpid = child.pid
+            cname = child.name()
+            if is_protected(cpid, cname, own):
+                continue
+            if started_at is not None:
+                try:
+                    if child.create_time() < started_at:
+                        continue
+                except Exception:
+                    pass
+            targets.append(child)
+        except Exception:
+            continue
+    targets.append(proc)
+    for p in targets:
+        try:
+            if started_at is not None and p is proc and p.create_time() != started_at:
+                continue
             p.kill()
         except Exception:
             pass
+    return True
 
 
 def windows_of(pid: int) -> list[int]:
@@ -535,6 +607,21 @@ def process_started_at(pid: int) -> float | None:
         return None
 
 
+def pid_matches(pid: int, started_at: float | None) -> bool:
+    """Strict positive identity check: True only when `pid` is definitely alive with
+    exact creation timestamp `started_at`. AccessDenied or unknown returns False."""
+    if not pid or pid <= 0 or started_at is None:
+        return False
+    try:
+        import psutil
+        if not psutil.pid_exists(pid):
+            return False
+        process = psutil.Process(pid)
+        return process.create_time() == started_at and process.status() != psutil.STATUS_ZOMBIE
+    except Exception:
+        return False
+
+
 def pid_state(pid: int, *, started_at: float | None = None) -> bool | None:
     """True while the process runs, False once it has definitely ended, None when that
     cannot be told (unlike pid_alive, an error is never reported as an exit)."""
@@ -604,8 +691,11 @@ def force_foreground(hwnd: int) -> None:
     if not IS_WINDOWS or not hwnd:
         return
     user32 = _u32()
-    kernel32 = ctypes.WinDLL("kernel32")
     fg = user32.GetForegroundWindow()
+    iconic = bool(user32.IsIconic(hwnd))
+    if fg == hwnd and not iconic:
+        return
+    kernel32 = ctypes.WinDLL("kernel32")
     this_thread = kernel32.GetCurrentThreadId()
     fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
     attached = bool(fg_thread and fg_thread != this_thread
@@ -613,7 +703,8 @@ def force_foreground(hwnd: int) -> None:
     try:
         # A key event from this process lifts the foreground lock.
         tap("alt")
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        if iconic:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
     finally:

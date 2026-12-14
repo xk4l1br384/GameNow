@@ -1227,6 +1227,135 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.api._launch_step(0.5, cancel=False)
         self.assertTrue(self.api.hidden)
 
+    def test_return_from_hidden_consumes_first_frame_combo_releases_and_right_stick(self):
+        from gamenow import win
+        # Release LB/RB/View on the very first visible frame -> must NOT emit lb/rb/view.
+        for btn_name in ("lb", "rb", "back"):
+            with self.subTest(button=btn_name):
+                self.api._shutdown.clear()
+                self.api.hidden = True
+                self.fg = (10, self.me_pid, "GameNow")
+                held = win.Pad(win.BUTTON[btn_name], 0, 0)
+
+                def release_on_visible():
+                    self.api.hidden = False
+                    return win.Pad(0, 0, 0)
+
+                emitted = self._run_loop([
+                    held,
+                    release_on_visible,
+                    win.Pad(0, 0, 0),
+                    win.Pad(win.BUTTON["a"], 0, 0),
+                    win.Pad(0, 0, 0),
+                ])
+                self.assertEqual(emitted, ["a"])
+
+        # Right stick deflection also counts as non-neutral and keeps input held until neutral.
+        self.api._shutdown.clear()
+        self.api.hidden = True
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def return_with_right_stick():
+            self.api.hidden = False
+            return win.Pad(0, 0, 0, rx=0.9, ry=0.0)
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0, rx=0.9),
+            return_with_right_stick,
+            win.Pad(win.BUTTON["a"], 0, 0, rx=0.9),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["b"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["b"])
+
+    def test_deferred_program_keys_mode_releases_mapper_without_forwarding_on_focus_return(self):
+        from gamenow import padmodes, win
+        tile = config.Tile(config.PROGRAM, "Custom", r"C:\Apps\Custom.exe", id="local-custom")
+        self.api.tiles.append(tile)
+        self.api.item_state.set_pad_mode(tile.id, padmodes.KEYS)
+        self.api.active_tile = tile
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "Custom")
+        applied = []
+        self.api._apply_pad_actions = applied.extend
+
+        def focus_back_with_a():
+            self.fg = (10, self.me_pid, "GameNow")
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            focus_back_with_a,
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, [])
+        self.assertNotIn(("tap", "enter"), applied)
+
+    def test_restore_inside_hidden_loop_releases_mapper_without_stepping_it(self):
+        from gamenow import padmodes, win
+        tile = config.Tile(config.PROGRAM, "Custom", r"C:\Apps\Custom.exe", id="local-custom")
+        self.api.tiles.append(tile)
+        self.api.item_state.set_pad_mode(tile.id, padmodes.KEYS)
+        self.api.active_tile = tile
+        self.api.hidden = True
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "Custom")
+        applied = []
+        self.api._apply_pad_actions = applied.extend
+
+        def trigger_recall_with_a():
+            self.api.recall.consume = lambda: True
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        self.api.recall.consume = lambda: False
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            trigger_recall_with_a,
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, [])
+        self.assertNotIn(("tap", "enter"), applied)
+
+    def test_deferred_local_exit_with_foreign_prompt_stays_underneath(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=12.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (999, 8888, "Foreign Prompt")
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertIsNone(self.api.watch)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+        # Once GameNow comes back in front, always-on-top restores and origin is focused.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_ontop_step(6.0)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api.window.on_top)
+
+    def test_gamenow_in_front_rejects_native_picker_and_reused_cached_webview_pid(self):
+        # Native file picker owned by our own PID has a different HWND than LAUNCHER_TITLE (10).
+        self.fg = (9999, self.me_pid, "Choose VacuumTube.exe")
+        self.assertFalse(self.api._gamenow_in_front())
+        self.fg = (10, self.me_pid, "GameNow")
+        self.assertTrue(self.api._gamenow_in_front())
+
+        # Reused WebView2 PID in cache fails pid_matches -> invalidates cache and returns False.
+        self.api._own_pids = (1e12, {self.me_pid, 510})
+        self.api._own_pid_times = {self.me_pid: 101.0, 510: 102.0}
+        self.fg = (55, 510, "Reused App")
+        self.procs = []   # 510 no longer GameNow's WebView2 on fresh scan
+        with mock.patch.object(web_app.system, "pid_matches", return_value=False):
+            self.assertFalse(self.api._gamenow_in_front())
+
 
 if __name__ == "__main__":
     unittest.main()

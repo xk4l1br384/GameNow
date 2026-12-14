@@ -229,15 +229,18 @@ class LibraryMixin:
         pair = discovery.identity(tile)
         # Only Steam history can create an unsaved tile; all store entries use Hide.
         can_remove = not (pair and pair[0] in discovery.STORE_SOURCES)
-        return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
-                "canRemove": can_remove,
-                "controllerSupport": item.controller_support, "favorite": item.is_favorite,
-                "playCount": item.play_count, "padMode": self._pad_mode(tile),
-                "playSeconds": self._total_seconds(tile),
-                "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
-                                  if tile.kind == config.STEAM else 0),
-                "avgSession": self._average_sessions().get(tile.id, 0),
-                "coop": self._is_coop(tile), "coopChoice": self.item_state.get(tile.id).coop}
+        fields = {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
+                  "canRemove": can_remove,
+                  "controllerSupport": item.controller_support, "favorite": item.is_favorite,
+                  "playCount": item.play_count, "padMode": self._pad_mode(tile),
+                  "playSeconds": self._total_seconds(tile),
+                  "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
+                                    if tile.kind == config.STEAM else 0),
+                  "avgSession": self._average_sessions().get(tile.id, 0),
+                  "coop": self._is_coop(tile), "coopChoice": self.item_state.get(tile.id).coop}
+        if self._is_vacuumtube_tile(tile):
+            fields["padModeLocked"] = True
+        return fields
 
     # --- couch co-op ------------------------------------------------------------------------
 

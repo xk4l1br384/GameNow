@@ -42,6 +42,19 @@ class InputMixin:
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
         was_hidden = False
+        def _sync_mapper() -> None:
+            nonlocal mapper, mapper_mode, mapper_prefs
+            want = (self._pad_mode(self.active_tile)
+                    if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
+            prefs = self.settings["mouse"]
+            if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
+                if mapper is not None:
+                    self._apply_pad_actions(mapper.release())
+                mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
+                mapper_prefs = dict(prefs)
+                if want != padmodes.OFF:
+                    log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
+
         last = time.monotonic()
         while not self._shutdown.is_set():
             now = time.monotonic()
@@ -63,19 +76,8 @@ class InputMixin:
             nav.combo = combo
             nav_input = nav.step(pad, now)
 
-            # Leave mouse/keyboard mode whenever the app is not the thing on screen.
-            want = (self._pad_mode(self.active_tile)
-                    if self._controls_game() and not self.menu_open and not self.web_mode else padmodes.OFF)
-            prefs = self.settings["mouse"]
-            if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
-                if mapper is not None:
-                    self._apply_pad_actions(mapper.release())
-                mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
-                mapper_prefs = dict(prefs)
-                if want != padmodes.OFF:
-                    log.write(f"controller: {padmodes.MODE_LABELS[want].lower()} mode on")
-
             if self.menu_open:
+                _sync_mapper()
                 if menu_combo:
                     self._close_menu()
                 elif pad is not None:
@@ -88,11 +90,14 @@ class InputMixin:
                 continue
 
             if menu_combo:
+                _sync_mapper()
                 self._open_menu()
+                _sync_mapper()
                 time.sleep(INPUT_LOOP_FAST)
                 continue
 
             if self.web_mode:
+                _sync_mapper()
                 # Website on screen: Back (View) or the recall hotkey returns to the launcher;
                 # everything else drives the page through the controller layer (pad.js).
                 if self.recall.consume():
@@ -132,15 +137,11 @@ class InputMixin:
                         self._cover_step(now)   # Steam game with GameNow left behind it
                     elif self.watch is not None and self.watch.poll():
                         self._restore()
-                if mapper is not None and pad is not None:
+                _sync_mapper()
+                if self.hidden and mapper is not None and pad is not None:
                     self._apply_pad_actions(mapper.step(pad, dt, now))
-                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
+                time.sleep(INPUT_LOOP_MOUSE if (self.hidden and mapper is not None) else INPUT_LOOP_HIDDEN)
                 continue
-
-            if was_hidden:
-                was_hidden = False
-                if not navinput.is_neutral(pad):
-                    hold_input = True
 
             if self._steam_ontop_deferred:
                 # A Steam time limit left GameNow lowered (#33). Recall brings it forward.
@@ -150,21 +151,35 @@ class InputMixin:
                     self._steam_ontop_step(now, recall)
                 if self.hidden:
                     was_hidden = True
+                    _sync_mapper()
                     time.sleep(INPUT_LOOP_FAST)
                     continue
                 if self._steam_ontop_deferred:
                     # Refresh coverage every tick so a foreground change between watch polls
                     # cannot leak controller input to GameNow.
                     self._steam_covered = not self._gamenow_in_front()
+
+            _sync_mapper()
+
+            if was_hidden:
+                # Consume the first visible transition sample completely (including release
+                # taps such as LB/RB/View held while hidden) and stay blocked until neutral.
+                was_hidden = False
+                hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
+                if self._controls_game() and mapper is not None and pad is not None:
+                    self._apply_pad_actions(mapper.step(pad, dt, now))
+                time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
+                continue
+
             if (self._steam_ontop_deferred and self._steam_covered) or hold_input:
                 # Until GameNow is positively in front, controller input belongs to the window
                 # in front. Afterwards, nothing reaches the page until every control is neutral,
-                # so the press that dismissed a prompt can't also pick Retry.
+                # so the press or release that dismissed a prompt can't also act in GameNow.
                 hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
-                if mapper is not None and pad is not None:
+                if self._controls_game() and mapper is not None and pad is not None:
                     # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
                     self._apply_pad_actions(mapper.step(pad, dt, now))
-                time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_FAST)
+                time.sleep(INPUT_LOOP_MOUSE if (self._controls_game() and mapper is not None) else INPUT_LOOP_FAST)
                 continue
             self.recall.consume()  # discard presses while already visible
             if self._capture is not None:

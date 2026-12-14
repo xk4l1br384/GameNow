@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import deque
 
 from .. import audio, display, launcher, log, padmodes, preview_mode, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
@@ -35,6 +36,9 @@ class QuickMenuMixin:
         if self._shutdown.is_set() or self.menu_open or self._menu_busy:
             return
         self._menu_busy = True
+        self._menu_gen = getattr(self, "_menu_gen", 0) + 1
+        self._menu_close_target = None
+        self._menu_pending_close = deque()
         # Remember what was in front: that is the app "Close" refers to.
         target = system.foreground()
         self._menu_target = target
@@ -102,6 +106,7 @@ class QuickMenuMixin:
         if not self.menu_open:
             return
         self.menu_open = False
+        self._menu_close_target = None
         if self._inline_menu:
             self._menu_js("window.ov && window.ov.close()")
             self._inline_menu = False
@@ -126,23 +131,56 @@ class QuickMenuMixin:
         self.menu_open = False
         system.set_taskbar_visible(True)
 
+    def _resolve_menu_close_target(self) -> dict | None:
+        """Bind a verified, immutable close target snapshot for the current menu generation.
+        Returns None when identity cannot be positively established or target is protected."""
+        gen = getattr(self, "_menu_gen", 0)
+        if getattr(self, "web_mode", False) and getattr(self, "_web", None) is not None:
+            return {
+                "gen": gen,
+                "kind": "web",
+                "web": self._web,
+                "label": getattr(self._web, "title", None) or "the website",
+            }
+        hwnd, pid, title = getattr(self, "_menu_target", (0, 0, ""))
+        started_at = getattr(self, "_menu_target_started", None)
+        if not hwnd or not pid or pid <= 4 or started_at is None:
+            return None
+        own = system.own_pids(include_unverified=True)
+        pname = system.process_name(pid)
+        if system.is_protected(pid, pname, own):
+            return None
+        if not system.pid_matches(pid, started_at):
+            return None
+        if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+            return None
+        label = title or pname or "this app"
+        tile = getattr(self, "active_tile", None)
+        cover = getattr(self, "_cover", None)
+        if tile is not None and tile.id != "desktop":
+            if (cover is not None and pid == cover.game_pid
+                    and cover.game_started_at is not None
+                    and started_at == cover.game_started_at):
+                label = tile.name
+            else:
+                try:
+                    if pid in launcher.running_pids(tile):
+                        label = tile.name
+                except Exception:
+                    pass
+        return {
+            "gen": gen,
+            "kind": "window",
+            "hwnd": hwnd,
+            "pid": pid,
+            "started_at": started_at,
+            "label": label,
+        }
+
     def _menu_app(self) -> str | None:
         """Name of the app the menu can close, or None when there is nothing safe to close."""
-        if self.web_mode and self._web is not None:
-            return getattr(self._web, "title", None) or "the website"
-        hwnd, pid, title = self._menu_target
-        if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
-            return None
-        tile = self.active_tile
-        if tile is not None and tile.id != "desktop":
-            if self._cover is not None and pid == self._cover.game_pid:
-                return tile.name
-            try:
-                if pid in launcher.running_pids(tile):
-                    return tile.name
-            except Exception:
-                pass
-        return title or system.process_name(pid) or "this app"
+        target = self._resolve_menu_close_target()
+        return target["label"] if target is not None else None
 
     def menu_state(self) -> dict:
         items = []
@@ -180,8 +218,10 @@ class QuickMenuMixin:
         if switch:
             items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
                           "hint": "Another open app or game", "children": switch})
-        app = self._menu_app()
-        if app:
+        close_target = self._resolve_menu_close_target()
+        self._menu_close_target = close_target
+        if close_target is not None:
+            app = close_target["label"]
             items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
                           "hint": "Asks it to close; ends it if it has not after 4 seconds",
                           "confirm": f"Close {app}? Unsaved progress may be lost."})
@@ -385,6 +425,15 @@ class QuickMenuMixin:
             return {}
         if action in ("dismiss", "home", "hdr", "desktop", "exit", "close", "kill", "sleep", "restart", "shutdown",
                       "lock", "osk"):
+            if action in ("close", "kill"):
+                snapshot = getattr(self, "_menu_close_target", None)
+                if snapshot is None or snapshot.get("gen") != getattr(self, "_menu_gen", 0):
+                    snapshot = self._resolve_menu_close_target()
+                pending = getattr(self, "_menu_pending_close", None)
+                if pending is None:
+                    pending = deque()
+                    self._menu_pending_close = pending
+                pending.append((action, snapshot))
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
             threading.Timer(0.05, self._menu_do, args=(action,)).start()
@@ -426,7 +475,15 @@ class QuickMenuMixin:
                 system.start_explorer()
             return
         if action in ("close", "kill"):
-            target = (*self._menu_target, getattr(self, "_menu_target_started", None))
+            pending = getattr(self, "_menu_pending_close", None)
+            queued = pending.popleft() if pending else None
+            if queued is None or queued[0] != action:
+                log.write("menu: close ignored; no confirmed target snapshot")
+                return
+            target = queued[1]
+            if target is None or target.get("gen") != getattr(self, "_menu_gen", 0):
+                log.write("menu: close ignored for stale or unverified menu generation")
+                return
             self._close_menu(refocus=False)
             threading.Thread(target=self._close_app, args=(action == "kill", target), daemon=True).start()
             return
@@ -491,54 +548,72 @@ class QuickMenuMixin:
         log.write(f"menu: switching to hwnd={hwnd}")
         system.force_foreground(hwnd)
 
-    def _close_app(self, force: bool = False, target: tuple | None = None) -> None:
-        """Close the app that was in front: politely first, then by force (or by force
-        straight away for a frozen app)."""
-        if self.web_mode:
-            self._close_web()
-            return
+    def _close_app(self, force: bool = False, target: dict | tuple | None = None) -> None:
+        """Close the confirmed menu target: politely first, then by force (or by force
+        straight away for a frozen app). Re-verifies positive identity before every action."""
         if target is None:
-            hwnd, pid, _title = self._menu_target
-            started_at = getattr(self, "_menu_target_started", None)
+            snapshot = self._resolve_menu_close_target()
+            if snapshot is None:
+                log.write("menu: close ignored; target identity could not be confirmed")
+                return
+        elif isinstance(target, dict):
+            snapshot = target
         else:
             hwnd, pid, _title, started_at = target
+            snapshot = {"kind": "window", "hwnd": hwnd, "pid": pid, "started_at": started_at}
+
+        if snapshot.get("kind") == "web":
+            if self.web_mode and self._web is snapshot.get("web"):
+                self._close_web()
+            else:
+                log.write("menu: close ignored; website session already changed")
+            return
+
+        hwnd = int(snapshot.get("hwnd") or 0)
+        pid = int(snapshot.get("pid") or 0)
+        started_at = snapshot.get("started_at")
 
         def _still_safe_target() -> bool:
-            own = system.own_pids()
-            if not hwnd or system.is_protected(pid, system.process_name(pid), own):
+            if not hwnd or not pid or pid <= 4 or started_at is None:
                 return False
-            if started_at is not None and system.pid_state(pid, started_at=started_at) is not True:
+            own = system.own_pids(include_unverified=True)
+            if system.is_protected(pid, system.process_name(pid), own):
+                return False
+            if not system.pid_matches(pid, started_at):
+                return False
+            if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
                 return False
             return True
 
         if not _still_safe_target():
-            log.write(f"menu: close ignored for stale or protected pid={pid}")
+            log.write(f"menu: close ignored for stale, unverified or protected pid={pid}")
             return
         if force:
             log.write(f"menu: force closing app (pid {pid})")
-            system.kill_tree(pid)
+            system.kill_tree(pid, started_at=started_at)
             if self.hidden:
                 self._restore()
             return
-        if started_at is not None and system.IS_WINDOWS and system.window_pid(hwnd) != pid:
-            log.write(f"menu: close ignored; hwnd={hwnd} no longer belongs to pid={pid}")
-            return
         system.close_window(hwnd)
         deadline = time.monotonic() + 4
-        alive = (
-            (lambda: system.pid_state(pid, started_at=started_at) is True)
-            if started_at is not None else (lambda: system.pid_alive(pid))
-        )
-        while time.monotonic() < deadline and alive():
+
+        def _window_still_open() -> bool:
+            if not system.pid_matches(pid, started_at):
+                return False
+            if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+                return False
+            return True
+
+        while time.monotonic() < deadline and _window_still_open():
             time.sleep(0.2)
-        if alive():
+        if _window_still_open():
             if not _still_safe_target():
-                log.write(f"menu: escalation aborted for stale or protected pid={pid}")
+                log.write(f"menu: escalation aborted for stale, unverified or protected pid={pid}")
                 return
             log.write(f"menu: app (pid {pid}) did not close; ending it")
-            system.kill_tree(pid)
+            system.kill_tree(pid, started_at=started_at)
         else:
-            log.write(f"menu: app (pid {pid}) closed")
+            log.write(f"menu: app window (pid {pid}) closed")
         if self.hidden:
             self._restore()
 

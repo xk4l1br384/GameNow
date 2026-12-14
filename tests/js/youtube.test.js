@@ -1,6 +1,66 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const YT = require('../../gamenow/web/youtube.js');
+
+const appSource = fs.readFileSync(require.resolve('../../gamenow/web/app.js'), 'utf8');
+const mockSource = fs.readFileSync(require.resolve('../../gamenow/web/mock.js'), 'utf8');
+
+function buildAppHarness(activateImpl, initialData) {
+  const ytStart = appSource.indexOf('  function closeYoutubeReturn(origin)');
+  const ytEnd = appSource.indexOf('  function openAdd()', ytStart);
+  assert.ok(ytStart >= 0 && ytEnd > ytStart, 'locate production YouTube modal functions in app.js');
+  const optStart = appSource.indexOf('  const CATEGORY_LABELS =');
+  const optEnd = appSource.indexOf('  function openOptions(e)', optStart);
+  assert.ok(optStart >= 0 && optEnd > optStart, 'locate production optionEntries in app.js');
+  const closeStart = appSource.indexOf('  function closeModal()');
+  const closeEnd = appSource.indexOf('  function button(label', closeStart);
+  assert.ok(closeStart >= 0 && closeEnd > closeStart, 'locate production closeModal in app.js');
+
+  const slice = [
+    appSource.slice(ytStart, ytEnd),
+    appSource.slice(optStart, optEnd),
+    appSource.slice(closeStart, closeEnd),
+    'this._api = { openYoutubeSetup, handleYoutubeSetup, renderYoutubeSetup, openYoutubePlayer, handleYoutubePlayer, renderYoutubePlayer, restored, closeModal, optionEntries, getModal: () => modal, setModal: (m) => { modal = m; }, getState: () => st };',
+  ].join('\n');
+
+  const calls = [];
+  const toasts = [];
+  const focused = [];
+  let loadCount = 0;
+  let renderCount = 0;
+  let modalHidden = true;
+
+  const ctx = {
+    YOUTUBE: YT,
+    modal: null,
+    data: initialData || { items: { apps: [{ id: 'stock-youtube', kind: 'tile', category: 'video', padMode: 'off', padModeLocked: true }] } },
+    st: { section: 'home', index: 0 },
+    esc: (s) => String(s ?? ''),
+    $: () => ({ classList: { add: () => { modalHidden = true; }, remove: () => { modalHidden = false; } } }),
+    splash: () => {},
+    renderModal: () => { modalHidden = false; },
+    render: () => { renderCount++; },
+    toast: (m) => { toasts.push(m); },
+    focusItem: (id) => { focused.push(id); return { section: 'home', focused: id }; },
+    load: () => { loadCount++; return Promise.resolve(); },
+    bridge: () => ({
+      activate: (id) => {
+        calls.push(id);
+        return activateImpl ? activateImpl(id) : Promise.resolve({ refresh: false });
+      },
+    }),
+  };
+  vm.runInNewContext(slice, ctx);
+  return {
+    ...ctx._api,
+    calls,
+    toasts,
+    focused,
+    stats: () => ({ loadCount, renderCount, modalHidden }),
+  };
+}
 
 test('setupChoices puts Set up VacuumTube first with Open in browser and Back', () => {
   const choices = YT.setupChoices();
@@ -36,4 +96,80 @@ test('playerEntries marks current mode, reflects pathStatus, and gates auto-dete
   assert.equal(ready.find((e) => e.id === 'action:youtube-vacuumtube-browse').value, 'VacuumTube.exe ready');
   assert.equal(ready.some((e) => e.id === 'action:youtube-vacuumtube-detect'), false);
   assert.match(YT.playerNote({ player: 'vacuumtube' }), /Fullscreen/);
+});
+
+test('app.js youtubesetup modal navigates, dismisses recovery on Back, and dispatches attempt-scoped browser open', async () => {
+  const h = buildAppHarness((id) => {
+    if (id === 'action:youtube-open-browser:7') return Promise.resolve({ refresh: false });
+    return Promise.resolve({ refresh: false });
+  });
+  h.openYoutubeSetup({ id: 'recent:stock-youtube', reason: 'missing', attempt: 7 });
+  assert.equal(h.getModal().kind, 'youtubesetup');
+  assert.equal(h.getModal().choice, 0);
+  // Down to Open in browser, press A -> sends attempt 7 without redundant dismiss.
+  h.handleYoutubeSetup('down');
+  assert.equal(h.getModal().choice, 1);
+  await h.handleYoutubeSetup('a');
+  assert.deepEqual(h.calls, ['action:youtube-open-browser:7']);
+  assert.equal(h.getModal(), null);
+
+  // Opening again and pressing B sends attempt-scoped dismiss and restores focus to origin.
+  h.calls.length = 0;
+  h.focused.length = 0;
+  h.openYoutubeSetup({ id: 'recent:stock-youtube', reason: 'unset', attempt: 8 });
+  h.handleYoutubeSetup('b');
+  assert.deepEqual(h.calls, ['action:youtube-recovery-dismiss:8']);
+  assert.deepEqual(h.focused, ['recent:stock-youtube']);
+  assert.equal(h.getModal(), null);
+});
+
+test('app.js ignores stale delayed async YouTube setup responses and closes modal on restored', async () => {
+  let resolveSetup;
+  const h = buildAppHarness((id) => {
+    if (id === 'action:youtubetv') return new Promise((r) => { resolveSetup = r; });
+    return Promise.resolve({ refresh: false });
+  });
+  h.openYoutubeSetup({ id: 'stock-youtube', reason: 'unset', attempt: 3 });
+  const pending = h.handleYoutubeSetup('a');
+  // Late app success / restored closes the recovery modal before setup resolves.
+  await h.restored('recent:stock-youtube');
+  assert.equal(h.getModal(), null);
+  assert.deepEqual(h.focused, ['recent:stock-youtube']);
+  // Resolving the stale setup response must NOT reopen the modal.
+  resolveSetup({ open: 'youtubeplayer', player: 'vacuumtube', pathStatus: 'unset' });
+  await pending;
+  assert.equal(h.getModal(), null);
+});
+
+test('app.js optionEntries hides inert padmode cycle when padModeLocked is true', () => {
+  const h = buildAppHarness(null, {
+    items: {
+      apps: [
+        { id: 'stock-youtube', kind: 'tile', category: 'video', padMode: 'off', padModeLocked: true },
+        { id: 'other-app', kind: 'tile', category: 'app', padMode: 'mouse', padModeLocked: false },
+      ],
+    },
+  });
+  h.setModal({ kind: 'options', id: 'stock-youtube', movable: false, removable: false, choice: 0 });
+  assert.equal(h.optionEntries().some((e) => e.act === 'padmode'), false);
+  h.setModal({ kind: 'options', id: 'other-app', movable: false, removable: false, choice: 0 });
+  assert.equal(h.optionEntries().some((e) => e.act === 'padmode'), true);
+});
+
+test('mock.js preview fixture exposes YouTube setting and handles player actions', async () => {
+  const win = {};
+  vm.runInNewContext(mockSource, { window: win, URLSearchParams, location: { search: '' }, setTimeout() {} });
+  const api = win.pywebview.api;
+  const st0 = await api.state();
+  const card0 = st0.items.settings.find((c) => c.id === 'action:youtubetv');
+  assert.ok(card0);
+  assert.equal(card0.subtitle, 'TV interface');
+  const opened = await api.activate('action:youtubetv');
+  assert.equal(opened.open, 'youtubeplayer');
+  const vt = await api.activate('action:youtube-player:vacuumtube');
+  assert.equal(vt.player, 'vacuumtube');
+  const browsed = await api.activate('action:youtube-vacuumtube-browse');
+  assert.equal(browsed.pathStatus, 'ok');
+  const st1 = await api.state();
+  assert.equal(st1.items.settings.find((c) => c.id === 'action:youtubetv').subtitle, 'VacuumTube');
 });

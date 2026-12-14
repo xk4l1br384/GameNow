@@ -54,7 +54,7 @@ class UpdatesMixin:
         self._upd_trial = update_install.trial_token(sys.argv) if self._upd_enabled else None
         self._upd_acked = False
         self._upd_announced: set[int] = set()
-        self._upd_games: dict[str, _Tracked] = {}
+        self._upd_games: dict[tuple[str, str, str], _Tracked] = {}
 
     # --- what Settings shows ---------------------------------------------------------------
 

@@ -580,11 +580,16 @@
     if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
+  let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
+      if (activateInFlight) return;
+      activateInFlight = true;
       bridge().activate(e.id).then((r) => {
+        activateInFlight = false;
+        if (!r) return;
         if (r.splash) return splash(r.splash);
         if (r.podcast) return podLoad(r.podcast, e.id);
         if (r.open === 'podcasts') return openPodList(r);
@@ -614,7 +619,7 @@
         }
         if (r.message) toast(r.message);
         if (r.refresh !== false) return load();
-      });
+      }).catch(() => { activateInFlight = false; });
     } else if (e.type === 'remove') {
       openConfirm({ title: 'Remove shortcut', yes: 'Remove',
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
@@ -1510,7 +1515,8 @@
   function openYoutubeSetup(info) {
     splash(null);
     const origin = (info && info.id) || 'stock-youtube';
-    modal = { kind: 'youtubesetup', info: info || {}, origin, choice: 0, busy: false, seq: 0 };
+    const attempt = info && info.attempt != null ? info.attempt : null;
+    modal = { kind: 'youtubesetup', info: info || {}, origin, attempt, choice: 0, busy: false, seq: 0 };
     renderModal();
   }
 
@@ -1541,6 +1547,7 @@
         const seq = ++modal.seq;
         return bridge().activate('action:youtubetv').then((r) => {
           if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
           if (r && r.open === 'youtubeplayer') return openYoutubePlayer(r, origin);
           closeYoutubeReturn(origin);
         }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
@@ -1549,8 +1556,10 @@
         modal.busy = true;
         const cur = modal;
         const seq = ++modal.seq;
-        return bridge().activate('action:youtube-open-browser').then((r) => {
+        const action = cur.attempt != null ? `action:youtube-open-browser:${cur.attempt}` : 'action:youtube-open-browser';
+        return bridge().activate(action).then((r) => {
           if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
           closeModal();
           if (r && r.message) toast(r.message);
         }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
@@ -1658,7 +1667,9 @@
       entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
       entries.push({ act: 'rename', label: 'Rename' });
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
-      entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      if (!it.padModeLocked) {
+        entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      }
       if (it.category === 'game') {
         const coop = it.coopChoice === 'on' ? 'Yes' : it.coopChoice === 'off' ? 'No' : `Auto (${it.coop ? 'Yes' : 'No'})`;
         entries.push({ act: 'coop', label: 'Couch co-op', value: coop });
@@ -1775,6 +1786,12 @@
   function closeModal() {
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
+    if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
+      const dismiss = modal.attempt != null
+        ? `action:youtube-recovery-dismiss:${modal.attempt}`
+        : 'action:youtube-recovery-dismiss';
+      bridge().activate(dismiss);
+    }
     modal = null;
     $('modal').classList.add('hidden');
     render();

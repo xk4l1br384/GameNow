@@ -137,21 +137,27 @@ class QuickMenuTests(unittest.TestCase):
 
     def test_close_and_force_close_offered_for_a_safe_app(self):
         self.api._menu_target = (77, 900, "Neon Drift")
+        self.api._menu_target_started = 100.0
         with mock.patch.object(system, "is_protected", return_value=False), \
-                mock.patch.object(system, "process_name", return_value="neondrift.exe"):
+                mock.patch.object(system, "process_name", return_value="neondrift.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900):
             items = self._items()
         self.assertIn("close", items)
         self.assertTrue(items["kill"]["confirm"])
 
     def test_force_close_kills_without_asking(self):
         self.api._menu_target = (77, 900, "Neon Drift")
+        self.api._menu_target_started = 100.0
         with mock.patch.object(system, "is_protected", return_value=False), \
                 mock.patch.object(system, "process_name", return_value="neondrift.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
                 mock.patch.object(system, "close_window") as close, \
                 mock.patch.object(system, "kill_tree") as kill:
             self.api._close_app(force=True)
         close.assert_not_called()
-        kill.assert_called_once_with(900)
+        kill.assert_called_once_with(900, started_at=100.0)
 
     def test_status_includes_wifi_name(self):
         with mock.patch.object(system, "network", return_value="wifi"), \
@@ -168,34 +174,46 @@ class QuickMenuTests(unittest.TestCase):
     def test_real_ownership_exposes_launched_app_but_protects_webview2_child(self):
         me = system.os.getpid()
         procs = [
-            {"pid": 510, "ppid": me, "name": "msedgewebview2.exe", "exe": "msedgewebview2.exe", "create_time": 102.0},
-            {"pid": 900, "ppid": me, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube.exe", "create_time": 110.0},
+            {"pid": 510, "ppid": me, "name": "msedgewebview2.exe", "create_time": 102.0},
+            {"pid": 900, "ppid": me, "name": "VacuumTube.exe", "create_time": 110.0},
         ]
         own = system.own_pids_from(me, "GameNow.exe", 101.0, None, procs)
-        with mock.patch.object(system, "own_pids", return_value=own):
+        with mock.patch.object(system, "own_pids", return_value=own), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", side_effect=lambda h: 510 if h == 11 else 900):
             self.api._own_pids = (0.0, set())
             windows = [(10, me, "GameNow"), (11, 510, "Dialog"), (77, 900, "VacuumTube")]
             names = {me: "GameNow.exe", 510: "msedgewebview2.exe", 900: "VacuumTube.exe"}
             self.assertEqual(system.switchable(windows, names, self.api._pids()), [(77, 900, "VacuumTube")])
             self.api._menu_target = (11, 510, "Dialog")
+            self.api._menu_target_started = 102.0
             with mock.patch.object(system, "process_name", side_effect=lambda p: names.get(p, "")):
                 self.assertIsNone(self.api._menu_app())
             self.api._menu_target = (77, 900, "VacuumTube")
+            self.api._menu_target_started = 110.0
             with mock.patch.object(system, "process_name", side_effect=lambda p: names.get(p, "")):
                 self.assertEqual(self.api._menu_app(), "VacuumTube")
 
     def test_menu_app_does_not_inherit_stale_active_tile_for_unrelated_app(self):
+        from gamenow import steamcover
         self.api.active_tile = config.Tile(config.PROGRAM, "Hades", r"C:\Games\Hades.exe", id="local-hades")
+        self.api._cover = steamcover.Cover(
+            tile_id="local-hades", name="Hades", appid=0, game_hwnd=88, game_pid=950,
+            before=frozenset(), timing=steamcover.Timing(0.0), game_started_at=50.0,
+        )
         self.api._menu_target = (88, 950, "Notepad")
+        self.api._menu_target_started = 200.0   # different start time -> PID reused
         with mock.patch.object(system, "is_protected", return_value=False), \
                 mock.patch.object(system, "process_name", return_value="notepad.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=950), \
                 mock.patch.object(launcher, "running_pids", return_value=[900]):
             self.assertEqual(self.api._menu_app(), "Notepad")
 
     def test_close_app_refuses_stale_or_reused_target_on_start_and_escalation(self):
         with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
                 mock.patch.object(system, "process_name", return_value="VacuumTube.exe"), \
-                mock.patch.object(system, "pid_state", return_value=False), \
+                mock.patch.object(system, "pid_matches", return_value=False), \
                 mock.patch.object(system, "close_window") as close, \
                 mock.patch.object(system, "kill_tree") as kill:
             self.api._close_app(force=False, target=(77, 900, "Secret Title", 100.0))
@@ -208,12 +226,97 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "process_name", return_value="VacuumTube.exe"), \
                 mock.patch.object(system, "IS_WINDOWS", True), \
                 mock.patch.object(system, "window_pid", return_value=900), \
-                mock.patch.object(system, "pid_state", side_effect=lambda *_a, **_kw: next(states, False)), \
+                mock.patch.object(system, "pid_matches", side_effect=lambda *_a, **_kw: next(states, False)), \
                 mock.patch("gamenow.services.quickmenu.time.sleep"), \
                 mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0]), \
                 mock.patch.object(system, "close_window") as close, \
                 mock.patch.object(system, "kill_tree") as kill:
             self.api._close_app(force=False, target=(77, 900, "Secret Title", 100.0))
+        close.assert_called_once_with(77)
+        kill.assert_not_called()
+
+    def test_menu_close_binds_generation_and_blocks_timer_retargeting(self):
+        from gamenow.services import quickmenu
+        self.api._menu_gen = 3
+        self.api._menu_target = (77, 900, "App A")
+        self.api._menu_target_started = 100.0
+        timers = []
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(quickmenu.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
+            self._items()   # captures generation 3 snapshot for App A
+            self.api.menu_action("kill")
+
+        # Retarget _menu_target to App B and flip web_mode before the 50 ms timer fires.
+        self.api._menu_target = (88, 950, "App B")
+        self.api._menu_target_started = 200.0
+        self.api.web_mode = True
+        self.api._web = mock.Mock()
+        fn, args = timers[0]
+        captured = []
+        with mock.patch.object(quickmenu.threading, "Thread",
+                               side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
+            fn(*args)
+        self.assertEqual(len(captured), 1)
+        _worker, (force, snap) = captured[0]
+        self.assertTrue(force)
+        self.assertEqual((snap["hwnd"], snap["pid"], snap["started_at"]), (77, 900, 100.0))
+
+        # Stale generation (menu reopened) rejects a queued timer from the earlier generation.
+        self.api._menu_pending_close.append(("kill", snap))
+        self.api._menu_gen = 4
+        captured.clear()
+        with mock.patch.object(quickmenu.threading, "Thread",
+                               side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
+            fn(*args)
+        self.assertEqual(captured, [])
+
+    def test_menu_suppresses_close_when_identity_missing_denied_or_wrong_owner(self):
+        # Missing creation time
+        self.api._menu_target = (77, 900, "App")
+        self.api._menu_target_started = None
+        with mock.patch.object(system, "is_protected", return_value=False), \
+                mock.patch.object(system, "process_name", return_value="app.exe"), \
+                mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            items = self._items()
+            self.assertNotIn("close", items)
+            self.assertNotIn("kill", items)
+            self.api._close_app(force=False, target=(77, 900, "App", None))
+            self.api._close_app(force=True, target=(77, 900, "App", None))
+        close.assert_not_called()
+        kill.assert_not_called()
+
+        # Wrong window owner on force close
+        self.api._menu_target_started = 100.0
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="app.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "window_pid", return_value=999), \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.assertNotIn("kill", self._items())
+            self.api._close_app(force=True, target=(77, 900, "App", 100.0))
+        kill.assert_not_called()
+
+    def test_polite_close_stops_escalation_when_window_gone_but_process_survives(self):
+        # Multi-window app: HWND closes after WM_CLOSE while PID stays alive.
+        owners = iter([900, 0, 0])
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="app.exe"), \
+                mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", side_effect=lambda _h: next(owners, 0)), \
+                mock.patch("gamenow.services.quickmenu.time.sleep"), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0]), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "App", 100.0))
         close.assert_called_once_with(77)
         kill.assert_not_called()
 
