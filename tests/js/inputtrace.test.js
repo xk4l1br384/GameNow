@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const TR = require('../../gamenow/web/inputtrace.js');
 
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 test('makePageId produces an 8-character lowercase hex identifier', () => {
   const id = TR.makePageId();
   assert.match(id, /^[0-9a-f]{8}$/);
@@ -41,6 +43,18 @@ test('classifyTarget emits fixed structural labels only (never text or coordinat
   assert.equal(TR.classifyTarget({ inCard: true }), 'card');
   assert.equal(TR.classifyTarget({}), 'other');
   assert.equal(TR.classifyTarget(null), 'other');
+});
+
+test('afterDispatch runs after the current event, not in a microtask', async () => {
+  const order = [];
+  TR.afterDispatch(() => order.push('trace'));
+  await Promise.resolve();
+  order.push('page handler');
+  await nextTask();
+  assert.deepEqual(order, ['page handler', 'trace']);
+  let ran = false;
+  TR.afterDispatch(() => { ran = true; }, (cb) => cb());
+  assert.equal(ran, true);
 });
 
 test('pointerEventKind maps each mouse button to exactly one event (no double counting)', () => {
@@ -202,10 +216,16 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
     id: '',
     closest: (sel) => (sel === '#rail .tab' ? { dataset: { section: 'home' } } : null),
   };
+  // A real click runs queued microtasks between listeners, so the trace's capture listener
+  // finishes and microtasks run before the rail's own click handler changes the section.
+  // The pointer event must still report the screen after that handler.
   docHandlers.mousedown({ type: 'mousedown', button: 0, target: fakeTabTarget });
   docHandlers.click({ type: 'click', button: 0, target: fakeTabTarget });
-  ctx.st = { ...ctx.st, section: 'home', zone: 'rail' };
   await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sent.length, 0, 'pointer event waits until the click has been handled');
+  ctx.st = { ...ctx.st, section: 'home', zone: 'rail' };
+  await nextTask();
   assert.equal(sent.length, 1);
   const ptrEv = JSON.parse(sent[0].replace(/^action:inputtrace-web:/, ''));
   assert.equal(ptrEv.kind, 'web_pointer');
@@ -229,7 +249,7 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   // Clicking an editable target stops capture and emits no web_pointer event.
   sent.length = 0;
   docHandlers.click({ type: 'click', button: 0, target: { tagName: 'INPUT', isContentEditable: false } });
-  await Promise.resolve();
+  await nextTask();
   assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
 
   // Controller input opening OSK stops capture cleanly without emitting web_pad.

@@ -71,6 +71,14 @@
     return null;
   }
 
+  // Run fn once the current event has finished dispatching (a timer task, not a microtask):
+  // for a real click, microtasks run between listeners, so a microtask queued in a capture
+  // listener would see the screen before the page's own click handlers changed it.
+  function afterDispatch(fn, schedule) {
+    const run = schedule || ((cb) => setTimeout(cb, 0));
+    run(fn);
+  }
+
   function isAllowedKey(key) {
     return typeof key === 'string' && WEB_KEY_ALLOWLIST.has(key);
   }
@@ -193,6 +201,7 @@
     isEditableTarget,
     classifyTarget,
     pointerEventKind,
+    afterDispatch,
     isAllowedKey,
     navChanged,
     makeClockAlign,

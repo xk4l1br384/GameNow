@@ -794,7 +794,10 @@
       const perf = performance.now();
       const epoch = Date.now();
       const button = ev.button;
-      Promise.resolve().then(() => {
+      // Read the screen after GameNow's own click handlers have run. A microtask here would run
+      // straight after this capture listener, before the rail and card handlers, so every click
+      // would look like it changed nothing.
+      TR.afterDispatch(() => {
         if (traceEditableActive(ev.target)) { stopTraceForEditable(); return; }
         if (!traceCfg || !traceCfg.active || traceCfg.sessionId !== cfg.sessionId) return;
         sendTraceEvent(TR.makePointerEvent(cfg, PAGE_TRACE_ID, perf, epoch, type, button, targetInfo, before, traceSnap()));
