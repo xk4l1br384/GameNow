@@ -295,6 +295,20 @@
       inCard: Boolean(el.closest('.card')),
     };
   }
+  function traceEditableActive(target) {
+    if (!TR) return false;
+    if (modal && modal.osk) return true;
+    if (target && TR.isEditableTarget(target.tagName, target.isContentEditable)) return true;
+    const ae = typeof document !== 'undefined' && document.activeElement;
+    return Boolean(ae && TR.isEditableTarget(ae.tagName, ae.isContentEditable));
+  }
+  function stopTraceForEditable() {
+    if (!traceCfg || !traceCfg.active) return;
+    traceCfg = null;
+    if (window.pywebview && bridge().activate) {
+      bridge().activate('action:inputtrace-stop:editable_ui').catch(() => {});
+    }
+  }
   function sendTraceEvent(ev) {
     if (!ev || !traceCfg || !traceCfg.active || !window.pywebview || !bridge().activate) return Promise.resolve();
     return bridge().activate(`action:inputtrace-web:${JSON.stringify(ev)}`).catch(() => {});
@@ -303,6 +317,11 @@
     if (!TR) return;
     const active = Boolean(cfg && cfg.active && cfg.sessionId);
     if (!active) { traceCfg = null; return; }
+    if (traceEditableActive(null)) {
+      traceCfg = { active: true, sessionId: cfg.sessionId, armedEpochMs: cfg.armedEpochMs || Date.now() };
+      stopTraceForEditable();
+      return;
+    }
     const freshSession = !traceCfg || traceCfg.sessionId !== cfg.sessionId;
     traceCfg = { active: true, sessionId: cfg.sessionId, armedEpochMs: cfg.armedEpochMs || Date.now() };
     if (freshSession) {
@@ -318,11 +337,14 @@
   function onInput(name) {
     if (coveredName) return;   // behind a game: nothing on this page may act
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
+    if (traceCfg && traceCfg.active && traceEditableActive(null)) stopTraceForEditable();
     const before = TR && traceCfg && traceCfg.active ? traceSnap() : null;
     const perf = before ? performance.now() : 0;
     const epoch = before ? Date.now() : 0;
     handle(name);
-    if (before) {
+    if (traceCfg && traceCfg.active && traceEditableActive(null)) {
+      stopTraceForEditable();
+    } else if (before && traceCfg && traceCfg.active) {
       sendTraceEvent(TR.makePadEvent(traceCfg, PAGE_TRACE_ID, perf, epoch, name, before, traceSnap()));
     }
   }
@@ -691,6 +713,10 @@
     if (coveredName) { ev.preventDefault(); return; }
     if (data && data.inputTrace && data.inputTrace.enabled && ev.ctrlKey && ev.shiftKey && ev.key === 'F12' && !ev.repeat) {
       ev.preventDefault();
+      if (!(traceCfg && traceCfg.active) && traceEditableActive(ev.target)) {
+        toast('Close the keyboard or text field before arming input trace.');
+        return;
+      }
       if (window.pywebview && bridge().activate) {
         bridge().activate('action:inputtrace-toggle').then((r) => {
           if (r && r.message) toast(r.message);
@@ -700,6 +726,7 @@
       return;
     }
     if (wake()) { ev.preventDefault(); return; }
+    if (traceCfg && traceCfg.active && traceEditableActive(ev.target)) stopTraceForEditable();
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
@@ -716,8 +743,7 @@
       setFieldValue(modal.osk.field, modal.osk.state.value);
       return renderModal();
     }
-    const editable = TR && TR.isEditableTarget(ev.target && ev.target.tagName, ev.target && ev.target.isContentEditable);
-    const traceBefore = (TR && traceCfg && traceCfg.active && !editable && !(modal && modal.osk) && TR.isAllowedKey(ev.key))
+    const traceBefore = (TR && traceCfg && traceCfg.active && !traceEditableActive(ev.target) && TR.isAllowedKey(ev.key))
       ? traceSnap() : null;
     const tracePerf = traceBefore ? performance.now() : 0;
     const traceEpoch = traceBefore ? Date.now() : 0;
@@ -745,16 +771,22 @@
         handle(name);
       }
     } finally {
-      if (traceBefore) {
+      if (traceCfg && traceCfg.active && traceEditableActive(ev.target)) {
+        stopTraceForEditable();
+      } else if (traceBefore && traceCfg && traceCfg.active) {
         sendTraceEvent(TR.makeKeyEvent(traceCfg, PAGE_TRACE_ID, tracePerf, traceEpoch, ev, traceNavCmd, traceBefore, traceSnap()));
       }
     }
   });
 
   // Opt-in pointer and lifecycle tracing (no-op unless armed).
+  document.addEventListener('focusin', (ev) => {
+    if (traceCfg && traceCfg.active && traceEditableActive(ev.target)) stopTraceForEditable();
+  }, { capture: true, passive: true });
   for (const type of ['click', 'auxclick', 'mousedown']) {
     document.addEventListener(type, (ev) => {
       if (!TR || !traceCfg || !traceCfg.active) return;
+      if (traceEditableActive(ev.target)) { stopTraceForEditable(); return; }
       if (!TR.pointerEventKind(ev.type, ev.button)) return;
       const cfg = traceCfg;
       const before = traceSnap();
@@ -763,6 +795,8 @@
       const epoch = Date.now();
       const button = ev.button;
       Promise.resolve().then(() => {
+        if (traceEditableActive(ev.target)) { stopTraceForEditable(); return; }
+        if (!traceCfg || !traceCfg.active || traceCfg.sessionId !== cfg.sessionId) return;
         sendTraceEvent(TR.makePointerEvent(cfg, PAGE_TRACE_ID, perf, epoch, type, button, targetInfo, before, traceSnap()));
       });
     }, { capture: true, passive: true });
@@ -1794,6 +1828,7 @@
   }
 
   function openOsk(id, opts) {
+    stopTraceForEditable();
     const o = opts || {};
     const current = fieldValue(id) || '';
     const value = current || o.prefill || '';

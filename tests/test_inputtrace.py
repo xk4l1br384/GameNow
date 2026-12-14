@@ -218,6 +218,20 @@ class SdlDetailedParityTests(unittest.TestCase):
         self.assertEqual(s_s2, [])
         self.assertEqual(lifecycle[-1], ("sdl_close", 4, 1))
 
+    def test_controllers_read_uses_lean_path_without_read_detailed(self):
+        xinput = mock.Mock(available=True, guide=True)
+        xinput.read_all.return_value = [Pad(BUTTON["a"], 0.0, 0.0, index=0)]
+        sdl = mock.Mock()
+        sdl.update.return_value = [Pad(BUTTON["lb"], 0.0, 0.0, index=4)]
+        sdl.update_typed.side_effect = AssertionError("read() must not call update_typed()")
+        ctls = gamepads.Controllers(xinput=xinput, sdl=sdl, clock=lambda: 1.0)
+        with mock.patch.object(ctls, "read_detailed", side_effect=AssertionError("read() must not call read_detailed()")):
+            pad = ctls.read()
+        self.assertIsNotNone(pad)
+        self.assertEqual(pad.buttons, BUTTON["a"] | BUTTON["lb"])
+        sdl.update.assert_called_once()
+        self.assertEqual(ctls.connected, 2)
+
 
 class ApiInputTraceIntegrationTests(unittest.TestCase):
     def setUp(self):
@@ -234,7 +248,7 @@ class ApiInputTraceIntegrationTests(unittest.TestCase):
         self.assertNotIn("action:inputtrace-toggle", setting_ids)
         # Rejected silently when disabled.
         self.assertEqual(api.activate("action:inputtrace-arm"), {"refresh": False})
-        self.assertFalse((api.data_dir / inputtrace.OUTPUT_NAME).exists())
+        self.assertEqual(list(api.data_dir.glob(inputtrace.OUTPUT_GLOB)), [])
         # Bridge allow-list unchanged.
         public = {n for n in dir(PageApi(api)) if not n.startswith("_")}
         self.assertNotIn("input_trace", public)
@@ -272,9 +286,10 @@ class ApiInputTraceIntegrationTests(unittest.TestCase):
         api._inputtrace_on_poll(api._trace._t0_mono + 0.10, [], [], None, None)
 
         self.assertFalse(api._trace.active)
-        out_path = api.data_dir / inputtrace.OUTPUT_NAME
-        self.assertTrue(out_path.is_file())
-        lines = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines()]
+        files = sorted(api.data_dir.glob(inputtrace.OUTPUT_GLOB))
+        self.assertEqual(len(files), 1)
+        self.assertIn(sid, files[0].name)
+        lines = [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
         kinds = [row["kind"] for row in lines]
         self.assertEqual(kinds[0], "trace_start")
         self.assertIn("web_pointer", kinds)
@@ -289,6 +304,113 @@ class ApiInputTraceIntegrationTests(unittest.TestCase):
         denied = api.activate("action:inputtrace-arm")
         self.assertFalse(api._trace.active)
         self.assertIn("in front", denied["message"].lower())
+
+    def test_web_writer_enforces_foreground_and_timeout_boundary(self):
+        with mock.patch.object(inputtrace, "enabled", return_value=True):
+            api = Api(config_path=self.cfg_path, start_threads=False)
+        api._run_js = lambda *_: None
+        api._gamenow_in_front = lambda: True
+
+        # 1) Delayed web event arriving after foreground loss is rejected and flushes foreground_lost.
+        api.activate("action:inputtrace-arm")
+        sid1 = api._trace.session_id
+        api._gamenow_in_front = lambda: False
+        late_ev = {
+            "kind": "web_key", "session_id": sid1, "page_id": "deadbeef",
+            "t_ms": 80.0, "perf_ms": 80.0, "key": "Tab",
+            "shift": True, "ctrl": False, "alt": False, "repeat": False, "nav_changed": True,
+            "nav_cmd": "lb", "section_before": "utilities", "section_after": "media",
+            "zone_before": "row", "zone_after": "row", "index_before": 0, "index_after": 0,
+        }
+        api.activate("action:inputtrace-web:" + json.dumps(late_ev))
+        self.assertFalse(api._trace.active)
+        f1 = api.data_dir / api._trace_last_file
+        rows1 = [json.loads(line) for line in f1.read_text(encoding="utf-8").splitlines()]
+        self.assertNotIn("web_key", [r["kind"] for r in rows1])
+        self.assertEqual(rows1[-1]["reason"], "foreground_lost")
+
+        # 2) Delayed web event arriving after timeout is rejected and flushes timeout.
+        api._gamenow_in_front = lambda: True
+        api.activate("action:inputtrace-arm")
+        sid2 = api._trace.session_id
+        expired_mono = api._trace._t0_mono + inputtrace.MAX_DURATION + 5.0
+        with mock.patch("gamenow.services.inputtrace_svc.time.monotonic", return_value=expired_mono):
+            api.activate("action:inputtrace-web:" + json.dumps({**late_ev, "session_id": sid2}))
+        self.assertFalse(api._trace.active)
+        f2 = api.data_dir / api._trace_last_file
+        self.assertNotEqual(f1, f2)
+        rows2 = [json.loads(line) for line in f2.read_text(encoding="utf-8").splitlines()]
+        self.assertNotIn("web_key", [r["kind"] for r in rows2])
+        self.assertEqual(rows2[-1]["reason"], "timeout")
+
+    def test_editable_ui_stop_halts_native_and_web_capture(self):
+        with mock.patch.object(inputtrace, "enabled", return_value=True):
+            api = Api(config_path=self.cfg_path, start_threads=False)
+        api._run_js = lambda *_: None
+        api._gamenow_in_front = lambda: True
+
+        api.activate("action:inputtrace-arm")
+        sid = api._trace.session_id
+        res = api.activate("action:inputtrace-stop:editable_ui")
+        self.assertFalse(api._trace.active)
+        self.assertIn("saved to", res["message"].lower())
+        # Subsequent native poll and web event are ignored.
+        pad = Pad(BUTTON["down"], 0.0, 0.0, index=0)
+        api._inputtrace_on_poll(api._trace._t0_mono + 1.0, [(0, pad)], [], pad, "down")
+        api.activate("action:inputtrace-web:" + json.dumps({
+            "kind": "web_pad", "session_id": sid, "page_id": "deadbeef",
+            "t_ms": 10.0, "perf_ms": 10.0, "cmd": "down",
+            "section_before": "settings", "section_after": "settings",
+            "zone_before": "row", "zone_after": "row", "index_before": 0, "index_after": 1,
+            "shelf_before": 0, "shelf_after": 0, "nav_changed": True,
+        }))
+        rows = [json.loads(line) for line in (api.data_dir / api._trace_last_file).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["kind"] for r in rows], ["trace_start", "trace_end"])
+        self.assertEqual(rows[-1]["reason"], "editable_ui")
+
+    def test_sequential_captures_write_distinct_session_files(self):
+        with mock.patch.object(inputtrace, "enabled", return_value=True):
+            api = Api(config_path=self.cfg_path, start_threads=False)
+        api._run_js = lambda *_: None
+        api._gamenow_in_front = lambda: True
+
+        sids = []
+        for _ in range(3):
+            api.activate("action:inputtrace-arm")
+            sids.append(api._trace.session_id)
+            res = api.activate("action:inputtrace-toggle")
+            self.assertIn("saved to input-trace-", res["message"])
+        files = sorted(api.data_dir.glob(inputtrace.OUTPUT_GLOB))
+        self.assertEqual(len(files), 3)
+        self.assertEqual(len(set(sids)), 3)
+        for sid in sids:
+            self.assertTrue(any(sid in f.name for f in files))
+
+    def test_failed_write_reports_failure_not_saved(self):
+        with mock.patch.object(inputtrace, "enabled", return_value=True):
+            api = Api(config_path=self.cfg_path, start_threads=False)
+        js = []
+        toasts = []
+        api._run_js = js.append
+        api._toast = toasts.append
+        api._gamenow_in_front = lambda: True
+
+        # Manual stop write failure reports failure clearly.
+        api.activate("action:inputtrace-arm")
+        with mock.patch("gamenow.services.inputtrace_svc.safeio.write_text", side_effect=OSError("disk full")):
+            res = api.activate("action:inputtrace-toggle")
+        self.assertIn("could not be saved", res["message"].lower())
+        self.assertNotIn("trace saved", res["message"].lower())
+        self.assertTrue(any('"saved": false' in call for call in js))
+
+        # Auto-expiry write failure toasts failure clearly.
+        api.activate("action:inputtrace-arm")
+        expired = api._trace._t0_mono + inputtrace.MAX_DURATION + 1.0
+        with mock.patch("gamenow.services.inputtrace_svc.safeio.write_text", side_effect=OSError("disk full")):
+            api._inputtrace_on_poll(expired, [], [], None, None)
+        self.assertEqual(len(toasts), 1)
+        self.assertIn("could not be saved", toasts[0].lower())
+        self.assertNotIn("trace saved", toasts[0].lower())
 
 
 if __name__ == "__main__":

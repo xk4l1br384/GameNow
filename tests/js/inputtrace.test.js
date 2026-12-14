@@ -196,12 +196,13 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   assert.equal(keyEv.section_before, 'utilities');
   assert.equal(keyEv.section_after, 'media');
 
-  // Primary click on rail:home logs once with fixed structural label only.
+  // Primary mousedown + click on rail:home logs exactly once (never double-counted).
   sent.length = 0;
   const fakeTabTarget = {
     id: '',
     closest: (sel) => (sel === '#rail .tab' ? { dataset: { section: 'home' } } : null),
   };
+  docHandlers.mousedown({ type: 'mousedown', button: 0, target: fakeTabTarget });
   docHandlers.click({ type: 'click', button: 0, target: fakeTabTarget });
   ctx.st = { ...ctx.st, section: 'home', zone: 'rail' };
   await Promise.resolve();
@@ -212,7 +213,49 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   assert.equal(ptrEv.section_after, 'home');
   assert.equal(ptrEv.nav_changed, true);
 
+  // Focusing an editable input immediately stops capture with editable_ui.
+  sent.length = 0;
+  docHandlers.focusin({ target: { tagName: 'INPUT', isContentEditable: false } });
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+
+  // Second capture on the same page still gets a fresh clock_align marker.
+  sent.length = 0;
+  ctx.__apply({ active: true, sessionId: 'b2c3d4e5', armedEpochMs: 1700000010000 });
+  assert.equal(sent.length, 1);
+  const secondAlign = JSON.parse(sent[0].replace(/^action:inputtrace-web:/, ''));
+  assert.equal(secondAlign.kind, 'clock_align');
+  assert.equal(secondAlign.session_id, 'b2c3d4e5');
+
+  // Clicking an editable target stops capture and emits no web_pointer event.
+  sent.length = 0;
+  docHandlers.click({ type: 'click', button: 0, target: { tagName: 'INPUT', isContentEditable: false } });
+  await Promise.resolve();
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+
+  // Controller input opening OSK stops capture cleanly without emitting web_pad.
+  sent.length = 0;
+  ctx.__apply({ active: true, sessionId: 'c3d4e5f6', armedEpochMs: 1700000020000 });
+  sent.length = 0;
+  const origHandle = ctx.handle;
+  ctx.handle = (cmd) => {
+    if (cmd === 'y') ctx.modal = { kind: 'search', osk: { field: 'search' } };
+    else origHandle(cmd);
+  };
+  ctx.__onInput('y');
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+
+  // Ctrl+Shift+F12 refuses to arm while OSK is open.
+  sent.length = 0;
+  let toasted = '';
+  ctx.toast = (m) => { toasted = m; };
+  docHandlers.keydown({ key: 'F12', ctrlKey: true, shiftKey: true, altKey: false, repeat: false, target: {}, preventDefault: () => {} });
+  assert.equal(sent.length, 0);
+  assert.match(toasted, /keyboard|text field/i);
+  ctx.modal = null;
+  ctx.handle = origHandle;
+
   // Window blur logs blur lifecycle event and asks backend to stop capture.
+  ctx.__apply({ active: true, sessionId: 'd4e5f607', armedEpochMs: 1700000030000 });
   sent.length = 0;
   winHandlers.blur();
   await Promise.resolve();
@@ -220,4 +263,38 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   assert.equal(sent.length, 2);
   assert.equal(JSON.parse(sent[0].replace(/^action:inputtrace-web:/, '')).event, 'blur');
   assert.equal(sent[1], 'action:inputtrace-stop:blur');
+});
+
+test('simulated mid-capture page reload emits a new page_id with clock_align and page_load', () => {
+  const app = fs.readFileSync(require.resolve('../../gamenow/web/app.js'), 'utf8');
+  const a1 = app.indexOf('  // --- opt-in input diagnostic trace');
+  const a2 = app.indexOf('  // Any input wakes a dimmed screen', a1);
+  const runPage = () => {
+    const sent = [];
+    const ctx = {
+      window: {
+        GN_INPUT_TRACE: TR,
+        pywebview: { api: { activate: (id) => { sent.push(id); return Promise.resolve({ refresh: false }); } } },
+      },
+      document: { activeElement: null },
+      bridge: () => ctx.window.pywebview.api,
+      performance: { now: () => 42.0 },
+      Date: { now: () => 1700000000500 },
+      Promise,
+      st: { section: 'utilities', zone: 'row', index: 0, shelf: 0 },
+      modal: null,
+      coveredName: null,
+      handle: () => {},
+    };
+    vm.runInNewContext(app.slice(a1, a2) + '\nthis.__apply = applyInputTrace; this.__pageId = PAGE_TRACE_ID;', ctx);
+    ctx.__apply({ active: true, sessionId: 'a1b2c3d4', armedEpochMs: 1700000000000 });
+    return { pageId: ctx.__pageId, events: sent.map((s) => JSON.parse(s.replace(/^action:inputtrace-web:/, ''))) };
+  };
+  const first = runPage();
+  const reloaded = runPage();
+  assert.deepEqual(first.events.map((e) => e.kind), ['clock_align', 'web_lifecycle']);
+  assert.deepEqual(reloaded.events.map((e) => e.kind), ['clock_align', 'web_lifecycle']);
+  assert.equal(reloaded.events[1].event, 'page_load');
+  assert.equal(reloaded.events[0].page_id, reloaded.pageId);
+  assert.equal(reloaded.events[1].page_id, reloaded.pageId);
 });

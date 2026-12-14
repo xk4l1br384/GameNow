@@ -13,6 +13,7 @@ Guardrails:
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
@@ -25,7 +26,19 @@ from . import navinput, win
 
 ENV_VAR = "GAMENOW_INPUT_TRACE"
 CLI_FLAG = "--input-trace"
-OUTPUT_NAME = "input-trace.jsonl"
+OUTPUT_PREFIX = "input-trace-"
+OUTPUT_GLOB = "input-trace-*.jsonl"
+
+
+def output_filename(session_id: str, armed_epoch_ms: int) -> str:
+    """Unique, chronologically sortable JSONL filename for one capture session."""
+    safe_id = session_id if _is_hex_id(session_id) else secrets.token_hex(4)
+    try:
+        dt = datetime.datetime.fromtimestamp(max(0, int(armed_epoch_ms)) / 1000.0, tz=datetime.timezone.utc)
+        stamp = dt.strftime("%Y%m%d-%H%M%S")
+    except (OSError, OverflowError, ValueError):
+        stamp = "00000000-000000"
+    return f"{OUTPUT_PREFIX}{stamp}-{safe_id}.jsonl"
 
 MAX_DURATION = 60.0       # seconds before an armed capture expires automatically
 MAX_EVENTS = 500          # hard cap on buffered events per capture session
@@ -407,7 +420,8 @@ class TraceRecorder:
             return True
         return False
 
-    def record_sdl_event(self, now_mono: float, event: str, slot: int, pad_type: int) -> bool:
+    def record_sdl_event(self, now_mono: float, event: str, slot: int, pad_type: int,
+                         *, allow_record: bool = True) -> bool:
         """Record an SDL open / first_sample / close event from the existing poller.
 
         Updates open-slot state even before arming so `trace_start` knows whether SDL already
@@ -424,7 +438,7 @@ class TraceRecorder:
             elif event == "sdl_close":
                 self._sdl_open_types.pop(slot, None)
                 self._sdl_sampled_slots.discard(slot)
-            if not self._active:
+            if not allow_record or not self._active:
                 return False
             return self._append_locked({
                 "kind": event,

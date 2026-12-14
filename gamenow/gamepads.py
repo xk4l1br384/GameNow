@@ -186,11 +186,16 @@ class SdlPads:
                 pass
 
     def update(self, read_power: bool = False) -> list[Pad]:
-        """Read every non-Xbox gamepad (input thread only)."""
-        return [pad for _, _, pad in self.update_typed(read_power)]
+        """Read every non-Xbox gamepad (input thread only), with zero trace tuple allocations."""
+        pads, _ = self._poll(read_power, with_types=False)
+        return pads
 
     def update_typed(self, read_power: bool = False) -> list[tuple[int, int, Pad]]:
         """Read every non-Xbox gamepad along with its slot and SDL_GamepadType enum."""
+        _, typed_pads = self._poll(read_power, with_types=True)
+        return typed_pads
+
+    def _poll(self, read_power: bool, *, with_types: bool) -> tuple[list[Pad], list[tuple[int, int, Pad]]]:
         s = self._sdl
         s.SDL_UpdateGamepads()
         count = ctypes.c_int(0)
@@ -211,7 +216,9 @@ class SdlPads:
                 self._sampled.discard(j)
                 if meta is not None:
                     self._notify_lifecycle("sdl_close", meta[0], meta[1])
-        pads, typed_pads, power = [], [], {}
+        pads: list[Pad] = []
+        typed_pads: list[tuple[int, int, Pad]] = []
+        power: dict[int, str] = {}
         for slot, (j, pad_type) in enumerate(wanted):
             index = SDL_SLOT_BASE + slot
             gp = self._open.get(j)
@@ -233,7 +240,8 @@ class SdlPads:
                       trigger(s.SDL_GetGamepadAxis(gp, AXIS_LT)), trigger(s.SDL_GetGamepadAxis(gp, AXIS_RT)),
                       index)
             pads.append(pad)
-            typed_pads.append((index, pad_type, pad))
+            if with_types:
+                typed_pads.append((index, pad_type, pad))
             if j not in self._sampled:
                 self._sampled.add(j)
                 self._notify_lifecycle("sdl_first_sample", index, pad_type)
@@ -242,10 +250,11 @@ class SdlPads:
                 power[index] = battery_label(s.SDL_GetGamepadPowerInfo(gp, ctypes.byref(percent)), percent.value)
         with self._lock:
             self._pads = pads
-            self._typed_pads = typed_pads
+            if with_types:
+                self._typed_pads = typed_pads
             if read_power:
                 self._power = power
-        return typed_pads
+        return pads, typed_pads
 
     def read_all(self) -> list[Pad]:
         with self._lock:
@@ -307,8 +316,20 @@ class Controllers:
         return merge(pads), x_samples, sdl_samples
 
     def read(self) -> Pad | None:
-        """All connected pads merged (call from the input loop: it also updates SDL)."""
-        return self.read_detailed()[0]
+        """All connected pads merged (normal hot path: no per-source diagnostic lists)."""
+        pads = self.xinput.read_all() if self.xinput.available else []
+        if self.sdl is not None:
+            now = self._clock()
+            read_power = now >= self._next_power
+            if read_power:
+                self._next_power = now + self.POWER_EVERY
+            try:
+                pads += self.sdl.update(read_power)
+            except Exception as exc:   # noqa: BLE001 (never let SDL take the controller away)
+                log.write(f"controller: SDL3 stopped working ({exc}); XInput only")
+                self.sdl = None
+        self.connected = len(pads)
+        return merge(pads)
 
     def read_all(self) -> list[Pad]:
         pads = self.xinput.read_all() if self.xinput.available else []
