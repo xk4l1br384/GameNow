@@ -64,6 +64,57 @@ class ApiTests(unittest.TestCase):
         self.assertIn("Elden", [i["name"] for i in state["items"]["games"]])
         self.assertIn("Plex", [i["name"] for i in state["items"]["apps"]])
 
+    def test_add_nonsteam_game_persists_on_both_shelves_without_launching(self):
+        from unittest.mock import patch
+
+        target = self.path.parent / "Standalone Game.exe"
+        target.write_bytes(b"fixture, never executed")
+        with patch("gamenow.launcher.launch") as launch:
+            result = PageApi(self.api).add_tile("nonsteam", str(target), "My game", "--windowed")
+            self.assertTrue(result["ok"], result)
+            launch.assert_not_called()
+        reloaded = Api(config_path=self.path, start_threads=False)
+        tile = next(t for t in reloaded.tiles if t.name == "My game")
+        self.assertEqual(tile.kind, config.PROGRAM)
+        self.assertEqual(tile.target, str(target))
+        self.assertEqual(tile.args, "--windowed")
+        self.assertTrue(tile.id.startswith("local-"))
+        state = reloaded.state()
+        self.assertIn(tile.id, [x["id"] for x in state["items"]["games"]])
+        your_games = next(s for s in state["shelves"] if s["title"] == "Your Games")
+        self.assertIn(tile.id, your_games["items"])
+        self.assertNotIn(tile.id, [x["id"] for x in state["items"]["apps"]])
+
+    def test_nonsteam_cannot_duplicate_or_reclassify_a_program(self):
+        target = self.path.parent / "Game.exe"
+        target.touch()
+        self.assertTrue(self.api.add_tile("program", str(target), "Existing app")["ok"])
+        result = self.api.add_tile("nonsteam", str(target), "New game")
+        self.assertFalse(result["ok"])
+        self.assertIn("Shelf", result["message"])
+        self.assertEqual(len([t for t in self.api.tiles if t.target == str(target)]), 1)
+        self.assertIn("Existing app", [x["name"] for x in self.api.state()["items"]["apps"]])
+
+    def test_nonsteam_deduplicates_normalized_paths_and_rejects_bad_targets(self):
+        folder = self.path.parent
+        target = folder / "Existing.EXE"
+        target.touch()
+        script = folder / "setup.cmd"
+        script.touch()
+        exe_folder = folder / "directory.exe"
+        exe_folder.mkdir()
+        for bad in ("", "relative.exe", str(folder / "missing.exe"), str(script),
+                    str(exe_folder), target.as_posix() + ":stream.exe", r"\\server\share\game.exe"):
+            with self.subTest(target=bad):
+                self.assertFalse(self.api.add_tile("nonsteam", bad, "not added")["ok"])
+        self.assertTrue(self.api.add_tile("nonsteam", str(target), "")["ok"])
+        alias = folder / "subfolder"
+        alias.mkdir()
+        duplicate = self.api.add_tile("nonsteam", str(alias / ".." / target.name), "Duplicate")
+        self.assertIn("already", duplicate["message"])
+        reloaded = Api(config_path=self.path, start_threads=False)
+        self.assertEqual([t.name for t in reloaded.tiles if t.id.startswith("local-")], ["Existing"])
+
     def test_add_validation(self):
         self.assertFalse(self.api.add_tile("steam", "not an id", "x")["ok"])
         self.assertFalse(self.api.add_tile("program", "", "x")["ok"])

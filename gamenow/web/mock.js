@@ -138,7 +138,7 @@
       { id: 'action:import', kind: 'action', name: 'Import games', subtitle: 'Steam, Epic, GOG, RetroArch', description: 'Finds games installed through Steam, the Epic Games Launcher and GOG, and games in your RetroArch playlists, and lets you pick which to add.', kicker: 'Utility', glyph: 'S', color: '#1a9fff' },
       { id: 'action:pick', kind: 'action', name: 'What should I play?', subtitle: 'Let GameNow choose', description: "Picks one of your games for you, leaning towards ones you haven't played in a while.", kicker: 'Utility', glyph: '\u2684', color: '#7e57c2' },
       { id: 'action:stats', kind: 'action', name: 'Play time', subtitle: '9 h this week', description: 'How long you have played this week, your most-played games and your longest recent session.', kicker: 'Utility', glyph: '\u25F7', color: '#ff7043' },
-      { id: 'action:add', kind: 'action', name: 'Add shortcut', subtitle: 'Steam, program or website', description: 'Add a Steam game by App ID or any program on this PC.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
+      { id: 'action:add', kind: 'action', name: 'Add game', subtitle: 'Steam, non-Steam or shortcut', description: 'Add a Steam or non-Steam game, program, or website.', kicker: 'Utility', glyph: '+', color: '#2de2a6' },
       { id: 'action:art', kind: 'action', name: 'Refresh artwork', subtitle: 'From SteamGridDB', kicker: 'Utility', glyph: '▦', color: '#3a7bd5' },
       { id: 'action:captures', kind: 'action', name: 'Captures', subtitle: 'Screenshots and clips', kicker: 'Utility', glyph: '📷', color: '#8e24aa' },
       { id: 'action:storage', kind: 'action', name: 'Storage', subtitle: 'Drives and space', kicker: 'Utility', glyph: '▤', color: '#607d8b' },
@@ -332,7 +332,11 @@
         return ok({ ok: true });
       },
       add_tile: (kind, target, name, args) => {
-        tiles.push({ id: 'n' + tiles.length, kind: kind === 'steam' ? 'steam' : 'program', name: name || 'New game', target });
+        if (kind === 'nonsteam' && (!/\.exe$/i.test(target) || tiles.some(t => String(t.target || '').toLowerCase() === target.toLowerCase()))) {
+          return ok({ ok: false, message: 'Choose an .exe that is not already in GameNow.' });
+        }
+        tiles.push({ id: 'n' + tiles.length, kind: kind === 'steam' ? 'steam' : 'program', name: name || 'New game', target,
+          ...(kind === 'nonsteam' ? { category: 'game' } : {}) });
         return ok({ ok: true, message: 'Added ' + (name || 'New game') + '.' });
       },
       pick_exe: () => ok('C:\\Games\\Example\\Example.exe'),
