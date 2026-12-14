@@ -1,3 +1,4 @@
+import contextlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -380,6 +381,80 @@ class QuickMenuTests(unittest.TestCase):
             self.api._close_app(force=False, target=(77, 900, "App", 100.0))
         close.assert_called_once_with(77)
         kill.assert_not_called()
+
+    def _close_patches(self, **extra):
+        """Common patches for a verified, safe, running target (pid 900, hwnd 77)."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(system, "own_pids", return_value={system.os.getpid()}))
+        stack.enter_context(mock.patch.object(system, "process_name", return_value="app.exe"))
+        stack.enter_context(mock.patch.object(system, "IS_WINDOWS", True))
+        stack.enter_context(mock.patch.object(system, "window_pid", return_value=900))
+        stack.enter_context(mock.patch("gamenow.services.quickmenu.time.sleep"))
+        for name, value in extra.items():
+            stack.enter_context(mock.patch.object(system, name, **value))
+        return stack
+
+    def test_force_close_rechecks_shutdown_after_blocking_validation(self):
+        def shutdown_during_validation(*_a, **_kw):
+            self.api._shutdown.set()
+            return True
+        with self._close_patches(pid_matches={"side_effect": shutdown_during_validation}), \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=True, target=(77, 900, "App", 100.0))
+        kill.assert_not_called()
+
+    def test_polite_close_rechecks_shutdown_after_blocking_validation(self):
+        def shutdown_during_validation(*_a, **_kw):
+            self.api._shutdown.set()
+            return True
+        with self._close_patches(pid_matches={"side_effect": shutdown_during_validation}), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "App", 100.0))
+        close.assert_not_called()
+        kill.assert_not_called()
+
+    def test_polite_close_wait_is_cancelled_when_shutdown_starts(self):
+        with self._close_patches(pid_matches={"return_value": True}), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 0.7, 5.0, 5.0]), \
+                mock.patch.object(system, "close_window", side_effect=lambda _h: self.api._shutdown.set()) as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "App", 100.0))
+        close.assert_called_once_with(77)
+        kill.assert_not_called()
+
+    def test_escalation_does_not_kill_when_shutdown_starts_during_final_identity_check(self):
+        calls = {"n": 0}
+
+        def pid_matches(*_a, **_kw):
+            calls["n"] += 1
+            if calls["n"] >= 2:   # start validation passed; the escalation check is the second
+                self.api._shutdown.set()
+            return True
+        with self._close_patches(pid_matches={"side_effect": pid_matches}), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 5.0, 5.0, 5.0]), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "App", 100.0))
+        close.assert_called_once_with(77)
+        kill.assert_not_called()
+
+    def test_stale_menu_refresh_does_not_erase_the_current_generations_tokens(self):
+        self.api.menu_open = True
+        self.api._menu_gen = 4
+        fresh = {"fresh-close": ("close", {"kind": "window", "hwnd": 77, "pid": 900}),
+                 "fresh-kill": ("kill", {"kind": "window", "hwnd": 77, "pid": 900})}
+
+        def resolve_then_menu_reopens(gen=None):
+            # While this refresh was resolving, the menu was retired, reopened and re-minted.
+            self.api._menu_gen = 5
+            self.api._menu_close_tokens = dict(fresh)
+            return {"kind": "window", "hwnd": 77, "pid": 900, "label": "App", "started_at": 100.0}
+        with mock.patch.object(self.api, "_resolve_menu_close_target", side_effect=resolve_then_menu_reopens):
+            items = self._items()
+        self.assertNotIn("close", items)
+        self.assertNotIn("kill", items)
+        self.assertEqual(self.api._menu_close_tokens, fresh)
 
     def test_concurrent_close_and_kill_and_refresh_before_delivery_dispatch_at_most_once(self):
         import threading

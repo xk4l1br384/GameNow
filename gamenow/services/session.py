@@ -429,12 +429,34 @@ class SessionMixin:
         except Exception:   # noqa: BLE001
             return False
 
-    def _check_deferred_return(self, now: float, *, allow_shell_and_blank: bool) -> tuple[bool, int, bool]:
+    def _deferred_observe(self, now: float) -> bool:
+        """Per-frame foreground observation while deferred (between watch polls).
+
+        Feeds the same post-exit blank-settling state as the watch tick: any nonblank or
+        unreadable sample clears the blank interval, and a blank observed while a return is
+        pending starts it at observation time. Returns True only when GameNow is positively
+        in front (the caller blocks page input otherwise)."""
+        try:
+            fg_hwnd, _fg_pid, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            self._deferred_empty_since = None
+            return False
+        if fg_hwnd != 0:
+            self._deferred_empty_since = None
+        elif getattr(self, "_deferred_return_pending", False) and self._deferred_empty_since is None:
+            self._deferred_empty_since = now
+        return self._gamenow_in_front()
+
+    def _check_deferred_return(self, now: float, *, allow_shell_and_blank: bool,
+                               start_blank: bool = True) -> tuple[bool, int, bool]:
         """Validate whether GameNow may safely complete a deferred return.
 
         Resolves host window handles and any child/class identity BEFORE reconfirming the
         foreground pair and shutdown state so a prompt appearing during handle lookup cannot
-        be covered or lose focus. Returns `(safe, launcher_hwnd, gamenow_in_front)`.
+        be covered or lose focus. `start_blank=False` (the exit-detection tick, whose `now`
+        predates a possibly slow poll) never starts the blank interval, so settling time is
+        only counted from a blank observed after exit detection completed.
+        Returns `(safe, launcher_hwnd, gamenow_in_front)`.
         """
         launcher_hwnd = self._hwnd(LAUNCHER_TITLE)
         host_handles = {launcher_hwnd} if launcher_hwnd else set()
@@ -450,6 +472,8 @@ class SessionMixin:
         if fg_hwnd == 0:
             if allow_shell_and_blank:
                 if getattr(self, "_deferred_empty_since", None) is None:
+                    if not start_blank:
+                        return False, 0, False
                     self._deferred_empty_since = now
                 if (now - self._deferred_empty_since) >= steamcover.BLANK_SETTLE:
                     try:
@@ -516,12 +540,18 @@ class SessionMixin:
             return
         what = "Steam game" if self.active_tile is None or self.active_tile.kind == config.STEAM else "game"
         if recall:
-            log.write(f"launch: recall after {'Steam' if what == 'Steam game' else 'the'} time limit; GameNow comes forward")
+            pending = bool(getattr(self, "_deferred_return_pending", False))
             self.watch = self.active_tile = None
             self._deferred_return_pending = False
             self._deferred_empty_since = None
-            system.force_foreground(self._hwnd(LAUNCHER_TITLE))
-            self._reset_steam_splash_order()
+            if pending:
+                # The game already ended (play recorded): finish the pending return once,
+                # selecting the origin tile, without recording play again.
+                self._restore()
+            else:
+                system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+                self._reset_steam_splash_order()
+            log.write(f"launch: recall after {'Steam' if what == 'Steam game' else 'the'} time limit; GameNow comes forward")
             return
         watch, tile = self.watch, self.active_tile
         if watch is not None and tile is not None:
@@ -551,18 +581,20 @@ class SessionMixin:
                     self.watch = self.active_tile = None
                     self._deferred_empty_since = None
                     self._deferred_return_pending = True
-                    safe, launcher_hwnd, _ = self._check_deferred_return(now, allow_shell_and_blank=True)
+                    safe, launcher_hwnd, _ = self._check_deferred_return(
+                        now, allow_shell_and_blank=True, start_blank=False)
                     if not safe:
+                        self._steam_covered = True
                         log.write(f"launch: {what} ended after the time limit while foreground is unsafe/uncertain; "
                                   "GameNow stays ready underneath")
-                        self._steam_covered = True
                         return
-                    log.write(f"launch: {what} ended after the time limit; returning to GameNow")
+                    # No file I/O between the final foreground check and the transition.
                     self._deferred_return_pending = False
                     self._restore(launcher_hwnd=launcher_hwnd)
+                    log.write(f"launch: {what} ended after the time limit; returning to GameNow")
                     return
-                log.write(f"launch: {what} ended after the time limit; returning to GameNow")
                 self._restore()
+                log.write(f"launch: {what} ended after the time limit; returning to GameNow")
                 return
             log.write("launch: Steam never reported the game after the time limit; no longer watching"
                       if what == "Steam game" else
@@ -576,15 +608,16 @@ class SessionMixin:
             self._steam_covered = True
             return
         if allow_shell_and_blank:
-            log.write("launch: deferred return settled; returning to GameNow")
+            # No file I/O between the final foreground check and the transition.
             self._deferred_return_pending = False
             self._restore(launcher_hwnd=launcher_hwnd)
+            log.write("launch: deferred return settled; returning to GameNow")
             return
-        log.write("launch: GameNow is in front again; always-on-top restored")
         focus, self._focus_after = self._focus_after, None
         self._reset_steam_splash_order()
         if focus:
             self._run_js(f"window.gn && window.gn.restored({json.dumps(focus)})")
+        log.write("launch: GameNow is in front again; always-on-top restored")
 
     def _late_game_in_front(self, tile: config.Tile, now: float) -> bool:
         """The game's own visible window has been in front for two samples in a row."""

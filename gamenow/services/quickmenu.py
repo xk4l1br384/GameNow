@@ -252,20 +252,24 @@ class QuickMenuMixin:
             if tokens is None:
                 tokens = {}
                 self._menu_close_tokens = tokens
-            tokens.clear()
-            pending = getattr(self, "_menu_pending_close", None)
-            has_pending = pending is not None and pending[0] == gen_before
-            if (close_target is not None
-                    and getattr(self, "menu_open", False)
-                    and not self._is_shutting_down()
-                    and not has_pending
-                    and getattr(self, "_menu_gen", 0) == gen_before):
-                close_token = secrets.token_urlsafe(12)
-                kill_token = secrets.token_urlsafe(12)
-                tokens[close_token] = ("close", close_target)
-                tokens[kill_token] = ("kill", close_target)
-            else:
+            if getattr(self, "_menu_gen", 0) != gen_before:
+                # A stale refresh (menu retired/reopened meanwhile) must not touch the
+                # current generation's tokens.
                 close_target = None
+            else:
+                tokens.clear()
+                pending = getattr(self, "_menu_pending_close", None)
+                has_pending = pending is not None and pending[0] == gen_before
+                if (close_target is not None
+                        and getattr(self, "menu_open", False)
+                        and not self._is_shutting_down()
+                        and not has_pending):
+                    close_token = secrets.token_urlsafe(12)
+                    kill_token = secrets.token_urlsafe(12)
+                    tokens[close_token] = ("close", close_target)
+                    tokens[kill_token] = ("kill", close_target)
+                else:
+                    close_target = None
         if close_target is not None:
             app = close_target["label"]
             items.append({"id": "close", "arg": close_token, "label": f"Close {app}", "icon": "\u2715",
@@ -664,9 +668,14 @@ class QuickMenuMixin:
             return
         if force:
             log.write(f"menu: force closing app (pid {pid})")
+            # Shutdown may begin during blocking validation or logging: re-check immediately before acting.
+            if self._is_shutting_down():
+                return
             system.kill_tree(pid, started_at=started_at)
-            if self.hidden:
+            if self.hidden and not self._is_shutting_down():
                 self._restore()
+            return
+        if self._is_shutting_down():
             return
         system.close_window(hwnd)
         deadline = time.monotonic() + 4
@@ -680,16 +689,23 @@ class QuickMenuMixin:
 
         lost = False
         while time.monotonic() < deadline:
+            if self._is_shutting_down():
+                log.write("menu: close wait cancelled; GameNow is exiting")
+                return
             if not _window_still_open():
                 lost = True
                 break
             time.sleep(0.2)
+        if self._is_shutting_down():
+            return
         if not lost and time.monotonic() >= deadline and _still_safe_target():
             log.write(f"menu: app (pid {pid}) did not close; ending it")
+            if self._is_shutting_down():
+                return
             system.kill_tree(pid, started_at=started_at)
         else:
             log.write(f"menu: app window (pid {pid}) closed or target no longer verified")
-        if self.hidden:
+        if self.hidden and not self._is_shutting_down():
             self._restore()
 
     def _wifi(self) -> dict:
