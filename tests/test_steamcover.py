@@ -1662,13 +1662,13 @@ class RealOwnershipFlowTests(unittest.TestCase):
                                       win.Pad(0, 0, 0)])
         self.assertEqual(emitted, ["a"])
 
-    def _local_game_in_keys_mode(self):
-        """A deferred local watch whose controller mode maps to the keyboard."""
+    def _local_game_in_keys_mode(self, mode=None):
+        """A deferred local watch whose controller mode maps to the keyboard (or `mode`)."""
         from gamenow import padmodes
         self._seen_local_exit()
         self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
         self.api.watch.poll.return_value = False
-        patcher = mock.patch.object(self.api, "_pad_mode", return_value=padmodes.KEYS)
+        patcher = mock.patch.object(self.api, "_pad_mode", return_value=mode or padmodes.KEYS)
         patcher.start()
         self.addCleanup(patcher.stop)
         applied = []
@@ -1724,6 +1724,36 @@ class RealOwnershipFlowTests(unittest.TestCase):
             self.fg = (10, self.me_pid, "GameNow")
             self.api._cover_step(2.0)
             restore.assert_called_once()
+
+    def test_muted_mouse_mapper_sends_no_unmatched_button_up_when_replaced(self):
+        from gamenow import padmodes, win
+        applied = self._local_game_in_keys_mode(padmodes.MOUSE)
+        self.fg = (999, 8888, "Foreign Prompt")
+        a = win.Pad(win.BUTTON["a"], 0, 0)
+
+        def focus_returns_to_gamenow():
+            self.fg = (10, self.me_pid, "GameNow")   # the mapper is replaced while A is still held
+            return a
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([a, a, a, focus_returns_to_gamenow, a, a, win.Pad(0, 0, 0)])
+        self.assertEqual([x for x in applied if x[0] == "button"], [])
+
+    def test_mouse_mapper_that_forwarded_a_real_down_still_sends_exactly_one_up(self):
+        from gamenow import padmodes, win
+        applied = self._local_game_in_keys_mode(padmodes.MOUSE)
+        self.fg = (999, 8888, "Foreign Prompt")
+        a = win.Pad(win.BUTTON["a"], 0, 0)
+
+        def focus_returns_to_gamenow():
+            self.fg = (10, self.me_pid, "GameNow")   # mid-drag: the real down must be released
+            return a
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([win.Pad(0, 0, 0), win.Pad(0, 0, 0), a, a, focus_returns_to_gamenow, a,
+                            win.Pad(0, 0, 0)])
+        buttons = [x for x in applied if x[0] == "button"]
+        self.assertEqual([b[2] for b in buttons], [True, False])
 
     def test_closing_native_menu_is_never_proof_that_gamenow_may_return(self):
         from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE

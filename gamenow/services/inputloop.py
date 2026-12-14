@@ -50,7 +50,9 @@ class InputMixin:
             prefs = self.settings["mouse"]
             if want != mapper_mode or (want == padmodes.MOUSE and prefs != mapper_prefs):
                 if mapper is not None:
-                    self._apply_pad_actions(mapper.release())
+                    released = mapper.release()
+                    if not map_hold:   # a muted mapper forwarded no downs, so it owes no ups
+                        self._apply_pad_actions(released)
                 mapper, mapper_mode = padmodes.mapper_for(want, combo, prefs), want
                 mapper_prefs = dict(prefs)
                 # Buttons already held when a mapper starts (the B that dismissed the menu, the A
@@ -234,7 +236,9 @@ class InputMixin:
                 self._emit(nav_input)
             time.sleep(INPUT_LOOP_FAST)
         if mapper is not None:
-            self._apply_pad_actions(mapper.release())
+            released = mapper.release()
+            if not map_hold:
+                self._apply_pad_actions(released)
 
     def _capture_step(self, buttons: int, now: float) -> None:
         """Recording new quick menu buttons: wait for every button to be let go (the A press
