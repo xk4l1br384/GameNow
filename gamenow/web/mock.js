@@ -52,32 +52,68 @@
   const cycle = (values, current) => values[(values.indexOf(current) + 1) % values.length];
   const onoff = (value) => value ? 'On' : 'Off';
   const titleCase = (value) => value[0].toUpperCase() + value.slice(1);
-  // Small, local, synthetic landscapes: no external network or production data in the preview.
+  // Small, local, synthetic artwork: distinct portrait (Games 2:3), wide capsule (Home), and hero backdrop.
   const artCache = new Map();
-  function sampleArt(id, color, portrait) {
-    const key = [id, color, portrait].join(':');
+  function sampleArt(id, color, variant, label = '') {
+    const key = [id, color, variant, label].join(':');
     if (artCache.has(key)) return artCache.get(key);
-    const seed = Array.from(id).reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 0);
-    const w = portrait ? 240 : 640, h = portrait ? 360 : 360;
-    const sunX = Math.round(w * (.55 + seed % 30 / 100));
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#sky)"/><circle cx="${sunX}" cy="${82 + seed % 65}" r="55" fill="${color}" opacity=".85"/><path d="M0 ${h}V${h * .65}L${w * .22} ${h * .37} ${w * .44} ${h * .7} ${w * .72} ${h * .3} ${w} ${h * .72}V${h}Z" fill="#111b2a"/><path d="M0 ${h}V${h * .84}L${w * .42} ${h * .62} ${w * .6} ${h * .81} ${w} ${h * .54}V${h}Z" fill="#080d14"/></svg>`;
+    const seed = Array.from(id + ':' + variant).reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 0);
+    let svg = '';
+    if (variant === 'wide') {
+      const w = 920, h = 430;
+      const accent = colors[(seed + 2) % colors.length];
+      const safe = String(label || id).replace(/[<>&"]/g, '');
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#141e30"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${740 - (seed % 140)}" cy="${130 + (seed % 90)}" r="150" fill="${accent}" opacity=".28"/><path d="M0 ${h}L320 190 610 340 ${w} 140V${h}Z" fill="#0b1220" opacity=".68"/><rect x="422" y="255" width="76" height="8" rx="4" fill="${accent}"/><text x="460" y="330" text-anchor="middle" fill="#f2f5fa" font-family="Segoe UI,sans-serif" font-size="60" font-weight="800">${safe}</text></svg>`;
+    } else if (variant === 'portrait' || variant === true) {
+      const w = 240, h = 360;
+      const sunX = Math.round(w * (.55 + seed % 30 / 100));
+      const safe = String(label || id).replace(/[<>&"]/g, '');
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#sky)"/><circle cx="${sunX}" cy="${82 + seed % 65}" r="48" fill="${color}" opacity=".85"/><path d="M0 ${h}V${h * .65}L${w * .22} ${h * .37} ${w * .44} ${h * .7} ${w * .72} ${h * .3} ${w} ${h * .72}V${h}Z" fill="#111b2a"/><path d="M0 ${h}V${h * .84}L${w * .42} ${h * .62} ${w * .6} ${h * .81} ${w} ${h * .54}V${h}Z" fill="#080d14"/><text x="16" y="336" fill="#f2f5fa" font-family="Segoe UI,sans-serif" font-size="22" font-weight="800">${safe}</text></svg>`;
+    } else {
+      const w = 640, h = 360;
+      const sunX = Math.round(w * (.55 + seed % 30 / 100));
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#sky)"/><circle cx="${sunX}" cy="${82 + seed % 65}" r="55" fill="${color}" opacity=".85"/><path d="M0 ${h}V${h * .65}L${w * .22} ${h * .37} ${w * .44} ${h * .7} ${w * .72} ${h * .3} ${w} ${h * .72}V${h}Z" fill="#111b2a"/><path d="M0 ${h}V${h * .84}L${w * .42} ${h * .62} ${w * .6} ${h * .81} ${w} ${h * .54}V${h}Z" fill="#080d14"/></svg>`;
+    }
     const uri = 'data:image/svg+xml,' + encodeURIComponent(svg);
     artCache.set(key, uri);
     return uri;
+  }
+
+  const customArtChoices = new Map();
+  function mockArtList(t, slot) {
+    const dims = slot === 'grid' ? [[600, 900], [600, 900], [600, 900], [342, 482], [600, 900]]
+      : slot === 'wide' ? [[920, 430], [920, 430], [920, 430], [460, 215]]
+      : [[3840, 1240], [3840, 1240], [1920, 620], [1920, 620]];
+    const variant = slot === 'grid' ? 'portrait' : slot === 'wide' ? 'wide' : 'hero';
+    return dims.map(([width, height], idx) => {
+      const c = colors[(idx + t.name.length) % colors.length];
+      return {
+        index: idx,
+        thumb: sampleArt(`${t.id}-${slot}-${idx}`, c, variant, `${t.name} #${idx + 1}`),
+        width, height, score: Math.max(1, 24 - idx * 4), style: idx % 2 ? 'alternate' : 'official',
+      };
+    });
   }
 
   function item(t, i) {
     const game = t.kind !== 'program';
     const color = t.color || colors[i % colors.length];
     const missing = query.get('art') === 'missing' || (t.id.startsWith('sample-') && i % 11 === 0);
+    const custom = customArtChoices.get(t.id) || {};
+    const portraitArt = custom.grid || (game ? sampleArt(t.id, color, 'portrait', t.name) : null);
+    const wideArt = custom.wide || (!t.stockArt && game ? sampleArt(t.id, color, 'wide', t.name) : null);
+    const heroArt = custom.hero || (!t.stockArt ? sampleArt(t.id, color, 'hero') : null);
     return {
       id: t.id, kind: 'tile', name: t.customName || t.name, originalName: t.name, canRemove: t.kind !== 'steam',
       subtitle: t.kind === 'bigpicture' ? 'Steam Big Picture' : game ? 'Steam game' : 'Program',
       description: game ? (t.kind === 'bigpicture' ? 'Open Steam Big Picture mode.' : 'Steam App ID ' + t.target) : t.target,
       kicker: game ? 'Steam' : 'Program',
-      icon: missing ? null : t.stockArt ? 'stock/' + t.stockArt + '.png' : game ? sampleArt(t.id, color, true) : null,
-      hero: !missing && !t.stockArt ? sampleArt(t.id, color, false) : null,
-      fullArt: !missing && Boolean(t.stockArt || game), color, glyph: null,
+      icon: missing ? null : t.stockArt ? 'stock/' + t.stockArt + '.png' : portraitArt,
+      wide: missing ? null : wideArt,
+      hero: missing ? null : heroArt,
+      canPickArt: !t.stockArt && t.kind !== 'bigpicture',
+      customArt: Object.keys(custom),
+      fullArt: !missing && Boolean(t.stockArt || portraitArt), color, glyph: null,
       // Registry fields (gamenow/items.py), as the Python side sends them.
       category: categoryOf(t), provider: game ? 'steam' : 'custom',
       launchMethod: t.kind === 'program' ? 'exe' : 'uri', controllerSupport: 'native',
@@ -306,6 +342,34 @@
         if (!t) return ok({ ok: false, message: 'That item no longer exists.', refresh: true });
         const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
         if (action === 'hide') { t.hidden = true; return ok({ ok: true, message: t.name + ' hidden.', refresh: true }); }
+        if (action.startsWith('art:')) {
+          const parts = action.split(':');
+          const op = parts[1];
+          const labels = { grid: 'Games cover', wide: 'Home card', hero: 'Hero backdrop' };
+          if (op === 'list' && parts.length === 3) {
+            const slot = parts[2];
+            const custom = customArtChoices.get(t.id) || {};
+            return ok({ ok: true, tileId: t.id, tileName: t.customName || t.name, slot, token: `mock-${t.id}-${slot}`, custom: Boolean(custom[slot]), items: mockArtList(t, slot) });
+          }
+          if (op === 'pick' && parts.length === 4) {
+            const [, , token, rawIdx] = parts;
+            const slot = token.split('-').pop();
+            const list = mockArtList(t, slot);
+            const chosen = list[Number(rawIdx)];
+            if (!chosen) return ok({ ok: false, message: 'Invalid artwork selection.' });
+            const custom = { ...(customArtChoices.get(t.id) || {}), [slot]: chosen.thumb };
+            customArtChoices.set(t.id, custom);
+            return ok({ ok: true, message: `Updated ${labels[slot] || 'Artwork'} for ${t.customName || t.name}.`, refresh: true });
+          }
+          if (op === 'reset' && parts.length === 3) {
+            const slot = parts[2];
+            const custom = { ...(customArtChoices.get(t.id) || {}) };
+            delete custom[slot];
+            customArtChoices.set(t.id, custom);
+            return ok({ ok: true, message: `Reset ${labels[slot] || 'Artwork'} for ${t.customName || t.name}.`, refresh: true });
+          }
+          return ok({ ok: false, message: 'Unknown artwork option.' });
+        }
         if (action === 'favorite') t.favorite = !(t.favorite === undefined ? t.id === 't2' : t.favorite);
         if (action === 'coop') t.coopChoice = { '': 'on', on: 'off', off: '' }[t.coopChoice || ''];
         if (action === 'category') t.category = cycle(['game', 'video', 'music', 'app'], categoryOf(t));

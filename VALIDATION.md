@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Separate portrait/wide/hero artwork & SteamGridDB picker (D-79)
+
+- With a SteamGridDB API key configured, run **Utilities → Refresh artwork** (or let missing slots fetch automatically). Verify **Games** tiles show crisp `2:3` portrait covers with no cropped titles (e.g. Sea of Stars, Phantom Blade Zero), **Home** cards show wide landscape capsules distinct from the hero backdrop behind them (e.g. Queen's Domain), and the hero backdrop uses high-resolution hero art.
+- Press `X` on a game tile (on **Games** or **Home → Jump Back In**) and choose **Change artwork**. Confirm the picker opens on **Games cover (2:3)** from Games or **Home card (Wide)** from Home, `LB`/`RB` switches cleanly across **Games cover (2:3)**, **Home card (Wide)**, and **Hero backdrop**, D-pad navigates the grid with visible focus rings and resolution badges, `A` applies the chosen artwork and updates the tile/backdrop immediately, and `Y` resets the slot to automatic.
+- Run **Utilities → Refresh artwork** after choosing a custom cover/hero and confirm the hand-picked slot is preserved. Repeat at 720p/1080p with Larger text, Light theme, and High contrast.
+
 ## Home and Games tweaks after build 35
 
 - Home: cards are larger and a bit taller than in build 35; Surprise me and All Games icons are bigger. Nothing is clipped with Larger text and the next-shelf line still shows.

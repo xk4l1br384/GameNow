@@ -201,6 +201,70 @@ class ApiTests(unittest.TestCase):
     def test_unknown_tile_activation_is_safe(self):
         self.assertIn("message", self.api.activate("nope"))
 
+    def test_artwork_picker_lists_validates_saves_and_resets_via_item_action(self):
+        from unittest.mock import patch
+        from gamenow import griddb
+
+        self.assertTrue(self.api.add_tile("steam", "1245620", "Sea of Stars")["ok"])
+        tile = next(t for t in self.api.tiles if t.name == "Sea of Stars")
+        bridge = PageApi(self.api)
+        art_dir = self.path.parent / "art"
+        art_dir.mkdir()
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), patch("gamenow.griddb.read_key", return_value=""):
+            missing = bridge.item_action(tile.id, "art:list:grid")
+            self.assertFalse(missing["ok"])
+            self.assertEqual(missing["open"], "sgdb")
+
+        candidates = [
+            {"id": 11, "url": "https://cdn/portrait1.png", "thumb": "https://cdn/t1.png",
+             "mime": "image/png", "width": 600, "height": 900, "score": 25, "style": "official"},
+            {"id": 12, "url": "https://cdn/portrait2.jpg", "thumb": "https://cdn/t2.jpg",
+             "mime": "image/jpeg", "width": 600, "height": 900, "score": 10, "style": "alternate"},
+        ]
+
+        def fake_save(tile_id, kind, record, art_dir=art_dir, download=None):
+            dest = art_dir / f"{tile_id}.{kind}.jpg"
+            dest.write_bytes(b"full-res-bytes")
+            return dest
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb.list_candidates", return_value=candidates), \
+                patch("gamenow.griddb.save_record", side_effect=fake_save) as save_mock:
+            listed = bridge.item_action(tile.id, "art:list:grid")
+            self.assertTrue(listed["ok"])
+            self.assertEqual(listed["slot"], "grid")
+            self.assertEqual(len(listed["items"]), 2)
+            self.assertNotIn("url", listed["items"][0])  # page only gets thumb + index, never raw download URL
+            token = listed["token"]
+
+            # Reject bad tokens, wrong tile, and out-of-range indices.
+            self.assertFalse(bridge.item_action(tile.id, "art:pick:bogus:0")["ok"])
+            self.assertFalse(bridge.item_action(tile.id, f"art:pick:{token}:9")["ok"])
+            self.assertFalse(bridge.item_action("stock-plex", f"art:pick:{token}:0")["ok"])
+
+            picked = bridge.item_action(tile.id, f"art:pick:{token}:1")
+            self.assertTrue(picked["ok"])
+            self.assertTrue(picked["refresh"])
+            save_mock.assert_called_once()
+            self.assertEqual(save_mock.call_args.args[2]["url"], "https://cdn/portrait2.jpg")
+
+            # Persisted custom_art survives reload and exposes separate icon/wide/hero slots.
+            reloaded = Api(config_path=self.path, start_threads=False)
+            self.assertEqual(reloaded.item_state.get(tile.id).custom_art, ["grid"])
+            game_card = next(x for x in reloaded.state()["items"]["games"] if x["id"] == tile.id)
+            self.assertNotEqual(game_card.get("canPickArt"), False)
+            self.assertEqual(game_card["customArt"], ["grid"])
+            self.assertIn(f"{tile.id}.grid.jpg", game_card["icon"])
+            plex_card = next(x for x in reloaded.state()["items"]["apps"] if x["id"] == "stock-plex")
+            self.assertIs(plex_card.get("canPickArt"), False)
+
+            reset = PageApi(reloaded).item_action(tile.id, "art:reset:grid")
+            self.assertTrue(reset["ok"])
+            self.assertEqual(reloaded.item_state.get(tile.id).custom_art, [])
+            self.assertIsNone(griddb.art_path(tile.id, "grid", art_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

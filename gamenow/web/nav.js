@@ -34,7 +34,7 @@
 
   // Every field read by cardHtml, artHtml or actionArt.
   function cardKey(it) {
-    return [it.id, it.kind, it.name, it.subtitle, it.color, it.icon, it.hero, it.fullArt,
+    return [it.id, it.kind, it.name, it.subtitle, it.color, it.icon, it.wide, it.hero, it.fullArt,
       it.glyph, it.progress, it.favorite, it.toggle, it.badge, it.busy];
   }
 

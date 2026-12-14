@@ -1,6 +1,8 @@
 """Tile icons and artwork."""
 from __future__ import annotations
 
+import secrets
+import threading
 import time
 
 from .. import (
@@ -15,6 +17,14 @@ from .. import (
 from .common import (
     _icon_data_uri,
 )
+
+ART_SLOT_LABELS = {
+    "grid": "Games cover",
+    "wide": "Home card",
+    "hero": "Hero backdrop",
+}
+ART_PICK_MAX_SESSIONS = 8
+ART_PICK_TTL = 900.0
 
 
 class ArtworkMixin:
@@ -111,10 +121,12 @@ class ArtworkMixin:
     def _queue_art(self, tile: config.Tile, force: bool = False) -> bool:
         if not self._wants_art(tile) or not griddb.read_key():
             return False
-        if not force and (tile.id in self._art_attempted or griddb.art_path(tile.id, "grid")):
-            return False
+        if not force:
+            has_all = all(griddb.art_path(tile.id, kind) is not None for kind in griddb.ART_KINDS)
+            if tile.id in self._art_attempted or has_all:
+                return False
         self._art_attempted.add(tile.id)
-        self._art_jobs.put(tile)
+        self._art_jobs.put((tile, bool(force)))
         return True
 
     def _queue_all_art(self, force: bool) -> int:
@@ -122,12 +134,20 @@ class ArtworkMixin:
 
     def _art_worker(self) -> None:
         while True:
-            tile = self._art_jobs.get()
+            job = self._art_jobs.get()
+            tile, force = job if isinstance(job, tuple) else (job, False)
             key = griddb.read_key()
             if not key or not self._art_enabled or self._tile(tile.id) is None:
                 continue
+            skip = set(self.item_state.get(tile.id).custom_art)
+            if not force:
+                for kind in griddb.ART_KINDS:
+                    if griddb.art_path(tile.id, kind) is not None:
+                        skip.add(kind)
+            if len(skip) >= len(griddb.ART_KINDS):
+                continue
             try:
-                got_grid, got_hero = griddb.fetch(tile, key)
+                got = griddb.fetch(tile, key, skip_kinds=skip)
             except griddb.GridDBError as exc:
                 log.write(f"steamgriddb: '{tile.name}': {exc}")
                 if "rejected the API key" in str(exc):
@@ -137,11 +157,108 @@ class ArtworkMixin:
             except Exception as exc:  # never let one bad reply stop the worker
                 log.write(f"steamgriddb: '{tile.name}' failed: {exc}")
                 continue
-            log.write(f"steamgriddb: '{tile.name}' grid={'yes' if got_grid else 'no'} "
-                      f"hero={'yes' if got_hero else 'no'}")
-            if got_grid or got_hero:
+            log.write(
+                f"steamgriddb: '{tile.name}' "
+                f"grid={'yes' if got.get('grid') else 'no'} "
+                f"wide={'yes' if got.get('wide') else 'no'} "
+                f"hero={'yes' if got.get('hero') else 'no'}"
+            )
+            if any(got.values()):
                 self._run_js("window.gn && window.gn.refresh()")
             time.sleep(0.3)  # be gentle with the API
+
+    def _art_pick_store(self) -> tuple[threading.Lock, dict]:
+        lock = self.__dict__.setdefault("_art_pick_lock", threading.Lock())
+        sessions = self.__dict__.setdefault("_art_pick_sessions", {})
+        return lock, sessions
+
+    def _art_action(self, tile: config.Tile, action: str) -> dict:
+        """Controller-driven SteamGridDB artwork picker via item_action (no new bridge methods)."""
+        if not self._wants_art(tile):
+            return {"ok": False, "message": "Artwork cannot be changed for this item."}
+        parts = action.split(":")
+        op = parts[1] if len(parts) > 1 else ""
+        if op == "list" and len(parts) == 3:
+            slot = parts[2]
+            if slot not in griddb.ART_KINDS:
+                return {"ok": False, "message": "Unknown artwork slot."}
+            key = griddb.read_key()
+            if not key:
+                return {"ok": False, "open": "sgdb", "message": "Add a SteamGridDB API key first."}
+            try:
+                records = griddb.list_candidates(tile, slot, key, limit=18)
+            except griddb.GridDBError as exc:
+                log.write(f"steamgriddb: picker list failed: {exc}")
+                return {"ok": False, "message": str(exc)}
+            token = secrets.token_hex(8)
+            now = time.monotonic()
+            lock, sessions = self._art_pick_store()
+            with lock:
+                expired = [k for k, v in sessions.items() if now - v[0] > ART_PICK_TTL]
+                for k in expired:
+                    sessions.pop(k, None)
+                while len(sessions) >= ART_PICK_MAX_SESSIONS:
+                    oldest = min(sessions.items(), key=lambda kv: kv[1][0])[0]
+                    sessions.pop(oldest, None)
+                sessions[token] = (now, tile.id, slot, records)
+            return {
+                "ok": True,
+                "tileId": tile.id,
+                "tileName": self._display_name(tile),
+                "slot": slot,
+                "token": token,
+                "custom": slot in self.item_state.get(tile.id).custom_art,
+                "items": [
+                    {
+                        "index": idx,
+                        "thumb": rec["thumb"],
+                        "width": rec["width"],
+                        "height": rec["height"],
+                        "score": rec["score"],
+                        "style": rec["style"],
+                    }
+                    for idx, rec in enumerate(records)
+                ],
+            }
+        if op == "pick" and len(parts) == 4:
+            token, raw_idx = parts[2], parts[3]
+            try:
+                idx = int(raw_idx)
+            except ValueError:
+                return {"ok": False, "message": "Invalid artwork selection."}
+            now = time.monotonic()
+            lock, sessions = self._art_pick_store()
+            with lock:
+                entry = sessions.get(token)
+            if entry is None or now - entry[0] > ART_PICK_TTL:
+                return {"ok": False, "message": "Artwork choices expired. Open Change artwork again."}
+            _, expected_tile_id, slot, records = entry
+            if expected_tile_id != tile.id or idx < 0 or idx >= len(records):
+                return {"ok": False, "message": "Invalid artwork selection."}
+            try:
+                griddb.save_record(tile.id, slot, records[idx])
+            except (griddb.GridDBError, OSError) as exc:
+                log.write(f"steamgriddb: custom {slot} failed: {exc}")
+                return {"ok": False, "message": f"Could not save artwork: {exc}"}
+            self.item_state.set_custom_art(tile.id, slot, True)
+            self._save()
+            log.write(f"steamgriddb: custom {slot} saved for '{tile.name}'")
+            label = ART_SLOT_LABELS.get(slot, "Artwork")
+            return {"ok": True, "message": f"Updated {label} for {self._display_name(tile)}.", "refresh": True}
+        if op == "reset" and len(parts) == 3:
+            slot = parts[2]
+            if slot not in griddb.ART_KINDS:
+                return {"ok": False, "message": "Unknown artwork slot."}
+            self.item_state.set_custom_art(tile.id, slot, False)
+            griddb.remove_art(tile.id, kinds=(slot,))
+            self._save()
+            if griddb.read_key():
+                self._art_enabled = True
+                self._art_attempted.discard(tile.id)
+                self._queue_art(tile, force=False)
+            label = ART_SLOT_LABELS.get(slot, "Artwork")
+            return {"ok": True, "message": f"Reset {label} for {self._display_name(tile)}.", "refresh": True}
+        return {"ok": False, "message": "Unknown artwork option."}
 
     def _queue_icon(self, tile: config.Tile) -> None:
         if tile.kind in (config.WEB, config.STORE) or stock.icon_file(tile.id) is not None:

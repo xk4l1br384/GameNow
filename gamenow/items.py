@@ -35,6 +35,7 @@ CONTROLLER_SUPPORT = (NATIVE, MOUSE_FALLBACK)
 
 PAD_MODES = config.PAD_MODES
 COOP_CHOICES = ("", "on", "off")   # couch co-op: from the store, yes, no
+ART_SLOTS = ("grid", "wide", "hero")
 KEEP_HISTORY = 200        # items with only play history beyond this many are forgotten
 LEGACY_RECENT = 50        # entries mirrored into the old settings["recent"]
 
@@ -50,6 +51,7 @@ class ItemState:
     play_seconds: int = 0    # time spent in it, launched from GameNow (stats.py)
     coop: str = ""           # couch co-op: "on" / "off" chosen by the player; "" = from the store
     custom_name: str = ""    # display alias only; the original provider name is retained
+    custom_art: list[str] = field(default_factory=list)  # user-picked SteamGridDB slots ("grid", "wide", "hero")
 
     @staticmethod
     def from_dict(d) -> "ItemState":
@@ -74,6 +76,9 @@ class ItemState:
         alias = d.get("custom_name")
         if isinstance(alias, str) and valid_display_name(alias):
             s.custom_name = alias.strip()
+        raw_art = d.get("custom_art")
+        if isinstance(raw_art, list):
+            s.custom_art = [slot for slot in ART_SLOTS if slot in raw_art]
         return s
 
     def to_dict(self) -> dict:
@@ -84,7 +89,8 @@ class ItemState:
     @property
     def chosen(self) -> bool:
         """The player picked something here (worth keeping regardless of history)."""
-        return self.favorite or bool(self.category) or bool(self.pad_mode) or bool(self.coop) or bool(self.custom_name)
+        return (self.favorite or bool(self.category) or bool(self.pad_mode)
+                or bool(self.coop) or bool(self.custom_name) or bool(self.custom_art))
 
 
 MAX_DISPLAY_NAME = 120
@@ -169,6 +175,18 @@ class ItemStore:
             raise ValueError("Enter a name between 1 and 120 characters, without line breaks.")
         with self._lock:
             self._edit(item_id).custom_name = name.strip()
+
+    def set_custom_art(self, item_id: str, slot: str, custom: bool) -> None:
+        if slot not in ART_SLOTS:
+            raise ValueError(f"unknown artwork slot: {slot!r}")
+        with self._lock:
+            state = self._edit(item_id)
+            current = set(state.custom_art)
+            if custom:
+                current.add(slot)
+            else:
+                current.discard(slot)
+            state.custom_art = [s for s in ART_SLOTS if s in current]
 
     def forget(self, item_id: str) -> None:
         with self._lock:
