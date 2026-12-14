@@ -6,4 +6,4 @@ build/
 build-supervisor/
 dist/
 supervisor-dist/
-self-test.json
+/self-test.json

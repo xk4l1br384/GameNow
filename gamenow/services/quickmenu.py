@@ -52,6 +52,7 @@ class QuickMenuMixin:
         if self._shutdown.is_set() or self.menu_open or self._menu_busy:
             return
         self._menu_busy = True
+        self._deferred_empty_since = None   # time spent in the menu never counts toward a blank
         self._retire_menu_generation()
         # Remember what was in front: that is the app "Close" refers to.
         target = system.foreground()
@@ -123,6 +124,7 @@ class QuickMenuMixin:
             self._retire_menu_generation()
         if not was_open:
             return
+        self._deferred_empty_since = None   # a fresh blank is required after the menu closes
         self._finish_close_menu(refocus=refocus)
 
     def _finish_close_menu(self, refocus: bool = True) -> None:
@@ -527,7 +529,9 @@ class QuickMenuMixin:
             elif self.hidden:
                 self._restore()
             elif self._steam_ontop_deferred:
-                self._steam_ontop_step(time.monotonic(), recall=True)
+                # Route through the input loop (same signal as Ctrl+Alt+G) so the return is
+                # serialized with exit detection and automatic returns.
+                self.recall.request()
             return
         if action == "hdr":
             self._close_menu()

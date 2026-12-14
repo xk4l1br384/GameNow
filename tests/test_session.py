@@ -453,6 +453,10 @@ class SessionFlowTests(unittest.TestCase):
         with mock.patch.object(self.api, "_close_menu"), \
                 mock.patch.object(web_app.system, "force_foreground") as front:
             self.api._menu_do("home")
+            # Home goes through the input loop's recall signal, never on the menu's own thread.
+            front.assert_not_called()
+            self.assertTrue(self.api.recall.consume())
+            self.api._steam_ontop_step(30.0, recall=True)
         front.assert_called_once()
         self.assertTrue(self.api.window.on_top)
         self.assertFalse(self.api._steam_ontop_deferred)

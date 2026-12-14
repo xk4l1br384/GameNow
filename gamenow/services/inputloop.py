@@ -149,9 +149,11 @@ class InputMixin:
             if self._steam_ontop_deferred:
                 # A Steam time limit left GameNow lowered (#33). Recall brings it forward.
                 recall = self.recall.consume()
+                stepped = False
                 if recall or now >= next_watch:
                     next_watch = now + WATCH_EVERY
                     self._steam_ontop_step(now, recall)
+                    stepped = True
                 if self.hidden:
                     was_hidden = True
                     _sync_mapper()
@@ -161,7 +163,10 @@ class InputMixin:
                     # Refresh coverage every tick so a foreground change between watch polls
                     # cannot leak controller input to GameNow; the same observation feeds
                     # post-exit blank settling (any prompt or unreadable sample resets it).
-                    self._steam_covered = not self._deferred_observe()
+                    # A foreground the watch step just rejected stays rejected for this whole
+                    # frame, even if the per-frame read happens to see GameNow again.
+                    rejected = stepped and self._steam_covered
+                    self._steam_covered = rejected or not self._deferred_observe()
 
             _sync_mapper()
 

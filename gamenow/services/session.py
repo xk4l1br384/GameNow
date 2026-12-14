@@ -392,19 +392,21 @@ class SessionMixin:
         except Exception:   # noqa: BLE001 (unknown: keep the old hide-and-return behaviour)
             return False
 
-    def _own_window_handles(self) -> set[int]:
+    def _own_window_handles(self, include_menu: bool = True) -> set[int]:
         """Known top-level handles of GameNow's launcher and (if created) native menu windows."""
         handles = {self._hwnd(LAUNCHER_TITLE)}
-        if self.menu is not None:
+        if include_menu and self.menu is not None:
             handles.add(self._hwnd(MENU_TITLE))
         return {h for h in handles if h}
 
-    def _is_gamenow_foreground(self, fg_hwnd: int, fg_pid: int) -> bool:
-        """Positive, fail-closed check that `(fg_hwnd, fg_pid)` belongs to GameNow."""
+    def _is_gamenow_foreground(self, fg_hwnd: int, fg_pid: int, include_menu: bool = True) -> bool:
+        """Positive, fail-closed check that `(fg_hwnd, fg_pid)` belongs to GameNow.
+        `include_menu=False` (deferred-return decisions) never accepts the native Quick Menu
+        window as proof that the launcher itself is in front."""
         if not fg_hwnd or not fg_pid:
             return False
         if fg_pid == os.getpid():
-            known = self._own_window_handles()
+            known = self._own_window_handles(include_menu)
             return bool(known) and fg_hwnd in known
         identities = self._own_identities()
         started = identities.get(fg_pid)
@@ -416,13 +418,13 @@ class SessionMixin:
         new_started = fresh.get(fg_pid)
         return new_started is not None and system.pid_matches(fg_pid, new_started)
 
-    def _gamenow_in_front(self) -> bool:
+    def _gamenow_in_front(self, include_menu: bool = True) -> bool:
         """Only a positive observation counts: an empty or unreadable foreground is not GameNow.
         Reconfirms foreground after handle/identity lookups so a prompt appearing during
         enumeration cannot pass as GameNow."""
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
-            if not self._is_gamenow_foreground(fg_hwnd, fg_pid):
+            if not self._is_gamenow_foreground(fg_hwnd, fg_pid, include_menu):
                 return False
             fg2_hwnd, fg2_pid, _ = system.foreground()
             return (fg2_hwnd, fg2_pid) == (fg_hwnd, fg_pid)
@@ -448,7 +450,7 @@ class SessionMixin:
             return False
         self._deferred_empty_since = None
         try:
-            if not self._is_gamenow_foreground(fg_hwnd, fg_pid):
+            if not self._is_gamenow_foreground(fg_hwnd, fg_pid, include_menu=False):
                 return False
             fg2_hwnd, fg2_pid, _ = system.foreground()
         except Exception:   # noqa: BLE001
@@ -474,11 +476,9 @@ class SessionMixin:
         Returns `(safe, launcher_hwnd, gamenow_in_front)`.
         """
         launcher_hwnd = self._hwnd(LAUNCHER_TITLE)
+        # Only the launcher itself counts: the native Quick Menu window (still foreground while it
+        # closes) is never proof that GameNow may come forward over whatever is behind it.
         host_handles = {launcher_hwnd} if launcher_hwnd else set()
-        if self.menu is not None:
-            menu_hwnd = self._hwnd(MENU_TITLE)
-            if menu_hwnd:
-                host_handles.add(menu_hwnd)
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
         except Exception:   # noqa: BLE001
@@ -567,7 +567,7 @@ class SessionMixin:
             return
         watch, tile = self.watch, self.active_tile
         if watch is not None and tile is not None:
-            self._steam_covered = not self._gamenow_in_front()
+            self._steam_covered = not self._gamenow_in_front(include_menu=False)
             if not watch.poll():
                 if self._late_game_in_front(tile, now):
                     log.write(f"launch: {what} in front after the time limit; GameNow steps aside")

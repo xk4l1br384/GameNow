@@ -1643,6 +1643,79 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.assertEqual(len(restores), 1)
         self.assertFalse(self.api._deferred_return_pending)
 
+    def test_watch_tick_that_rejects_a_prompt_keeps_input_blocked_for_the_whole_frame(self):
+        from gamenow import win
+        self._seen_local_exit()
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        script = [(999, 8888, "Foreign Prompt")]   # only the watch tick's first read sees the prompt
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(win.BUTTON["a"], 0, 0),   # poll frame: dismisses the prompt
+                                      win.Pad(win.BUTTON["a"], 0, 0),
+                                      win.Pad(0, 0, 0), win.Pad(0, 0, 0),
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # fresh press
+                                      win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, ["a"])
+
+    def test_closing_native_menu_is_never_proof_that_gamenow_may_return(self):
+        from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api.menu = mock.Mock()
+        self.api._hwnd = lambda title: {LAUNCHER_TITLE: 10, MENU_TITLE: 11}[title]
+        self.api._deferred_empty_since = 1.0
+        self.fg = (11, self.me_pid, "GameNow Quick Menu")   # the closing native menu still in front
+        self.assertFalse(self.api._deferred_observe(2.5))
+        self.api._steam_ontop_step(2.5)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertEqual([c for c in self.js if "restored(" in c], [])
+        # The launcher itself in front still completes the return.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_ontop_step(3.0)
+        self.assertFalse(self.api._steam_ontop_deferred)
+
+    def test_time_in_the_quick_menu_never_counts_toward_a_blank(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api._deferred_empty_since = 0.0
+        self.fg = (999, 8888, "Foreign Prompt")
+        self.api._open_menu()
+        self.assertIsNone(self.api._deferred_empty_since)
+        self.api._menu_busy = False
+        self.api._deferred_empty_since = 5.0
+        self.api.menu_open = True
+        with mock.patch.object(self.api, "_finish_close_menu"):
+            self.api._close_menu()
+        self.assertIsNone(self.api._deferred_empty_since)
+        # Blank after dismissal needs its own full second.
+        self.fg = (0, 0, "")
+        self.api._deferred_observe(10.0)
+        self.api._steam_ontop_step(10.016)
+        web_app.system.force_foreground.assert_not_called()
+
+    def test_home_requested_during_exit_detection_is_honoured_by_the_input_loop(self):
+        self._seen_local_exit()
+        self.fg = (999, 8888, "Foreign Prompt")
+        with mock.patch.object(self.api, "_close_menu"), \
+                mock.patch.object(self.api, "_record_play"), \
+                mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._menu_do("home")                      # only requests; nothing runs yet
+            self.api._steam_ontop_step(10.0)                # exit detected behind the prompt
+            self.assertTrue(self.api._deferred_return_pending)
+            self.assertTrue(self.api.recall.consume())      # the loop sees the request next frame
+            self.api._steam_ontop_step(10.1, recall=True)
+        self.assertFalse(self.api._deferred_return_pending)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertEqual(sum('restored("recent:stock-youtube")' in call for call in self.js), 1)
+
     def test_deferred_exit_respects_prompt_appearing_inside_host_windows_of_lookup(self):
         tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
         orig_hwnd = self.api._hwnd
