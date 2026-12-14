@@ -39,15 +39,16 @@ class HomeShelfTests(unittest.TestCase):
         cards = [(card("bp", "game"), 0), (card("elden", "game"), 500), (card("hades", "game"), 900),
                  (card("plex", "video", favorite=True), 100), (card("yt", "video"), 0)]
         got = sections.home_shelves([], cards)
-        self.assertEqual([s["id"] for s in got], ["favorites", "game", "video"])   # no Jump Back In, Music, Apps
-        self.assertEqual([s["title"] for s in got], ["Favorites", "Your Games", "Movies & TV"])
+        # Nothing played: Your Games leads; no Jump Back In, Music or Apps.
+        self.assertEqual([s["id"] for s in got], ["game", "favorites", "video"])
+        self.assertEqual([s["title"] for s in got], ["Your Games", "Favorites", "Movies & TV"])
         self.assertEqual(self.shelves([], cards)["game"], ["hades", "elden", "bp"])
         self.assertEqual(self.shelves([], cards)["video"], ["plex", "yt"])
 
     def test_category_shelves_follow_the_most_recent_play(self):
         cards = [(card("g", "game"), 100), (card("m", "music"), 900), (card("v", "video"), 0)]
         order = [s["id"] for s in sections.home_shelves([], cards)]
-        self.assertEqual(order, ["music", "game", "video"])
+        self.assertEqual(order, ["game", "music", "video"])   # the lead row, then by last play
         # Nothing played: the default order.
         fresh = [(card("v", "video"), 0), (card("a", "app"), 0), (card("g", "game"), 0)]
         self.assertEqual([s["id"] for s in sections.home_shelves([], fresh)], ["game", "video", "app"])
@@ -57,6 +58,32 @@ class HomeShelfTests(unittest.TestCase):
         got = sections.home_shelves(recent, [(card("a", "game"), 5)])
         self.assertEqual(got[0]["id"], "jump")
         self.assertEqual([i["id"] for i in got[0]["items"]], ["recent:b", "recent:a"])
+
+    def test_your_games_is_left_out_once_jump_back_in_exists(self):
+        # The Option B Home: Your Games only repeated Jump Back In, so it goes; the Games tab
+        # (via the All Games card) is the full library.
+        recent = [{"id": "recent:hades", "kind": "tile", "name": "Hades"}]
+        cards = [(card("hades", "game"), 900), (card("elden", "game"), 0), (card("yt", "video"), 10)]
+        got = sections.home_shelves(recent, cards)
+        self.assertEqual([s["id"] for s in got], ["jump", "video"])
+        self.assertEqual(sections.lead_shelf(got)["id"], "jump")
+
+    def test_lead_row_comes_before_couch_coop_and_plex(self):
+        recent = [{"id": "recent:a", "kind": "tile", "name": "A"}]
+        coop = {**card("a", "game"), "coop": True}
+        watching = [{"id": "plex:1", "kind": "plex", "name": "Show"}]
+        got = sections.home_shelves(recent, [(coop, 5)], coop=True, watching=watching)
+        self.assertEqual([s["id"] for s in got], ["jump", "coop", "plex"])
+        # Nothing played: Your Games leads, Couch Co-op stays right under it.
+        got = sections.home_shelves([], [(coop, 0)], coop=True)
+        self.assertEqual([s["id"] for s in got], ["game", "coop"])
+
+    def test_lead_shelf_is_found_by_id(self):
+        self.assertIsNone(sections.lead_shelf([{"id": "video", "items": []}]))
+        shelves = [{"id": "coop", "items": []}, {"id": "browse", "items": []}]
+        self.assertEqual(sections.lead_shelf(shelves)["id"], "browse")
+        self.assertEqual(sections.ALL_GAMES_CARD["id"], sections.ALL_GAMES)
+        self.assertTrue(sections.ALL_GAMES_CARD["fixed"])
 
     def test_home_cards_are_fixed_copies(self):
         original = card("a", "game", favorite=True)

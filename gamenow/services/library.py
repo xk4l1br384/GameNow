@@ -126,12 +126,21 @@ class LibraryMixin:
         shelves = sections.home_shelves(self._recent_items(), cards, self.settings["system_shelves"],
                                         watching=self.plex_shelf(), coop=self._pad_count() >= 2,
                                         watchlist=self.plex_watchlist(), plex_recent=self.plex_recent())
-        # "What should I play?" at the end of the first shelf, once there are games to pick from.
-        if shelves and sum(1 for t in self._visible_tiles() if self._library_section(t) == sections.GAMES) >= 2:
-            shelves[0]["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
-                                        "subtitle": "What should I play?", "kicker": "Utility",
-                                        "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
-                                        "description": "Picks one of your games for you."})
+        # The lead row (found by id) ends with "What should I play?", once there are games to pick
+        # from, and All Games, which opens the Games tab. Before anything is played, a library of
+        # emulator games only gets a small Browse Games row so those two are never lost.
+        games = sum(1 for t in self._visible_tiles() if self._library_section(t) == sections.GAMES)
+        lead = sections.lead_shelf(shelves)
+        if lead is None and games:
+            lead = {"id": sections.BROWSE, "title": sections.SHELF_TITLES[sections.BROWSE], "items": []}
+            shelves.insert(0, lead)
+        if lead is not None:
+            if games >= 2:
+                lead["items"].append({"id": "action:pick", "kind": "action", "name": "Surprise me",
+                                      "subtitle": "What should I play?", "kicker": "Utility",
+                                      "glyph": "\u2684", "color": "#7e57c2", "fixed": True,
+                                      "description": "Picks one of your games for you."})
+            lead["items"].append(dict(sections.ALL_GAMES_CARD))
         return shelves
 
     def _tile_item(self, tile: config.Tile) -> dict:
