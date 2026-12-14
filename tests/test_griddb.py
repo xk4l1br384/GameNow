@@ -1,8 +1,11 @@
+import struct
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from gamenow import config, griddb
+from gamenow import config, griddb, safeio
 
 
 def fake_api(responses):
@@ -20,7 +23,22 @@ def fake_api(responses):
     return get
 
 
+def make_png(width: int, height: int, tag: bytes = b"") -> bytes:
+    """Minimal valid PNG signature + IHDR chunk (plus optional trailing tag bytes for assertions)."""
+    ihdr_data = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr_data + b"\x00\x00\x00\x00" + tag
+
+
 class GridDBTests(unittest.TestCase):
+    def test_image_dimensions_reads_png_and_jpeg_headers(self):
+        self.assertEqual(griddb.image_dimensions(make_png(600, 900)), (600, 900))
+        self.assertEqual(griddb.image_dimensions(make_png(512, 512)), (512, 512))
+        # Minimal JPEG SOI + SOF0 frame header (height=430, width=920)
+        sof0 = b"\xff\xc0" + struct.pack(">HBHH", 11, 8, 430, 920) + b"\x00" * 4
+        jpeg = b"\xff\xd8" + sof0 + b"\xff\xd9"
+        self.assertEqual(griddb.image_dimensions(jpeg), (920, 430))
+        self.assertIsNone(griddb.image_dimensions(b"not an image"))
+
     def test_choose_grid_prefers_portrait_for_games_and_wide_for_home(self):
         items = [
             {"url": "https://cdn/p_small.png", "width": 342, "height": 482, "score": 99},
@@ -91,7 +109,6 @@ class GridDBTests(unittest.TestCase):
         got = griddb.list_candidates(tile, "grid", "k", get, limit=2)
         self.assertEqual(len(got), 2)
         self.assertEqual([g["url"] for g in got], ["https://cdn/b.png", "https://cdn/a.png"])
-        # Non-https thumb falls back to the verified https url.
         self.assertEqual(got[0]["thumb"], "https://cdn/b.png")
         self.assertEqual(got[1]["thumb"], "https://cdn/a_t.png")
 
@@ -102,25 +119,22 @@ class GridDBTests(unittest.TestCase):
             "dimensions=920x430": [{"url": "https://cdn/w.png", "mime": "image/png", "width": 920, "height": 430}],
             "/heroes/steam/10": [{"url": "https://cdn/h.jpg", "mime": "image/jpeg", "width": 3840, "height": 1240}],
         })
-        saved = []
+        saved_urls = []
 
         def download(url, dest):
-            saved.append((url, dest.name))
-            dest.write_bytes(b"img")
+            saved_urls.append(url)
+            dest.write_bytes(make_png(600, 900, b"auto"))
 
         with tempfile.TemporaryDirectory() as d:
             art = Path(d)
-            (art / "t1.grid.png").write_bytes(b"old")
-            (art / "t1.hero.png").write_bytes(b"custom-hero")
+            (art / "t1.grid.png").write_bytes(make_png(512, 512, b"old"))
+            (art / "t1.hero.png").write_bytes(make_png(1920, 620, b"custom-hero"))
             got = griddb.fetch(tile, "k", art, get, download, skip_kinds={"hero"})
             self.assertEqual(got, {"grid": True, "wide": True, "hero": False})
-            self.assertEqual(saved, [
-                ("https://cdn/g.jpg", "t1.grid.jpg"),
-                ("https://cdn/w.png", "t1.wide.png"),
-            ])
+            self.assertEqual(saved_urls, ["https://cdn/g.jpg", "https://cdn/w.png"])
             self.assertEqual(griddb.art_path("t1", "grid", art).name, "t1.grid.jpg")
             self.assertEqual(griddb.art_path("t1", "wide", art).name, "t1.wide.png")
-            self.assertEqual((art / "t1.hero.png").read_bytes(), b"custom-hero")
+            self.assertEqual((art / "t1.hero.png").read_bytes(), make_png(1920, 620, b"custom-hero"))
             self.assertFalse((art / "t1.grid.png").exists())
             griddb.remove_art("t1", art, kinds=("wide",))
             self.assertIsNone(griddb.art_path("t1", "wide", art))
@@ -128,6 +142,120 @@ class GridDBTests(unittest.TestCase):
             griddb.remove_art("t1", art)
             self.assertIsNone(griddb.art_path("t1", "grid", art))
             self.assertIsNone(griddb.art_path("t1", "hero", art))
+
+    def test_refresh_in_flight_does_not_overwrite_manual_pick(self):
+        """Deterministic race test: automatic refresh pauses before commit, user picks a custom
+        cover in the meantime, then the paused refresh resumes and must NOT overwrite the pick."""
+        tile = config.Tile(kind=config.STEAM, name="Sea of Stars", target="1244090", id="t-race")
+        get = fake_api({
+            "dimensions=600x900": [{"url": "https://cdn/auto-grid.png", "mime": "image/png", "width": 600, "height": 900}],
+            "dimensions=920x430": [],
+            "/heroes/steam/1244090": [],
+        })
+        download_started = threading.Event()
+        resume_refresh = threading.Event()
+        auto_bytes = make_png(600, 900, b"AUTO-STALE")
+        custom_bytes = make_png(600, 900, b"USER-CUSTOM")
+
+        def paused_auto_download(url, dest):
+            download_started.set()
+            assert resume_refresh.wait(timeout=5), "timed out waiting for main thread"
+            dest.write_bytes(auto_bytes)
+
+        def custom_download(url, dest):
+            dest.write_bytes(custom_bytes)
+
+        with tempfile.TemporaryDirectory() as d:
+            art = Path(d)
+            result = {}
+
+            def run_refresh():
+                result["got"] = griddb.fetch(tile, "k", art, get, paused_auto_download)
+
+            worker = threading.Thread(target=run_refresh)
+            worker.start()
+            self.assertTrue(download_started.wait(timeout=5))
+
+            # While the automatic refresh is mid-download, user picks a custom cover.
+            picked_ok = griddb.save_record(
+                tile.id,
+                "grid",
+                {"url": "https://cdn/custom-grid.png", "mime": "image/png", "width": 600, "height": 900},
+                art_dir=art,
+                download=custom_download,
+                source="custom",
+                expected_gen=griddb.slot_generation(tile.id, "grid", art),
+            )
+            self.assertTrue(picked_ok)
+
+            # Resume the stale automatic refresh; commit must be rejected.
+            resume_refresh.set()
+            worker.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(result["got"]["grid"], False)
+            self.assertEqual(griddb.art_path(tile.id, "grid", art).read_bytes(), custom_bytes)
+            self.assertEqual(griddb.custom_slots(tile.id, art), ["grid"])
+
+    def test_reset_generation_blocks_stale_work_and_failed_writes_preserve_state(self):
+        tile_id = "t-fail"
+        first_bytes = make_png(600, 900, b"GOOD-INITIAL")
+        second_bytes = make_png(600, 900, b"BAD-WRITE")
+
+        with tempfile.TemporaryDirectory() as d:
+            art = Path(d)
+            self.assertTrue(griddb.save_record(
+                tile_id, "grid",
+                {"url": "https://cdn/1.png", "mime": "image/png", "width": 600, "height": 900},
+                art_dir=art, download=lambda u, p: p.write_bytes(first_bytes), source="custom",
+            ))
+            self.assertTrue(griddb.save_record(
+                tile_id, "wide",
+                {"url": "https://cdn/w.png", "mime": "image/png", "width": 920, "height": 430},
+                art_dir=art, download=lambda u, p: p.write_bytes(make_png(920, 430, b"WIDE")), source="custom",
+            ))
+            stale_gen = griddb.slot_generation(tile_id, "grid", art)
+
+            # Failed download leaves previous custom image & state untouched.
+            def fail_dl(url, dest):
+                raise griddb.GridDBError("network down")
+
+            with self.assertRaises(griddb.GridDBError):
+                griddb.save_record(
+                    tile_id, "grid",
+                    {"url": "https://cdn/2.png", "mime": "image/png", "width": 600, "height": 900},
+                    art_dir=art, download=fail_dl, source="custom", expected_gen=stale_gen,
+                )
+            self.assertEqual(griddb.art_path(tile_id, "grid", art).read_bytes(), first_bytes)
+            self.assertEqual(griddb.custom_slots(tile_id, art), ["grid", "wide"])
+
+            # Failed metadata write rolls back same-extension file overwrite so disk and state stay truthful.
+            with patch.object(safeio, "write_json", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    griddb.save_record(
+                        tile_id, "grid",
+                        {"url": "https://cdn/2.png", "mime": "image/png", "width": 600, "height": 900},
+                        art_dir=art, download=lambda u, p: p.write_bytes(second_bytes),
+                        source="custom", expected_gen=stale_gen,
+                    )
+            self.assertEqual(griddb.art_path(tile_id, "grid", art).read_bytes(), first_bytes)
+            self.assertEqual(griddb.slot_generation(tile_id, "grid", art), stale_gen)
+
+            # Reset affects ONLY grid, bumps generation, and blocks any stale commit from stale_gen.
+            new_gen = griddb.reset_slot(tile_id, "grid", art)
+            self.assertGreater(new_gen, stale_gen)
+            self.assertIsNone(griddb.art_path(tile_id, "grid", art))
+            self.assertIsNotNone(griddb.art_path(tile_id, "wide", art))
+            self.assertEqual(griddb.custom_slots(tile_id, art), ["wide"])
+
+            stale_pick = griddb.save_record(
+                tile_id, "grid",
+                {"url": "https://cdn/stale.png", "mime": "image/png", "width": 600, "height": 900},
+                art_dir=art, download=lambda u, p: p.write_bytes(second_bytes),
+                source="custom", expected_gen=stale_gen,
+            )
+            self.assertFalse(stale_pick)
+            self.assertIsNone(griddb.art_path(tile_id, "grid", art))
+            self.assertEqual(griddb.custom_slots(tile_id, art), ["wide"])
 
     def test_download_refuses_plain_http(self):
         with tempfile.TemporaryDirectory() as d:

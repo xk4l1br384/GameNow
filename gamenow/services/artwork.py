@@ -10,6 +10,7 @@ from .. import (
     griddb,
     icons,
     log,
+    sections,
     steam_library,
     stock,
     win,
@@ -118,12 +119,16 @@ class ArtworkMixin:
         # Stock tiles bring their own artwork; websites rarely exist on SteamGridDB.
         return not stock.is_stock(tile.id) and tile.kind in (config.STEAM, config.PROGRAM, config.STORE, config.URI)
 
+    def _needs_portrait_upgrade(self, tile: config.Tile) -> bool:
+        return self._library_section(tile) == sections.GAMES and griddb.portrait_upgrade_needed(tile.id)
+
     def _queue_art(self, tile: config.Tile, force: bool = False) -> bool:
         if not self._wants_art(tile) or not griddb.read_key():
             return False
         if not force:
             has_all = all(griddb.art_path(tile.id, kind) is not None for kind in griddb.ART_KINDS)
-            if tile.id in self._art_attempted or has_all:
+            needs_upgrade = self._needs_portrait_upgrade(tile)
+            if tile.id in self._art_attempted or (has_all and not needs_upgrade):
                 return False
         self._art_attempted.add(tile.id)
         self._art_jobs.put((tile, bool(force)))
@@ -132,6 +137,24 @@ class ArtworkMixin:
     def _queue_all_art(self, force: bool) -> int:
         return sum(1 for tile in list(self.tiles) if self._queue_art(tile, force))
 
+    def _fetch_art_for_tile(self, tile: config.Tile, force: bool, key: str) -> dict[str, bool]:
+        """Run one automatic/forced SteamGridDB sync for `tile` while respecting shared custom
+        ownership and targeted portrait upgrades for legacy non-portrait Games covers."""
+        skip = set(griddb.custom_slots(tile.id))
+        portrait_only_grid = False
+        if not force:
+            for kind in griddb.ART_KINDS:
+                if kind in skip:
+                    continue
+                if griddb.art_path(tile.id, kind) is not None:
+                    if kind == "grid" and self._needs_portrait_upgrade(tile):
+                        portrait_only_grid = True
+                    else:
+                        skip.add(kind)
+        if len(skip) >= len(griddb.ART_KINDS):
+            return {k: False for k in griddb.ART_KINDS}
+        return griddb.fetch(tile, key, skip_kinds=skip, portrait_only_grid=portrait_only_grid)
+
     def _art_worker(self) -> None:
         while True:
             job = self._art_jobs.get()
@@ -139,15 +162,8 @@ class ArtworkMixin:
             key = griddb.read_key()
             if not key or not self._art_enabled or self._tile(tile.id) is None:
                 continue
-            skip = set(self.item_state.get(tile.id).custom_art)
-            if not force:
-                for kind in griddb.ART_KINDS:
-                    if griddb.art_path(tile.id, kind) is not None:
-                        skip.add(kind)
-            if len(skip) >= len(griddb.ART_KINDS):
-                continue
             try:
-                got = griddb.fetch(tile, key, skip_kinds=skip)
+                got = self._fetch_art_for_tile(tile, force, key)
             except griddb.GridDBError as exc:
                 log.write(f"steamgriddb: '{tile.name}': {exc}")
                 if "rejected the API key" in str(exc):
@@ -207,7 +223,7 @@ class ArtworkMixin:
                 "tileName": self._display_name(tile),
                 "slot": slot,
                 "token": token,
-                "custom": slot in self.item_state.get(tile.id).custom_art,
+                "custom": slot in griddb.custom_slots(tile.id),
                 "items": [
                     {
                         "index": idx,
@@ -235,13 +251,20 @@ class ArtworkMixin:
             _, expected_tile_id, slot, records = entry
             if expected_tile_id != tile.id or idx < 0 or idx >= len(records):
                 return {"ok": False, "message": "Invalid artwork selection."}
+            start_gen = griddb.slot_generation(tile.id, slot)
             try:
-                griddb.save_record(tile.id, slot, records[idx])
+                committed = griddb.save_record(
+                    tile.id,
+                    slot,
+                    records[idx],
+                    source="custom",
+                    expected_gen=start_gen,
+                )
             except (griddb.GridDBError, OSError) as exc:
                 log.write(f"steamgriddb: custom {slot} failed: {exc}")
                 return {"ok": False, "message": f"Could not save artwork: {exc}"}
-            self.item_state.set_custom_art(tile.id, slot, True)
-            self._save()
+            if not committed:
+                return {"ok": False, "message": "Artwork changed while downloading. Try again.", "refresh": True}
             log.write(f"steamgriddb: custom {slot} saved for '{tile.name}'")
             label = ART_SLOT_LABELS.get(slot, "Artwork")
             return {"ok": True, "message": f"Updated {label} for {self._display_name(tile)}.", "refresh": True}
@@ -249,9 +272,11 @@ class ArtworkMixin:
             slot = parts[2]
             if slot not in griddb.ART_KINDS:
                 return {"ok": False, "message": "Unknown artwork slot."}
-            self.item_state.set_custom_art(tile.id, slot, False)
-            griddb.remove_art(tile.id, kinds=(slot,))
-            self._save()
+            try:
+                griddb.reset_slot(tile.id, slot)
+            except OSError as exc:
+                log.write(f"steamgriddb: reset {slot} failed: {exc}")
+                return {"ok": False, "message": f"Could not reset artwork: {exc}"}
             if griddb.read_key():
                 self._art_enabled = True
                 self._art_attempted.discard(tile.id)

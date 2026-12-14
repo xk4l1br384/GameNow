@@ -181,7 +181,7 @@ class LibraryMixin:
         sgdb_wide = self._art_uri(tile, "wide")
         portrait = sgdb_grid or (self._steam_art(tile, "portrait") if tile.kind == config.STEAM else None)
         wide = sgdb_wide or (self._steam_art(tile, "header") if tile.kind == config.STEAM else None)
-        custom_art = self.item_state.get(tile.id).custom_art
+        custom_art = griddb.custom_slots(tile.id) if self._wants_art(tile) else []
         card = {
             "id": tile.id, "kind": "tile", "name": self._display_name(tile),
             "originalName": tile.name, "installationMissing": installation_missing,
