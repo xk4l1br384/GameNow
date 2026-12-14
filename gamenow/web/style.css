@@ -804,7 +804,7 @@ body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2p
 }
 body[data-theme="light"] .stage.front .hero::before, body[data-contrast="high"] .stage.front .hero::before { display: none; }
 /* The header stays readable when the artwork behind it is bright. */
-body.home-front:not([data-theme="light"]) .bg-scrim {
+body.home-front:not([data-theme="light"]):not([data-contrast="high"]) .bg-scrim {
   background: linear-gradient(180deg, rgba(9, 13, 20, .55) 0, transparent 18%),
               linear-gradient(90deg, rgba(9, 13, 20, .7) 0, rgba(9, 13, 20, .25) 45%, transparent 70%),
               linear-gradient(0deg, var(--bg) 0, transparent 52%);

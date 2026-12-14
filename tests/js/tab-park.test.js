@@ -182,3 +182,18 @@ test('Home sizes its one shelf above the fold from the tallest shelf, without re
   run({ section: 'media' }, true, media, [tall(280)]);
   assert.equal(media.style.getPropertyValue('--front-shelf-h'), '', 'Media keeps its own layout');
 });
+
+test('changing tile size, text size or high contrast makes Home measure its shelf again', () => {
+  const ctx = context();
+  vm.runInContext(slice('  let shelvesKey = null, shelfData = null;', '  function renderShelves() {'), ctx);
+  const box = new Element('shelves');
+  assert.equal(ctx.noteShelfLayout('large|normal|normal', box), true, 'first load');
+  box.style.setProperty('--front-shelf-h', '249px');
+  assert.equal(ctx.noteShelfLayout('large|normal|normal', box), false, 'same settings keep the value');
+  assert.equal(box.style.getPropertyValue('--front-shelf-h'), '249px');
+  for (const layout of ['small|normal|normal', 'small|larger|normal', 'small|larger|high']) {
+    box.style.setProperty('--front-shelf-h', '249px');
+    assert.equal(ctx.noteShelfLayout(layout, box), true, layout);
+    assert.equal(box.style.getPropertyValue('--front-shelf-h'), '', `${layout} clears the measured height`);
+  }
+});

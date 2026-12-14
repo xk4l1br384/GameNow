@@ -227,6 +227,7 @@
         bootReady();
         refreshStatus();
       }
+      noteShelfLayout([data.tileSize || 'large', data.textSize || 'normal', data.highContrast ? 'high' : 'normal'].join('|'), $('shelves'));
       document.body.dataset.size = data.tileSize || 'large';
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
@@ -1150,6 +1151,14 @@
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
   let shelvesKey = null, shelfData = null;
+  // Tile size, text size and high contrast set how tall a shelf is: Home measures again when one changes.
+  let frontShelfLayout = '';
+  function noteShelfLayout(layout, box) {
+    if (layout === frontShelfLayout) return false;
+    frontShelfLayout = layout;
+    box.style.removeProperty('--front-shelf-h');
+    return true;
+  }
   let shelfElements = [], activeShelf = null, focusedShelfCard = null;
   let shelfRail = null, shelfNodes = [], activeShelfNode = null;
   // Home and Media share this box. As with the Games row, leaving one parks its shelves and
