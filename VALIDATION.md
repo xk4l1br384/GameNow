@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Home look (Home Option B, part 2)
+
+- On the TV from the couch, open Home: one shelf under a tall hero, with the title and buttons just above the shelf and a line under it naming the next shelf. Press Down through every shelf: the line always names the shelf that comes next, and it is gone on the last one. It never takes focus.
+- Check that nothing overlaps the button hints at the bottom, the focus ring is fully visible, and the top bar stays readable over bright artwork. Check Surprise me, All Games and an icon-only program card: dark tiles with a faint coloured glow, icons clear.
+- Repeat with Larger text, Light theme and High contrast, and at 720p if possible: nothing clipped, cards readable. Switch LB/RB to Media & Apps and back: Media looks as before, and Home returns without a jump.
+
 ## Home main row (Home Option B, part 1)
 
 - On the TV with the controller, open Home with some play history. Confirm the top row is Jump Back In and there is no Your Games shelf under it; Couch Co-op (if any) and Plex/Watchlist come after it.
