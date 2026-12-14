@@ -382,10 +382,13 @@ body[data-size="small"] { --card-w: calc(236 * var(--px)); }
 .shelf { margin-bottom: var(--s-3); opacity: .55; transition: opacity var(--t-section) ease; }
 .shelf.active { opacity: 1; }
 .shelf-head { display: flex; align-items: baseline; gap: var(--s-2); padding: 0 var(--margin-x); }
-.shelves.has-rail .shelves-view { right: var(--s-8); }
-.shelves.has-rail .shelf .row { padding-right: var(--s-3); }
+/* The shelf counter sits on the left edge (owner, build 35), in its own strip so cards scrolled
+   to the left never pass under it; shelf titles and the first card still line up with the hero. */
+.shelves { --rail-w: calc(var(--s-6) + var(--s-1)); }
+.shelves.has-rail .shelves-view { left: var(--rail-w); }
+.shelves.has-rail .shelf .row, .shelves.has-rail .shelf-head { padding-left: calc(var(--margin-x) - var(--rail-w)); }
 /* One fixed rail outside the scrolling content and mask; follows vertical navigation. */
-.shelf-pos { position: absolute; right: var(--s-1); top: 50%; transform: translateY(-50%);
+.shelf-pos { position: absolute; left: var(--s-1); top: 50%; transform: translateY(-50%);
   width: var(--s-6); max-height: 92%; display: flex; flex-direction: column; align-items: center;
   gap: var(--s-1); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; pointer-events: none; }
 .shelf-pos .pos-text { white-space: nowrap; flex: none; font-weight: 600; }
@@ -761,6 +764,12 @@ body[data-motion="reduce"] .card.focus, body[data-motion="reduce"] #row.library-
 .stage.home .hero { flex-basis: calc(344 * var(--px)); }
 .stage.home .shelves { --card-w: calc(284 * var(--px)); --card-art-h: calc(var(--card-w) * 9 / 16); }
 body[data-size="small"] .stage.home .shelves { --card-w: calc(224 * var(--px)); }
+/* Home's cards are larger and a little taller than 16:9 (owner, build 35); Media keeps the size above. */
+.stage.front .shelves { --card-w: calc(324 * var(--px)); --card-art-h: calc(var(--card-w) * 5 / 8); }
+body[data-size="small"] .stage.front .shelves { --card-w: calc(256 * var(--px)); }
+.stage.front .card .art.action .ico { width: 38%; height: 38%; }
+.stage.front .card .art.icon > img { width: 64%; height: 64%; }
+.stage.front .card .art .glyph { font-size: calc(64 * var(--px)); }
 .stage.home .shelf:not(.active) { opacity: .78; }
 .stage.home .shelf.active .shelf-head h3 { color: var(--text); }
 .stage.home .shelf-track { padding-top: var(--s-2); }
@@ -791,7 +800,7 @@ body[data-contrast="high"] .hero-icon.stock-brand { background: #000; border: 2p
 .stage.front .shelves { flex: 0 0 calc(var(--s-2) + var(--front-shelf-h, calc(300 * var(--px))) + var(--front-cue-h)); }
 .stage.front .shelves-view { bottom: var(--front-cue-h); -webkit-mask-image: none; mask-image: none; }
 .stage.front .shelf-cue.down {
-  display: block; position: absolute; left: var(--margin-x); right: var(--s-8); bottom: 0;
+  display: block; position: absolute; left: var(--margin-x); right: var(--margin-x); bottom: 0;
   height: var(--front-cue-h); line-height: var(--front-cue-h); pointer-events: none;
   font-size: var(--fs-meta); font-weight: 600; letter-spacing: .02em; color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

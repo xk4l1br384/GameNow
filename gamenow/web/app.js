@@ -799,6 +799,8 @@
   }
 
   let heroKey = null;
+  const GAMES_BACKDROP_DELAY = 220;
+  let backdropTimer = null, bgSettled = null;
   function renderHero() {
     const items = currentItems();
     const cur = st.section === 'settings' ? null : items[st.index];
@@ -810,7 +812,16 @@
       restartEntrance($('hero'), st.section !== 'games' && !reducedMotion());
     }
     renderHeroIcon(cur);
-    setBackdrop(st.section === 'games' ? null : cur);
+    // Games shows the selected game's artwork behind the grid too, once the selection has
+    // rested for a moment, so holding the D-pad across the library doesn't load every picture.
+    clearTimeout(backdropTimer);
+    if (st.section === 'games' && cur && cur.id !== bgSettled) {
+      const id = cur.id;
+      backdropTimer = setTimeout(() => { bgSettled = id; setBackdrop(cur); }, GAMES_BACKDROP_DELAY);
+    } else {
+      bgSettled = st.section === 'games' && cur ? cur.id : null;
+      setBackdrop(cur);
+    }
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
       const filtered = st.section === 'games' && libraryFavourites;

@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Home and Games tweaks after build 35
+
+- Home: cards are larger and a bit taller than in build 35; Surprise me and All Games icons are bigger. Nothing is clipped with Larger text and the next-shelf line still shows.
+- Home and Media & Apps: the shelf counter (1/7 and dots) is on the left edge; scroll a long shelf left and right and check no card passes under it.
+- Games: move around the grid; the selected game's artwork appears behind the library after a short pause, and holding the D-pad stays smooth. With Dynamic background off or High contrast on, no artwork shows.
+
 ## Home look (Home Option B, part 2)
 
 - On the TV from the couch, open Home: one shelf under a tall hero, with the title and buttons just above the shelf and a line under it naming the next shelf. Press Down through every shelf: the line always names the shelf that comes next, and it is gone on the last one. It never takes focus.
