@@ -109,8 +109,10 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn(sections.COUCH_COOP, [s["id"] for s in self.api.expand_shelves(self.api.state())])
         with mock.patch.object(self.api, "_pad_count", return_value=2):
             shelves = self.api.expand_shelves(self.api.state())
-        self.assertEqual(shelves[0]["id"], sections.COUCH_COOP)
-        self.assertEqual([i["name"] for i in shelves[0]["items"] if i["kind"] == "tile"], ["Split Racer"])
+        # Couch Co-op comes right under the lead row.
+        self.assertEqual(shelves[0]["id"], sections.GAME_SHELF)
+        self.assertEqual(shelves[1]["id"], sections.COUCH_COOP)
+        self.assertEqual([i["name"] for i in shelves[1]["items"] if i["kind"] == "tile"], ["Split Racer"])
 
     def test_check_runs_for_steam_games(self):
         with mock.patch.object(steamstore, "check", return_value=1) as check, \

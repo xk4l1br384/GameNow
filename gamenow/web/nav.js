@@ -11,8 +11,12 @@
 // Returns { state, effects }. Effects are requests for the app to carry out:
 //   { type: 'activate', id, name } | { type: 'remove', id, name } | { type: 'move', id, delta }
 //   | { type: 'options', id, name } | { type: 'search' }
+//   | { type: 'browse', section } (Home's All Games card: open that section with everything showing)
 (function (root) {
   const SECTIONS = ['home', 'games', 'media', 'utilities', 'settings'];
+  // Home's All Games card (sections.ALL_GAMES in Python). The page handles it; it is never sent
+  // to Python, and it has no options.
+  const ALL_GAMES = 'nav:games';
 
   function initial() {
     return { section: 'games', zone: 'row', index: 0, moving: false, stack: [], shelf: 0 };
@@ -167,6 +171,11 @@
     return media;
   }
   const isShelfSection = section => section === 'home' || section === 'media';
+  // Where the All Games card goes: the section's first card, remembering the Home tile so B
+  // comes straight back to it (LB/RB clear that, as for any section change by hand).
+  function browse(state, section) {
+    return { ...push(state), section, zone: 'row', index: 0, moving: false, shelf: 0 };
+  }
   function shelvesFor(state, ctx) {
     return (ctx && (state.section === 'media' ? ctx.mediaShelves : ctx.shelves)) || [];
   }
@@ -350,7 +359,8 @@
         return { state: s, effects };
 
       case 'a':
-        if (cur) effects.push({ type: 'activate', id: cur.id, name: cur.name });
+        if (cur && cur.id === ALL_GAMES) effects.push({ type: 'browse', section: 'games' });
+        else if (cur) effects.push({ type: 'activate', id: cur.id, name: cur.name });
         return { state: s, effects };
 
       case 'b':
@@ -364,7 +374,7 @@
         return { state: s, effects };
 
       case 'x':
-        if (cur) effects.push({ type: 'options', id: cur.id, name: cur.name, movable, removable: isTile });
+        if (cur && cur.id !== ALL_GAMES) effects.push({ type: 'options', id: cur.id, name: cur.name, movable, removable: isTile });
         return { state: s, effects };
 
       default:
@@ -372,7 +382,7 @@
     }
   }
 
-  const api = { SECTIONS, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, utilityItems, utilityRows, cardKey, mediaShelves, isShelfSection, shelvesFor };
+  const api = { SECTIONS, ALL_GAMES, PAGE, VERTICAL, initial, reduce, clamp, focusOn, push, pop, itemsFor, libraryItems, utilityItems, utilityRows, cardKey, mediaShelves, isShelfSection, shelvesFor, browse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GN_NAV = api;
 })(typeof window !== 'undefined' ? window : globalThis);

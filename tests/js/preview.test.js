@@ -133,5 +133,9 @@ test('preview: explicit non-Steam entry goes to Games and does not duplicate', a
   const game = state.items.games.find(x => x.name === 'Standalone Game');
   assert.ok(game);
   assert.equal(state.items.apps.some(x => x.id === game.id), false);
-  assert.ok(state.shelves.find(x => x.title === 'Your Games').items.some(x => x.id === game.id));
+  // Home leads with Jump Back In, so the game is reached through the All Games card, not a
+  // Your Games shelf that would repeat Jump Back In.
+  assert.equal(state.shelves.some(x => x.title === 'Your Games'), false);
+  assert.equal(state.shelves[0].id, 'jump');
+  assert.equal(state.shelves[0].items.at(-1).id, 'nav:games');
 });

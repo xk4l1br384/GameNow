@@ -635,6 +635,13 @@
       openSearch();
     } else if (e.type === 'library-tool') {
       activateLibraryTool(e.index);
+    } else if (e.type === 'browse') {
+      // Home's All Games card: the whole library, even if Favourites only was on (the sort stays).
+      rememberSection();
+      if (libraryFavourites) { libraryFavourites = false; syncLibrary(); }
+      st = NAV.browse(st, e.section);
+      if (st.section === 'games' && !libraryGames.length) st = { ...st, zone: 'tools', toolIndex: 0 };
+      render();
     }
   }
 
@@ -815,12 +822,13 @@
     $('heroSub').textContent = cur.kind === 'tile' ? (cur.tagline || '') : (cur.description || '');
     play.hidden = false;
     play.innerHTML = `${buttonGlyph('a')}<span>${esc(primaryLabel(cur))}</span>`;
-    $('heroAlt').innerHTML = `${buttonGlyph('x')}<span>Options</span>`;
+    $('heroAlt').innerHTML = cur.id === NAV.ALL_GAMES ? '' : `${buttonGlyph('x')}<span>Options</span>`;
   }
 
   // The word on the main button for an item.
   function primaryLabel(cur) {
     if (!cur) return 'Select';
+    if (cur.id === NAV.ALL_GAMES) return 'Browse';
     if (cur.kind === 'tile') return cur.category === 'game' ? 'Play' : 'Launch';
     if (cur.kind === 'plex') return cur.progress > 0 ? 'Resume' : cur.local === false ? 'Open' : 'Play';
     if (cur.kind === 'podcast') {
@@ -1297,7 +1305,7 @@
     if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
     if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
     const cur = currentItems()[st.index];
-    const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
+    const parts = !cur ? [] : cur.id === NAV.ALL_GAMES ? [['a', primaryLabel(cur)]] : [['a', primaryLabel(cur)], ['x', 'Options']];
     if (st.section === 'settings') {
       parts.push(['updown', 'Choose']);
       parts.push(['b', (st.stack || []).length ? 'Back' : 'Sections']);

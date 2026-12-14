@@ -104,10 +104,15 @@
     const fixed = (list) => list.map((c) => ({ ...c, fixed: true }));
     const ranked = (entries) => fixed(entries.map((e, i) => [e, i]).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map((e) => e[0][0]));
     const out = [];
+    // The lead row first (Option B Home): Jump Back In, or Your Games before anything is played.
+    // Your Games is left out once Jump Back In exists, because it only repeated it.
+    const games = cards.filter((c) => c[0].category === 'game');
+    let lead = null;
+    if (items.recent.length) lead = { id: 'jump', title: titles.jump, items: fixed(items.recent) };
+    else if (games.length) lead = { id: 'game', title: titles.game, items: ranked(games) };
     // Two controllers are connected in the preview, so the Couch Co-op shelf shows.
     const coop = cards.filter((c) => c[0].coop);
     if (coop.length) out.push({ id: 'coop', title: 'Couch Co-op', items: ranked(coop) });
-    if (items.recent.length) out.push({ id: 'jump', title: titles.jump, items: fixed(items.recent) });
     if (plexLinked) out.push({ id: 'plex', title: 'Continue Watching', items: fixed(WATCHING) });
     if (plexLinked) out.push({ id: 'watchlist', title: 'Watchlist', items: fixed([
       { id: 'plexw:201', kind: 'plex', name: 'Lighthouse Keepers', subtitle: 'Series · 2024 · In your library', progress: 0, local: true, kicker: 'Watchlist', color: '#e5a00d', category: 'video', provider: 'plex' },
@@ -115,12 +120,16 @@
     ]) });
     const favs = cards.filter((c) => c[0].favorite);
     if (favs.length) out.push({ id: 'favorites', title: titles.favorites, items: ranked(favs) });
-    const cats = ['game', 'video', 'music', 'app'].map((cat, rank) => {
+    const cats = ['video', 'music', 'app'].map((cat, rank) => {
       const entries = cards.filter((c) => c[0].category === cat);
       return { cat, rank, entries, latest: Math.max(0, ...entries.map((e) => e[1])) };
     }).filter((c) => c.entries.length).sort((a, b) => b.latest - a.latest || a.rank - b.rank);
     cats.forEach((c) => out.push({ id: c.cat, title: titles[c.cat], items: ranked(c.entries) }));
-    if (out.length && items.games.length >= 2) out[0].items = out[0].items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
+    if (lead) {
+      if (items.games.length >= 2) lead.items = lead.items.concat([{ id: 'action:pick', kind: 'action', name: 'Surprise me', subtitle: 'What should I play?', kicker: 'Utility', glyph: '\u2684', color: '#7e57c2', fixed: true, description: 'Picks one of your games for you.' }]);
+      lead.items = lead.items.concat([{ id: 'nav:games', kind: 'action', name: 'All Games', subtitle: 'Browse full library', kicker: 'Games', glyph: '\u25A6', color: '#26a69a', fixed: true, description: 'Every game in your library, on the Games tab.' }]);
+      out.unshift(lead);
+    }
     return out;
   }
 

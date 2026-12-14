@@ -2,10 +2,16 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Home main row (Home Option B, part 1)
+
+- On the TV with the controller, open Home with some play history. Confirm the top row is Jump Back In and there is no Your Games shelf under it; Couch Co-op (if any) and Plex/Watchlist come after it.
+- Move to the end of Jump Back In: Surprise me, then All Games. Press A on All Games: the Games tab opens at its first game. Press B: Home comes back with All Games selected. Also try LB/RB away and back to Home.
+- X on All Games shows no options. With a fresh profile (nothing played), confirm Your Games is the top row and ends with the same two cards. Media & Apps shelves are unchanged.
+
 ## Adding a non-Steam game (#41)
 
 - With a fresh disposable profile on Windows, open Utilities → Add game → Non-Steam game. Use only the normal controller. Pick a Start-menu shortcut, or scan a local folder and pick an executable. Check readable focus at 10 ft, the target path and editable name, and Back/Cancel before saving. Confirm save does not launch the game.
-- Verify the title in Games and Home → Your Games immediately and after restarting. Repeat with manual path. Confirm a missing file and alternate casing of the same executable do not add another item. If an existing Program uses that executable, its shelf should stay unchanged.
+- Verify the title in Games (and in Home → Your Games on a profile with nothing played yet) immediately and after restarting. Repeat with manual path. Confirm a missing file and alternate casing of the same executable do not add another item. If an existing Program uses that executable, its shelf should stay unchanged.
 - Open the new tile to check normal launch and return, without treating this as the separate #42 fix. Confirm Steam, Program and Website still add as before. Record exact Windows CI and packaged/controller results separately.
 
 ## Controller navigation and TV focus (PR #40)

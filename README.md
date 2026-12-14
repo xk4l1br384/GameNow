@@ -173,7 +173,9 @@ GameNow, with controller navigation); GameNow also uses the website when Edge is
 
 **Home.** The first section is a dashboard of shelves; up/down moves between them:
 **Jump Back In** (your five most recently played games and apps: Steam's own history plus launches
-from GameNow), **Favorites**, then **Your Games**, **Movies & TV**, **Music** and **Apps**. Within a
+from GameNow, ending with **Surprise me** and **All Games**, which opens the Games tab), **Favorites**,
+then **Movies & TV**, **Music** and **Apps**. Before anything has been played, **Your Games** takes Jump
+Back In's place. Within a
 shelf the most recently played come first, and the category shelves themselves follow what you
 played last. Empty shelves are hidden. Mark favourites and choose an item's shelf with X.
 
