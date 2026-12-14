@@ -124,6 +124,7 @@ class CoverSessionTests(unittest.TestCase):
         self.api._run_js = self.js.append
         self.api.window = mock.Mock(on_top=True)
         self.api._pids = lambda: {500}
+        self.api._own_identities = lambda **_kw: {500: 123.0}
         self.api._hwnd = lambda title: 555
         self.fg = [(0, 0, "")]
         self.classes = {STEAM_LIBRARY: "SDL_app", PROMPT: "SDL_app", GAME_HWND: "SDL_app"}
@@ -135,6 +136,7 @@ class CoverSessionTests(unittest.TestCase):
             mock.patch.object(web_app.system, "window_state", return_value="visible"),
             mock.patch.object(web_app.system, "top_of_screen", return_value=None),
             mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "pid_matches", side_effect=lambda p, t: p == 500 and t == 123.0),
             mock.patch.object(web_app.system, "process_started_at", return_value=123.0),
             mock.patch.object(web_app.system, "force_foreground"),
             mock.patch.object(web_app.system, "allow_any_foreground"),
@@ -1358,11 +1360,115 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.api._hwnd = orig_hwnd
 
         # Reused/unreadable WebView2 PID fails pid_matches even when refresh returns same entry.
-        self.api._own_pids = (1e12, {self.me_pid, 510})
-        self.api._own_pid_times = {self.me_pid: 101.0, 510: 102.0}
+        self.api._own_snapshot = (1e12, {self.me_pid: 101.0, 510: 102.0})
         self.fg = (55, 510, "Reused App")
         with mock.patch.object(web_app.system, "pid_matches", return_value=False):
             self.assertFalse(self.api._gamenow_in_front())
+        # Missing timestamp (None) in coherent snapshot fails closed (never fail-open).
+        self.api._own_snapshot = (1e12, {self.me_pid: 101.0, 510: None})
+        with mock.patch.object(web_app.system, "own_pid_identities", return_value={self.me_pid: 101.0, 510: None}), \
+                mock.patch.object(web_app.system, "pid_matches", return_value=True):
+            self.assertFalse(self.api._gamenow_in_front())
+
+    def test_splash_cancels_on_any_tick_phase_and_polls_under_held_input(self):
+        from gamenow import win
+        tile = config.Tile(config.PROGRAM, "VT", r"C:\Apps\VacuumTube\VacuumTube.exe", id="local-vt")
+        # Pressing B or View after 0, 1, 2, or 3 idle ticks MUST cancel the splash every time,
+        # and releasing View afterward must NOT emit 'view' to the launcher.
+        for idle_ticks in (0, 1, 2, 3):
+            for btn in ("b", "back"):
+                with self.subTest(idle_ticks=idle_ticks, button=btn):
+                    self.api._shutdown.clear()
+                    self.api._steam_ontop_deferred = False
+                    self.api.launching = tile
+                    self.api.active_tile = tile
+                    self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+                    self.api.watch.poll.return_value = False
+                    self.fg = (10, self.me_pid, "GameNow")
+                    frames = [win.Pad(0, 0, 0)] * idle_ticks + [
+                        win.Pad(win.BUTTON[btn], 0, 0),
+                        win.Pad(0, 0, 0),
+                        win.Pad(win.BUTTON["a"], 0, 0),
+                        win.Pad(0, 0, 0),
+                    ]
+                    emitted = self._run_loop(frames)
+                    self.assertIsNone(self.api.launching)
+                    self.assertEqual(emitted, ["a"])
+
+        # Holding Right during splash must NOT stall scheduled watch polling.
+        self.api._shutdown.clear()
+        self.api._steam_ontop_deferred = False
+        self.api.launching = tile
+        self.api.active_tile = tile
+        polls = [0]
+        self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+        self.api.watch.poll.side_effect = lambda: (polls.__setitem__(0, polls[0] + 1), False)[1]
+        self.fg = (10, self.me_pid, "GameNow")
+        frames = [win.Pad(0, 0, 0)] + [win.Pad(win.BUTTON["right"], 0, 0)] * 40
+        self._run_loop(frames)
+        self.assertGreaterEqual(polls[0], 3)
+
+        # Preparation ticks (_activating) for 1, 2, 3, or 4 ticks behave consistently:
+        # first transition tick after prep is consumed, next fresh A is emitted.
+        for prep_ticks in (1, 2, 3, 4):
+            with self.subTest(prep_ticks=prep_ticks):
+                self.api._shutdown.clear()
+                self.api._steam_ontop_deferred = False
+                self.api.launching = None
+                self.api._activating = True
+
+                def end_prep():
+                    self.api._activating = False
+                    return win.Pad(0, 0, 0)
+
+                frames = ([win.Pad(0, 0, 0)] * (prep_ticks - 1) + [end_prep,
+                          win.Pad(win.BUTTON["a"], 0, 0), win.Pad(0, 0, 0)])
+                emitted = self._run_loop(frames)
+                self.assertEqual(emitted, ["a"])
+
+    def test_deferred_exits_blank_and_never_seen_recheck_post_poll_foreground(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        # 1. Seen exit with blank foreground (0, 0, "") stays underneath (does not force focus).
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def poll_to_blank():
+            self.fg = (0, 0, "")
+            return True
+
+        self.api.watch = mock.Mock(seen=True, running=False, played=4.0)
+        self.api.watch.poll.side_effect = poll_to_blank
+        self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+
+        # 2. Never-seen watch where prompt takes foreground DURING watch.poll() must NOT restore on-top.
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def never_seen_then_prompt():
+            self.fg = (999, 8888, "Foreign Prompt")
+            return True
+
+        self.api.watch = mock.Mock(seen=False, running=False, played=0.0)
+        self.api.watch.poll.side_effect = never_seen_then_prompt
+        self.api._steam_ontop_step(6.0)
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
 
     def test_website_menu_splash_and_activating_returns_consume_releases_and_block_prep_nav(self):
         from gamenow import win

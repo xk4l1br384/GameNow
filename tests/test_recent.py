@@ -161,7 +161,7 @@ class ApiFlowTests(unittest.TestCase):
         self.api.launching = self.api._tile("stock-youtube")
         self.api._hide = lambda: setattr(self.api, "hidden", True)
         self.api.watch = FakeWatch(age=1.0)
-        self.api._own_pids = (time.monotonic(), {1})
+        self.api._own_snapshot = (time.monotonic(), {1: 1.0})
         with mock.patch.object(web_app.system, "foreground", return_value=(5, 4242, "YouTube")):
             self.api._launch_step(1.0, cancel=False)
         self.assertTrue(self.api.hidden)

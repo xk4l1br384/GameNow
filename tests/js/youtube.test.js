@@ -174,9 +174,9 @@ test('mock.js preview fixture exposes YouTube setting and handles player actions
   assert.equal(st1.items.settings.find((c) => c.id === 'action:youtubetv').subtitle, 'VacuumTube');
 });
 
-test('app.js handles Escape/Close dismissal, picker cancel, and real nav.js focusOn after shelf reorder', async () => {
+test('app.js handles Escape keyboard route, picker cancel, and real nav.js focusOn after shelf reorder', async () => {
   const nav = require('../../gamenow/web/nav.js');
-  // Picker cancellation keeps youtubeplayer open without overwriting error or state.
+  // Picker cancellation calls action:youtube-vacuumtube-browse and keeps youtubeplayer open without error.
   const h = buildAppHarness((id) => {
     if (id === 'action:youtube-vacuumtube-browse') {
       return Promise.resolve({ open: 'youtubeplayer', player: 'vacuumtube', pathStatus: 'unset', cancelled: true, refresh: false });
@@ -188,12 +188,23 @@ test('app.js handles Escape/Close dismissal, picker cancel, and real nav.js focu
   h.handleYoutubePlayer('down');
   h.handleYoutubePlayer('down'); // Choose VacuumTube.exe
   await h.handleYoutubePlayer('a');
+  assert.deepEqual(h.calls, ['action:youtube-vacuumtube-browse']);
   assert.equal(h.getModal().kind, 'youtubeplayer');
-  // Close via closeModal (Escape path) from youtubesetup dispatches attempt-scoped dismiss.
+  assert.equal(h.getModal().error, '');
+  assert.equal(h.getModal().info.cancelled, true);
+
+  // Escape keydown routes through KEY_MAP ('Escape' -> 'b') -> handleModal('b') -> handleYoutubeSetup('b')
+  // -> closeYoutubeReturn -> closeModal -> attempt-scoped dismiss & focus restore.
+  assert.match(appSource, /Escape:\s*'b'/);
+  assert.match(appSource, /if \(modal\.kind === 'youtubesetup'\) return handleYoutubeSetup\(name\);/);
   h.calls.length = 0;
+  h.focused.length = 0;
   h.openYoutubeSetup({ id: 'recent:stock-youtube', reason: 'early_exit', attempt: 11 });
-  h.closeModal();
+  h.handleYoutubeSetup('b');
   assert.deepEqual(h.calls, ['action:youtube-recovery-dismiss:11']);
+  assert.deepEqual(h.focused, ['recent:stock-youtube']);
+  assert.equal(h.getModal(), null);
+
   // Real nav.js focusOn locates recent:stock-youtube after Jump Back In reorder.
   const shelves = [
     { id: 'jump', items: [{ id: 'recent:other' }, { id: 'recent:stock-youtube' }] },

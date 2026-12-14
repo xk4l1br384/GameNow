@@ -164,9 +164,25 @@ class InputMixin:
 
             _sync_mapper()
 
+            if getattr(self, "_activating", False):
+                was_hidden = True
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
+            if self.launching is not None:
+                was_hidden = True
+                if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
+                    self._launch_step(now, cancel=True)
+                elif now >= next_watch:
+                    next_watch = now + WATCH_EVERY
+                    self._launch_step(now, cancel=False)
+                time.sleep(INPUT_LOOP_FAST)
+                continue
+
             if was_hidden:
-                # Consume the first visible transition sample completely (including release
-                # taps such as LB/RB/View held while hidden) and stay blocked until neutral.
+                # Consume the first launcher transition sample completely (including release
+                # taps such as View/LB/RB held in hidden, website, menu, splash or prep states)
+                # and stay blocked until all controls are neutral.
                 was_hidden = False
                 hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
                 if self._controls_game() and mapper is not None and pad is not None:
@@ -187,19 +203,6 @@ class InputMixin:
             self.recall.consume()  # discard presses while already visible
             if self._capture is not None:
                 self._capture_step(buttons, now)
-                time.sleep(INPUT_LOOP_FAST)
-                continue
-            if getattr(self, "_activating", False):
-                was_hidden = True
-                time.sleep(INPUT_LOOP_FAST)
-                continue
-            if self.launching is not None:
-                was_hidden = True
-                if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
-                    self._launch_step(now, cancel=True)
-                elif now >= next_watch:
-                    next_watch = now + WATCH_EVERY
-                    self._launch_step(now, cancel=False)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
             if nav_input == "start":

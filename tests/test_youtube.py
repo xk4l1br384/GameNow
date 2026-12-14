@@ -293,7 +293,8 @@ class LaunchTests(unittest.TestCase):
         log_buf = io.StringIO()
 
         with mock.patch.object(log, "write", side_effect=lambda msg: log_buf.write(msg + "\n")):
-            # Unset path -> 3-choice prompt, no _open_web
+            # Unset path -> 3-choice prompt, no _open_web, and preserves any existing deferred _focus_after
+            self.api._focus_after = "recent:other-app"
             self.api.activate("action:youtube-player:vacuumtube")
             with mock.patch.object(self.api, "_open_web") as web:
                 r = self.api.activate("stock-youtube")
@@ -301,7 +302,7 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(r["youtubeSetup"]["id"], "stock-youtube")
             self.assertEqual(r["youtubeSetup"]["reason"], "unset")
             self.assertIsInstance(r["youtubeSetup"]["attempt"], int)
-            self.assertEqual(self.api._focus_after, "stock-youtube")
+            self.assertEqual(self.api._focus_after, "recent:other-app")
 
             # Browse picks VacuumTube.exe cleanly (never passes path across PageApi)
             with mock.patch.object(self.api, "pick_exe", return_value=str(exe)), \
@@ -356,13 +357,17 @@ class LaunchTests(unittest.TestCase):
             setattr(self.api, attr, prev)
             r_next = self.api.activate("recent:stock-youtube")
             attempt = r_next["youtubeSetup"]["attempt"]
-        # Never clears an unrelated active watch, retires attempt, and gives user feedback.
+        # Never clears an unrelated active watch, preserves its _focus_after, retires attempt, and gives user feedback.
         unrelated_watch = mock.Mock()
         self.api.watch = unrelated_watch
+        self.api._focus_after = "recent:other-app"
+        r_refuse = self.api.activate("stock-youtube")
+        att_refuse = r_refuse["youtubeSetup"]["attempt"]
         with mock.patch.object(self.api, "_open_web") as web:
-            refused = self.api.activate(f"action:youtube-open-browser:{attempt}")
+            refused = self.api.activate(f"action:youtube-open-browser:{att_refuse}")
         web.assert_not_called()
         self.assertIs(self.api.watch, unrelated_watch)
+        self.assertEqual(self.api._focus_after, "recent:other-app")
         self.assertIn("active", refused["message"])
         self.assertIsNone(self.api._youtube_recovery)
         self.api.watch = None
@@ -528,7 +533,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "top_windows", return_value=[(77, 100, "YouTube")]), \
                 mock.patch.object(system, "process_started_at", return_value=10.0), \
                 mock.patch.object(system, "own_pid_identities", return_value={1: 1.0}):
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             self.api._launch_step(1.0, cancel=False)
             self.api._launch_step(1.3, cancel=False)
         self.assertTrue(self.api.hidden)
@@ -612,6 +617,27 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
             fn(*args)
         front.assert_not_called()
 
+        # Foreground switching to prompt DURING host window lookup (_hwnd / windows_of) -> must NOT force focus.
+        fg_late = [(10, me_pid, "GameNow")]
+
+        def hwnd_then_prompt(_title):
+            fg_late[0] = (555, 777, "Late Prompt")
+            return 10
+
+        self.api._hwnd = hwnd_then_prompt
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(system, "foreground", side_effect=lambda: fg_late[0]), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
+                mock.patch.object(system, "window_pid", return_value=200), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "force_foreground") as front:
+            self.api._own_snapshot = (0.0, {})
+            fn(*args)
+        front.assert_not_called()
+        self.api._hwnd = lambda _title: 10
+
         # Valid unique owner with GameNow in front calls force_foreground.
         with mock.patch.object(system, "IS_WINDOWS", True), \
                 mock.patch.object(launcher, "running_pids", return_value=[200]), \
@@ -621,7 +647,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=200), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             fn(*args)
         front.assert_called_once_with(88)
 

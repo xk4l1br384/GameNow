@@ -102,12 +102,12 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_front_candidate: tuple[int, int] | None = None
         self._steam_front_since: float | None = None
         self._steam_front_matched = False
-        self._front_identity_failed = False
         self._front_retry_at = 0.0
         self._steam_splash_lowered = False
         self._cover: steamcover.Cover | None = None   # Steam game with GameNow left behind it
         self._steam_ontop_deferred = False   # lowered after a Steam time limit (#33)
         self._steam_covered = False   # ...and GameNow is not known to be in front
+        self._deferred_empty_since: float | None = None
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
         self._activate_lock = threading.Lock()
@@ -123,10 +123,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._menu_gen: int = 0
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._menu_target_started: float | None = None
-        self._menu_close_target: dict | None = None
-        self._menu_close_tokens: dict[str, dict] = {}
-        self._own_pids: tuple[float, set[int]] = (0.0, set())
-        self._own_pid_times: dict[int, float | None] = {}
+        self._menu_close_tokens: dict[str, tuple[str, dict]] = {}
+        self._own_snapshot: tuple[float, dict[int, float | None]] = (0.0, {})
         self.controller: win.Controller | None = None
         self._capture: dict | None = None   # recording new quick menu buttons
         self._status: tuple[float, dict] = (0.0, {})
@@ -154,6 +152,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             web, self._web = self._web, None
             jobs, self._web_jobs = self._web_jobs, None
             self.menu_open = self.web_mode = self._inline_menu = False
+            self._menu_gen += 1
+            self._menu_close_tokens = {}
             self.watch = None
             self._cover = None
             self._youtube_recovery = None

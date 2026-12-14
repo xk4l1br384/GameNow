@@ -136,6 +136,7 @@ class QuickMenuTests(unittest.TestCase):
         self.assertTrue(all(c.get("confirm") for c in items["power"]["children"] if c["id"] != "lock"))
 
     def test_close_and_force_close_offered_for_a_safe_app(self):
+        self.api.menu_open = True
         self.api._menu_target = (77, 900, "Neon Drift")
         self.api._menu_target_started = 100.0
         with mock.patch.object(system, "is_protected", return_value=False), \
@@ -182,7 +183,7 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "own_pid_identities", return_value={p: 101.0 for p in own}), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "window_pid", side_effect=lambda h: 510 if h == 11 else 900):
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             windows = [(10, me, "GameNow"), (11, 510, "Dialog"), (77, 900, "VacuumTube")]
             names = {me: "GameNow.exe", 510: "msedgewebview2.exe", 900: "VacuumTube.exe"}
             self.assertEqual(system.switchable(windows, names, self.api._pids()), [(77, 900, "VacuumTube")])
@@ -238,6 +239,9 @@ class QuickMenuTests(unittest.TestCase):
 
     def test_menu_close_binds_one_use_token_generation_and_blocks_interleaving(self):
         from gamenow.services import quickmenu
+        from gamenow.web_app import MenuApi
+        native = MenuApi(self.api)
+        self.api.menu_open = True
         self.api._menu_gen = 3
         self.api._menu_target = (77, 900, "App A")
         self.api._menu_target_started = 100.0
@@ -248,14 +252,19 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=900), \
                 mock.patch.object(quickmenu.threading, "Timer",
                                   side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
-            items_a = self._items()   # mints opaque token for App A in generation 3
-            token_a = items_a["kill"]["arg"]
-            self.assertTrue(token_a)
+            items_a = {i["id"]: i for i in native.state()["items"]}
+            close_tok_a = items_a["close"]["arg"]
+            kill_tok_a = items_a["kill"]["arg"]
+            self.assertTrue(close_tok_a and kill_tok_a and close_tok_a != kill_tok_a)
+            # Mismatched action (close token sent to kill) is rejected with a message.
+            mismatch = native.action("kill", close_tok_a)
+            self.assertIn("message", mismatch)
             # Bare call without token schedules safe no-op that never launches _close_app.
-            self.api.menu_action("kill")
-            self.api.menu_action("kill", token_a)
-            # Replay of consumed one-use token is rejected.
-            self.api.menu_action("kill", token_a)
+            native.action("kill")
+            native.action("kill", kill_tok_a)
+            # Consuming kill_tok_a atomically invalidated close_tok_a as well (cannot queue both).
+            native.action("close", close_tok_a)
+            native.action("kill", kill_tok_a)
 
         # Retarget _menu_target to App B and flip web_mode before timer fires.
         self.api._menu_target = (88, 950, "App B")
@@ -267,15 +276,16 @@ class QuickMenuTests(unittest.TestCase):
                                side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
             timers[0][0](*timers[0][1])   # bare call -> rejected
             self.assertEqual(captured, [])
-            timers[1][0](*timers[1][1])   # token_a -> closes App A only
+            timers[1][0](*timers[1][1])   # kill_tok_a -> closes App A only
         self.assertEqual(len(captured), 1)
         _worker, (force, snap) = captured[0]
         self.assertTrue(force)
         self.assertEqual((snap["hwnd"], snap["pid"], snap["started_at"]), (77, 900, 100.0))
 
-        # Cross-generation delayed delivery: mint token for A, then open B (gen 4); delayed A request is rejected,
-        # and firing an earlier A timer after B is scheduled never dispatches B!
+        # Native close (_on_menu_closed) retires tokens & generation; late MenuApi.state/action cannot kill.
         self.api.web_mode = False
+        self.api.menu_open = True
+        self.api._inline_menu = False
         self.api._menu_gen = 5
         self.api._menu_target = (77, 900, "App A")
         self.api._menu_target_started = 100.0
@@ -286,24 +296,42 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=900), \
                 mock.patch.object(quickmenu.threading, "Timer",
                                   side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
-            tok_a_delayed = self._items()["kill"]["arg"]
-            tok_a_live = self._items()["kill"]["arg"]
-            self.api.menu_action("kill", tok_a_live)   # timer 0 bound to gen 5 App A
-            # New menu generation 6 opens on App B
-            self.api._menu_gen = 6
+            tok_before_close = {i["id"]: i for i in native.state()["items"]}["kill"]["arg"]
+            self.api._on_menu_closed()
+            self.assertFalse(self.api.menu_open)
+            # Closed native state mints no close/kill items.
+            closed_items = {i["id"]: i for i in native.state()["items"]}
+            self.assertNotIn("close", closed_items)
+            self.assertNotIn("kill", closed_items)
+            # Delayed native action after _on_menu_closed is rejected.
+            native.action("kill", tok_before_close)
+        self.assertEqual(timers, [])
+
+        # Interleaving two open generations: firing earlier A timer after B opens does NOT dispatch B.
+        self.api.menu_open = True
+        self.api._menu_gen = 7
+        timers.clear()
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(quickmenu.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
+            tok_a = {i["id"]: i for i in native.state()["items"]}["kill"]["arg"]
+            native.action("kill", tok_a)   # timer 0 bound to gen 7 App A
+            self.api._menu_gen = 8
             self.api._menu_target = (88, 950, "App B")
             self.api._menu_target_started = 200.0
             with mock.patch.object(system, "window_pid", return_value=950):
-                tok_b = self._items()["kill"]["arg"]
-                self.api.menu_action("kill", tok_a_delayed)   # stale A token rejected!
-                self.api.menu_action("kill", tok_b)           # timer 1 bound to gen 6 App B
+                tok_b = {i["id"]: i for i in native.state()["items"]}["kill"]["arg"]
+                native.action("kill", tok_b)   # timer 1 bound to gen 8 App B
         self.assertEqual(len(timers), 2)
         captured.clear()
         with mock.patch.object(quickmenu.threading, "Thread",
                                side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
-            timers[0][0](*timers[0][1])   # stale gen 5 timer -> rejected, does NOT touch gen 6 B!
+            timers[0][0](*timers[0][1])   # stale gen 7 timer -> rejected!
             self.assertEqual(captured, [])
-            timers[1][0](*timers[1][1])   # gen 6 B timer -> dispatches B cleanly
+            timers[1][0](*timers[1][1])   # gen 8 B timer -> dispatches B cleanly
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0][1][1]["pid"], 950)
 

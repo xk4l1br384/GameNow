@@ -267,7 +267,8 @@ class SessionFlowTests(unittest.TestCase):
         tile = self._start_steam()
         self.api.watch = mock.Mock(seen=True, age=26.0)
         self.api.watch.poll.return_value = False
-        with mock.patch.object(self.api, "_pids", return_value={777}):
+        with mock.patch.object(self.api, "_own_identities", return_value={777: 100.0}), \
+                mock.patch.object(web_app.system, "pid_matches", side_effect=lambda p, t: p == 777 and t == 100.0):
             web_app.system.foreground.return_value = (5, 777, "GameNow")   # GameNow in front
             self.api._launch_step(8.0, cancel=False)
         self.assertFalse(self.api.hidden)
@@ -289,7 +290,8 @@ class SessionFlowTests(unittest.TestCase):
         web_app.system.foreground.return_value = (9, 650, "Hades")   # Steam's prompt (steam.exe)
         self.top = mock.patch.object(web_app.system, "top_windows", return_value=[(9, 650, "Hades")]).start()
         self.addCleanup(mock.patch.stopall)
-        self.own = mock.patch.object(self.api, "_pids", return_value={777}).start()
+        self.own = mock.patch.object(self.api, "_own_identities", return_value={777: 100.0}).start()
+        mock.patch.object(web_app.system, "pid_matches", side_effect=lambda p, t: p == 777 and t == 100.0).start()
         self.api._launch_step(25.5, cancel=False)
         fake["tile"] = tile
         return fake

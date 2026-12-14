@@ -66,8 +66,8 @@ class SessionMixin:
                 self._activating = False
 
     def _activate_tile(self, item_id: str, tile: config.Tile) -> dict:
-        self._focus_after = item_id     # the tile to select again when the app ends
         if tile.kind == config.WEB and not self.settings["web_in_edge"]:
+            self._focus_after = item_id
             self._mark_recent(tile)
             return self._open_web(tile)
         if stock.is_stock(tile.id):
@@ -89,11 +89,13 @@ class SessionMixin:
                 # The TV interface needs Edge (it identifies as a TV browser); the regular site
                 # works in GameNow's own window with controller navigation.
                 log.write(f"{tile.name}: opening the regular site ({reason})")
+                self._focus_after = item_id
                 self._mark_recent(tile)
                 return self._open_web(config.Tile(kind=config.WEB, name=tile.name,
                                                   target=launcher.tv_fallback_url(tile.target),
                                                   color=tile.color, id=tile.id))
         if self._switch_to_running(tile):
+            self._focus_after = item_id
             return {"splash": tile.name, "refresh": False} if tile.kind == config.STEAM else {"refresh": False}
         # Saved direct-executable shortcuts can outlive a disconnected drive.
         # Check the actual path here rather than trusting a possibly stale scan.
@@ -108,6 +110,7 @@ class SessionMixin:
             log.write(f"launch failed for '{tile.name}': {exc}")
             return {"failed": self._failure(item_id, tile, str(exc)),
                     "refresh": False}
+        self._focus_after = item_id     # the tile to select again when the app ends
         log.write(f"launching '{tile.name}' ({tile.kind}), controller mode {self._pad_mode(tile)}")
         self.watch = launcher.RunWatch(is_running, timeout)
         self.active_tile = tile
@@ -167,13 +170,19 @@ class SessionMixin:
             if attempt is None or (self._youtube_recovery is not None and self._youtube_recovery[0] == attempt):
                 self._youtube_recovery = None
 
-    def _unique_vacuumtube_window(self, pids: list[int]) -> tuple[int, int, float] | None:
+    def _unique_vacuumtube_window(
+        self, pids: list[int], matches: list[tuple[int, int]] | None = None
+    ) -> tuple[int, int, float] | None:
         """Return `(hwnd, pid, started_at)` only when a single unambiguous qualifying
         top-level window exists and its owner process identity is positively readable."""
-        if not pids:
-            return None
-        pid_set = set(pids)
-        matches = [(h, p) for h, p, _ in system.top_windows() if p in pid_set]
+        if matches is None:
+            if not pids:
+                return None
+            pid_set = set(pids)
+            try:
+                matches = [(h, p) for h, p, _ in system.top_windows() if p in pid_set]
+            except Exception:
+                return None
         if len(matches) != 1:
             return None
         hwnd, owner_pid = matches[0]
@@ -185,9 +194,9 @@ class SessionMixin:
         return hwnd, owner_pid, started_at
 
     def _safe_to_raise_local(self, tile: config.Tile, hwnd: int, owner_pid: int,
-                             started_at: float | None) -> bool:
-        """Verify unambiguous target uniqueness, owner identity, session state and
-        positive launcher foreground (checked after enumeration) immediately before raising."""
+                             started_at: float | None, *, token: int | None = None) -> bool:
+        """Complete expensive target/handle lookups first, then re-verify foreground,
+        active launch, token and shutdown state immediately before raising."""
         if self._shutdown.is_set() or self.launching is not tile or not hwnd or not owner_pid or started_at is None:
             return False
         try:
@@ -202,15 +211,23 @@ class SessionMixin:
             return False
         if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
             return False
+        # Perform host window and identity lookups BEFORE the final foreground check.
+        host_handles = self._own_window_handles()
+        identities = self._own_identities()
         if self._shutdown.is_set() or self.launching is not tile:
+            return False
+        if token is not None and self._launch_token != token:
             return False
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
         except Exception:
             return False
-        if fg_hwnd == hwnd:
+        if not fg_hwnd or not fg_pid or fg_hwnd == hwnd:
             return False
-        return self._is_gamenow_foreground(fg_hwnd, fg_pid)
+        if fg_pid == os.getpid():
+            return bool(host_handles) and fg_hwnd in host_handles
+        fg_started = identities.get(fg_pid)
+        return fg_started is not None and system.pid_matches(fg_pid, fg_started)
 
     def _activate_vacuumtube(self, item_id: str, tile: config.Tile) -> dict:
         ok, reason, valid_path = launcher.validate_vacuumtube_path(
@@ -230,8 +247,9 @@ class SessionMixin:
             pids = []
             matches = []
         if matches:
-            unique = self._unique_vacuumtube_window(pids)
+            unique = self._unique_vacuumtube_window(pids, matches=matches)
             owner_pid = unique[1] if unique is not None else matches[0][1]
+            self._focus_after = item_id
             self.watch = launcher.RunWatch(launcher.vacuumtube_probe(owner_pid, valid_path), 5.0)
             self.active_tile = vt_tile
             self._upd_track_game(vt_tile, seen=True)
@@ -257,6 +275,7 @@ class SessionMixin:
             log.write(f"youtube: VacuumTube launch failed ({code}, {type(exc).__name__})")
             payload = self._arm_youtube_recovery(item_id, code)
             return {"youtubeSetup": payload, "refresh": False}
+        self._focus_after = item_id
         log.write(f"launching '{vt_tile.name}' (vacuumtube), controller mode {self._pad_mode(vt_tile)}")
         self.watch = launcher.RunWatch(is_running, timeout)
         self.active_tile = vt_tile
@@ -269,9 +288,7 @@ class SessionMixin:
 
     def _focus_running_local(self, token: int, tile: config.Tile, hwnd: int,
                              owner_pid: int, started_at: float | None) -> None:
-        if self._launch_token != token:
-            return
-        if not self._safe_to_raise_local(tile, hwnd, owner_pid, started_at):
+        if not self._safe_to_raise_local(tile, hwnd, owner_pid, started_at, token=token):
             return
         system.force_foreground(hwnd)
 
@@ -335,11 +352,11 @@ class SessionMixin:
         self._steam_front_candidate = None
         self._steam_front_since = None
         self._steam_front_matched = False
-        self._front_identity_failed = False
         self._front_retry_at = 0.0
         self._local_diag = {}
         self.launching = tile
         self._steam_ontop_deferred = self._steam_covered = False   # a new launch owns the order
+        self._deferred_empty_since = None
         if (tile.kind == config.STEAM or self._covers_local(tile)) and self.window is not None and self.window.on_top:
             # Leave GameNow visible behind the game and its dialogs. This changes
             # only our own z-order, not Windows Explorer, taskbar or other apps.
@@ -359,31 +376,29 @@ class SessionMixin:
         except Exception:   # noqa: BLE001 (unknown: keep the old hide-and-return behaviour)
             return False
 
+    def _own_window_handles(self) -> set[int]:
+        """Known top-level handles of GameNow's launcher and (if created) native menu windows."""
+        handles = {self._hwnd(LAUNCHER_TITLE)}
+        if self.menu is not None:
+            handles.add(self._hwnd(MENU_TITLE))
+        return {h for h in handles if h}
+
     def _is_gamenow_foreground(self, fg_hwnd: int, fg_pid: int) -> bool:
-        """Positive check that `(fg_hwnd, fg_pid)` belongs to GameNow's launcher/menu."""
+        """Positive, fail-closed check that `(fg_hwnd, fg_pid)` belongs to GameNow."""
         if not fg_hwnd or not fg_pid:
             return False
-        own = self._pids()
-        if fg_pid not in own:
-            return False
         if fg_pid == os.getpid():
-            launcher_hwnd = self._hwnd(LAUNCHER_TITLE)
-            menu_hwnd = self._hwnd(MENU_TITLE) if self.menu is not None else 0
-            known = {h for h in (launcher_hwnd, menu_hwnd) if h}
+            known = self._own_window_handles()
             return bool(known) and fg_hwnd in known
-        pid_times = getattr(self, "_own_pid_times", {})
-        if fg_pid in pid_times:
-            started = pid_times.get(fg_pid)
-            if started is not None and system.pid_matches(fg_pid, started):
-                return True
-            self._own_pids = (0.0, set())
-            self._own_pid_times = {}
-            fresh = self._pids()
-            if fg_pid not in fresh:
-                return False
-            new_started = self._own_pid_times.get(fg_pid)
-            return new_started is not None and system.pid_matches(fg_pid, new_started)
-        return True
+        identities = self._own_identities()
+        started = identities.get(fg_pid)
+        if started is not None and system.pid_matches(fg_pid, started):
+            return True
+        if fg_pid not in identities:
+            return False
+        fresh = self._own_identities(refresh=True)
+        new_started = fresh.get(fg_pid)
+        return new_started is not None and system.pid_matches(fg_pid, new_started)
 
     def _gamenow_in_front(self) -> bool:
         """Only a positive observation counts: an empty or unreadable foreground is not GameNow."""
@@ -415,12 +430,22 @@ class SessionMixin:
             return
         in_front = self._gamenow_in_front()
         self._steam_covered = not in_front
+        try:
+            cur_fg_hwnd, _, _ = system.foreground()
+        except Exception:
+            cur_fg_hwnd = -1
+        if cur_fg_hwnd == 0:
+            if getattr(self, "_deferred_empty_since", None) is None:
+                self._deferred_empty_since = now
+        else:
+            self._deferred_empty_since = None
         watch, tile = self.watch, self.active_tile
         if watch is not None and tile is not None:
             if not watch.poll():
                 if self._late_game_in_front(tile, now):
                     log.write(f"launch: {what} in front after the time limit; GameNow steps aside")
                     self._steam_ontop_deferred = self._steam_covered = False   # reset on return
+                    self._deferred_empty_since = None
                     self._run_js("window.gn && window.gn.launchFailed(null)")
                     hwnd, pid = self._steam_front_candidate or (0, 0)
                     if hwnd:
@@ -437,10 +462,17 @@ class SessionMixin:
                         latest_in_front = self._is_gamenow_foreground(fg_hwnd, fg_pid)
                         fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
                     except Exception:
-                        fg_hwnd, latest_in_front, fg_class = 1, False, None
-                    safe = latest_in_front or not fg_hwnd or (fg_class in steamcover.SHELL_CLASSES)
+                        fg_hwnd, latest_in_front, fg_class = -1, False, None
+                    if fg_hwnd == 0:
+                        if getattr(self, "_deferred_empty_since", None) is None:
+                            self._deferred_empty_since = now
+                        empty_settled = (now - self._deferred_empty_since) >= steamcover.BLANK_SETTLE
+                    else:
+                        self._deferred_empty_since = None
+                        empty_settled = False
+                    safe = latest_in_front or empty_settled or (fg_hwnd > 0 and fg_class in steamcover.SHELL_CLASSES)
                     if not safe:
-                        log.write(f"launch: {what} ended after the time limit while another window is in front; "
+                        log.write(f"launch: {what} ended after the time limit while foreground is unsafe/uncertain; "
                                   "GameNow stays ready underneath")
                         self._record_play(tile.id, watch.played)
                         origin = self._focus_after or tile.id
@@ -455,6 +487,8 @@ class SessionMixin:
                       if what == "Steam game" else
                       "launch: the game was never seen running after the time limit; no longer watching")
             self.watch = self.active_tile = None
+            in_front = self._gamenow_in_front()
+            self._steam_covered = not in_front
         if in_front:
             log.write("launch: GameNow is in front again; always-on-top restored")
             focus, self._focus_after = self._focus_after, None
@@ -497,6 +531,7 @@ class SessionMixin:
 
     def _reset_steam_splash_order(self) -> None:
         self._steam_ontop_deferred = self._steam_covered = False
+        self._deferred_empty_since = None
         if self._steam_splash_lowered:
             self._steam_splash_lowered = False
             if self.window is not None:
@@ -596,18 +631,15 @@ class SessionMixin:
             self._steam_front_candidate = candidate
             self._steam_front_since = None
             self._steam_front_matched = False
-            self._front_identity_failed = False
             self._front_retry_at = 0.0
         if candidate is not None and not self._steam_front_matched:
             retry_due = changed or now >= getattr(self, "_front_retry_at", 0.0)
             if retry_due:
-                self._front_identity_failed = False
                 self._front_retry_at = now + 0.5
                 try:
                     self._steam_front_matched = pid in game_pids()
                 except Exception:
                     # No reliable identity: leave the cover up and use the bounded fallback.
-                    self._front_identity_failed = True
                     self._steam_front_matched = False
                 if self._steam_front_matched:
                     self._steam_front_since = None   # require two fresh stable samples
@@ -621,7 +653,6 @@ class SessionMixin:
         self._front_reason = (
             "no window in front" if not hwnd else
             "GameNow in front" if candidate is None else
-            "could not check the window's process" if getattr(self, "_front_identity_failed", False) else
             "not one of the game's processes" if not self._steam_front_matched else
             "not an Alt+Tab window" if not visible else
             "game window in front")
@@ -1066,15 +1097,17 @@ class SessionMixin:
         self._reset_steam_splash_order()
         self._run_js("window.gn && window.gn.splash(null)")
 
+    def _own_identities(self, *, refresh: bool = False) -> dict[int, float | None]:
+        """Coherent snapshot of GameNow's own PIDs mapped to creation times."""
+        at, identities = getattr(self, "_own_snapshot", (0.0, {}))
+        if refresh or time.monotonic() - at > 5 or not identities:
+            identities = dict(system.own_pid_identities())
+            self._own_snapshot = (time.monotonic(), identities)
+        return identities
+
     def _pids(self) -> set[int]:
         """GameNow's own processes (cached; WebView2 starts helpers now and then)."""
-        at, pids = self._own_pids
-        if time.monotonic() - at > 5 or not pids:
-            identities = system.own_pid_identities()
-            pids = set(identities)
-            self._own_pid_times = identities
-            self._own_pids = (time.monotonic(), pids)
-        return pids
+        return set(self._own_identities())
 
     def _pad_mode(self, tile: config.Tile | None) -> str:
         if tile is None or self._is_vacuumtube_tile(tile):
