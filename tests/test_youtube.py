@@ -386,14 +386,33 @@ class LaunchTests(unittest.TestCase):
             self.api.activate(f"action:youtube-open-browser:{attempt + 99}")
         web.assert_not_called()
 
-        # Explicit fallback opens no-bridge website window without mutating youtube_player
-        with mock.patch.object(self.api, "_open_web", return_value={"refresh": False}) as web:
+        # Early web refusal (window not ready) must NOT overwrite an unrelated deferred watch's return tile.
+        self.api.window = None
+        self.api.watch = mock.Mock()
+        self.api._focus_after = "recent:other-app"
+        self.api.settings["youtube_player"] = "website"
+        refused_web = self.api.activate("stock-youtube")
+        self.assertIn("not ready", refused_web.get("message", ""))
+        self.assertFalse(self.api.web_mode)
+        self.assertEqual(self.api._focus_after, "recent:other-app")
+        self.api.watch = None
+        self.api.settings["youtube_player"] = "vacuumtube"
+
+        # Re-arm fresh attempt after early web refusal test, then verify real _open_web
+        # sets _focus_after only after passing admission checks.
+        r_fresh2 = self.api.activate("recent:stock-youtube")
+        attempt = r_fresh2["youtubeSetup"]["attempt"]
+        self.api.window = mock.Mock()
+        web_timers = []
+        with mock.patch.object(session.threading, "Timer",
+                               side_effect=lambda _d, fn, args=(): web_timers.append((fn, args)) or mock.Mock()):
             self.api.activate(f"action:youtube-open-browser:{attempt}")
-        web.assert_called_once()
-        opened_tile = web.call_args[0][0]
+        self.assertEqual(len(web_timers), 1)
+        opened_tile = web_timers[0][1][0]
         self.assertEqual((opened_tile.kind, opened_tile.target), (config.WEB, "https://www.youtube.com/"))
         self.assertEqual(self.api.settings["youtube_player"], "vacuumtube")
         self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+        self.assertTrue(self.api.web_mode)
 
         # One-shot: second replay without a new failure does nothing.
         with mock.patch.object(self.api, "_open_web") as web:
@@ -401,8 +420,6 @@ class LaunchTests(unittest.TestCase):
         web.assert_not_called()
 
         # Closing website window emits restored(origin) for focus after reorder.
-        self.api.web_mode = True
-        self.api.window = mock.Mock()
         self.api._close_web()
         self.assertIn('window.gn.restored("recent:stock-youtube")', self.js[-1])
 
@@ -570,7 +587,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=200), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             fn(*args)
         front.assert_not_called()
 
@@ -589,7 +606,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=200), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             fn(*args)
         front.assert_not_called()
 
@@ -613,7 +630,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=999), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             fn(*args)
         front.assert_not_called()
 
@@ -631,6 +648,81 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "foreground", side_effect=lambda: fg_late[0]), \
                 mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
                 mock.patch.object(system, "window_pid", return_value=200), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "force_foreground") as front:
+            self.api._own_snapshot = (0.0, {})
+            fn(*args)
+        front.assert_not_called()
+        self.api._hwnd = lambda _title: 10
+
+        # Late mutations inside foreground(), WebView2 pid_matches(), or host lookup losing target owner -> must NOT force focus.
+        orig_launching = self.api.launching
+        orig_token = self.api._launch_token
+
+        for mut_name, mutator in (
+            ("end_launch", lambda: setattr(self.api, "launching", None)),
+            ("replace_token", lambda: setattr(self.api, "_launch_token", orig_token + 1)),
+            ("shutdown", lambda: self.api._shutdown.set()),
+        ):
+            with self.subTest(late_fg_mutation=mut_name):
+                self.api.launching = orig_launching
+                self.api._launch_token = orig_token
+                self.api._shutdown.clear()
+
+                def fg_and_mutate():
+                    mutator()
+                    return (10, me_pid, "GameNow")
+
+                with mock.patch.object(system, "IS_WINDOWS", True), \
+                        mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                        mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                        mock.patch.object(system, "foreground", side_effect=fg_and_mutate), \
+                        mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
+                        mock.patch.object(system, "window_pid", return_value=200), \
+                        mock.patch.object(system, "pid_matches", return_value=True), \
+                        mock.patch.object(system, "force_foreground") as front:
+                    self.api._own_snapshot = (0.0, {})
+                    fn(*args)
+                front.assert_not_called()
+
+        self.api.launching = orig_launching
+        self.api._launch_token = orig_token
+        self.api._shutdown.clear()
+
+        # Prompt appearing inside WebView2 child pid_matches() -> caught by final foreground reconfirmation.
+        fg_wv = [(20, 510, "WebView2")]
+
+        def pid_match_then_prompt(pid, started):
+            if pid == 510:
+                fg_wv[0] = (555, 777, "Late Prompt")
+            return True
+
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(system, "foreground", side_effect=lambda: fg_wv[0]), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0, 510: 2.0}), \
+                mock.patch.object(system, "window_pid", return_value=200), \
+                mock.patch.object(system, "pid_matches", side_effect=pid_match_then_prompt), \
+                mock.patch.object(system, "force_foreground") as front:
+            self.api._own_snapshot = (0.0, {})
+            fn(*args)
+        front.assert_not_called()
+
+        # Target HWND losing ownership during host handle lookup -> caught by final window_pid reconfirmation.
+        owner_state = [200]
+
+        def hwnd_loses_target_owner(_title):
+            owner_state[0] = 999
+            return 10
+
+        self.api._hwnd = hwnd_loses_target_owner
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(system, "foreground", return_value=(10, me_pid, "GameNow")), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
+                mock.patch.object(system, "window_pid", side_effect=lambda _h: owner_state[0]), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
             self.api._own_snapshot = (0.0, {})
@@ -703,7 +795,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
         with mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}):
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             self.assertIsNone(self.api._stable_game_window(1.0, pids_fn))
             self.assertEqual(calls[0], 1)
             # Before retry cadence -> cached miss, no handoff yet.
@@ -730,7 +822,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
         self.api._front_retry_at = 0.0
         with mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
                 mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}):
-            self.api._own_pids = (0.0, set())
+            self.api._own_snapshot = (0.0, {})
             with mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]):
                 self.assertIsNone(self.api._stable_game_window(0.0, flaky_pids))
                 self.assertIsNone(self.api._stable_game_window(0.25, flaky_pids))

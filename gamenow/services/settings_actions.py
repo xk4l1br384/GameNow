@@ -237,11 +237,13 @@ class SettingsMixin:
             try:
                 stock_yt = stock.BY_ID["stock-youtube"]
                 url = launcher.tv_fallback_url(stock_yt.target)
-                self._focus_after = origin
-                self._mark_recent(stock.to_tile(stock_yt))
                 log.write("youtube: opening regular site on explicit user request")
-                return self._open_web(config.Tile(kind=config.WEB, name=stock_yt.name, target=url,
-                                                  color=stock_yt.color, id=stock_yt.id))
+                return self._open_web(
+                    config.Tile(kind=config.WEB, name=stock_yt.name, target=url,
+                                color=stock_yt.color, id=stock_yt.id),
+                    focus_after=origin,
+                    mark_recent=stock.to_tile(stock_yt),
+                )
             finally:
                 with self._activate_lock:
                     self._activating = False

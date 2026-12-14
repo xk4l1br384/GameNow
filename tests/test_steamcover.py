@@ -718,6 +718,12 @@ class CoverSessionTests(unittest.TestCase):
         for now in (130.0, 134.25):
             clock[0] = now
             self.api._steam_ontop_step(now)
+        # Pre-exit blank never pre-charges BLANK_SETTLE; GameNow waits 1.0s after the exit.
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertFalse(self.api.window.on_top)
+        clock[0] = 135.30
+        self.api._steam_ontop_step(135.30)
         self.api.window.hide.assert_not_called()
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertTrue(self.api.window.on_top)
@@ -1345,6 +1351,122 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.api._steam_ontop_step(6.0)
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertTrue(self.api.window.on_top)
+
+    def test_deferred_local_exit_blank_settle_interrupt_shell_and_play_recorded_once(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=42.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (0, 0, "")
+        with mock.patch.object(self.api, "_record_play") as rec:
+            # Exit tick at t=10.0: records play once, starts post-exit blank timer, stays underneath.
+            self.api._steam_ontop_step(10.0)
+            self.assertEqual(rec.call_count, 1)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            self.assertTrue(self.api._steam_covered)
+            self.assertTrue(self.api._deferred_return_pending)
+            self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+            web_app.system.force_foreground.assert_not_called()
+            # Before BLANK_SETTLE (1.0s): stays underneath with input blocked.
+            self.api._steam_ontop_step(10.25)
+            self.api._steam_ontop_step(10.95)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            self.assertTrue(self.api._steam_covered)
+            web_app.system.force_foreground.assert_not_called()
+            # Prompt interrupts the blank window and resets blank settling.
+            self.fg = (999, 8888, "Foreign Prompt")
+            with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+                self.api._steam_ontop_step(11.05)
+            self.assertIsNone(self.api._deferred_empty_since)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            # Unreadable foreground also resets blank settling.
+            self.fg = (0, 0, "")
+            self.api._steam_ontop_step(11.2)
+            with mock.patch.object(web_app.system, "foreground", side_effect=OSError("no desktop")):
+                self.api._steam_ontop_step(11.5)
+            self.assertIsNone(self.api._deferred_empty_since)
+            # Continuous blank from 12.0 -> 12.9 stays underneath, 13.05 (>= 1.0s) restores once.
+            self.fg = (0, 0, "")
+            self.api._steam_ontop_step(12.0)
+            self.api._steam_ontop_step(12.9)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            web_app.system.force_foreground.assert_not_called()
+            self.api._steam_ontop_step(13.05)
+            self.assertFalse(self.api._steam_ontop_deferred)
+            self.assertFalse(self.api._steam_covered)
+            self.assertFalse(self.api._deferred_return_pending)
+            self.assertTrue(self.api.window.on_top)
+            web_app.system.force_foreground.assert_called_once_with(10)
+            self.assertEqual(rec.call_count, 1)
+            self.assertTrue(any('restored("recent:stock-youtube")' in call for call in self.js))
+
+        # Desktop shell window after blank exit tick also completes pending return cleanly.
+        web_app.system.force_foreground.reset_mock()
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=15.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (0, 0, "")
+        self.api._steam_ontop_step(20.0)
+        self.assertTrue(self.api._deferred_return_pending)
+        self.fg = (444, 1234, "Program Manager")
+        with mock.patch.object(web_app.system, "window_class", return_value="Progman"):
+            self.api._steam_ontop_step(20.3)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api.window.on_top)
+        web_app.system.force_foreground.assert_called_once_with(10)
+
+    def test_deferred_exit_respects_prompt_appearing_inside_host_windows_of_lookup(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        orig_hwnd = self.api._hwnd
+        for seen in (True, False):
+            with self.subTest(seen=seen):
+                web_app.system.force_foreground.reset_mock()
+                self.api.active_tile = tile
+                self.api._focus_after = "recent:stock-youtube"
+                self.api._steam_ontop_deferred = True
+                self.api._steam_covered = False
+                self.api._deferred_return_pending = False
+                self.api._steam_splash_lowered = True
+                self.api.window = mock.Mock(on_top=False)
+                self.api.watch = mock.Mock(seen=seen, running=False, played=8.0 if seen else 0.0)
+                self.api.watch.poll.return_value = True
+                self.fg = (10, self.me_pid, "GameNow")
+                # Restore the real _hwnd so system.windows_of() runs on post-poll host lookup,
+                # and move foreground to a foreign prompt inside windows_of()!
+                self.api._hwnd = web_app.Api._hwnd.__get__(self.api, web_app.Api)
+                poll_done = [False]
+
+                def poll_then_mark():
+                    poll_done[0] = True
+                    return True
+
+                self.api.watch.poll.side_effect = poll_then_mark
+
+                def windows_of_moves_to_prompt(_pid):
+                    if poll_done[0]:
+                        self.fg = (999, 8888, "Late Prompt")
+                    return [10]
+
+                with mock.patch.object(web_app.system, "windows_of", side_effect=windows_of_moves_to_prompt), \
+                        mock.patch.object(web_app.system, "window_title", return_value="GameNow"), \
+                        mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+                    self.api._steam_ontop_step(5.0)
+                web_app.system.force_foreground.assert_not_called()
+                self.assertFalse(self.api.window.on_top)
+                self.assertTrue(self.api._steam_ontop_deferred)
+                self.assertTrue(self.api._steam_covered)
+                self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+        self.api._hwnd = orig_hwnd
 
     def test_gamenow_in_front_rejects_native_picker_unknown_hwnd_and_unverified_refreshed_webview_pid(self):
         # Native file picker owned by our own PID has a different HWND than LAUNCHER_TITLE (10).

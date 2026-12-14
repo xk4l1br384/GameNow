@@ -32,9 +32,21 @@ class QuickMenuMixin:
         except Exception:
             pass
 
+    def _menu_state_lock(self) -> threading.RLock:
+        lock = getattr(self, "_menu_lock", None)
+        if lock is None:
+            lock = self._menu_lock = threading.RLock()
+        return lock
+
+    def _is_shutting_down(self) -> bool:
+        ev = getattr(self, "_shutdown", None)
+        return bool(ev is not None and ev.is_set())
+
     def _retire_menu_generation(self) -> None:
-        self._menu_gen = getattr(self, "_menu_gen", 0) + 1
-        self._menu_close_tokens = {}
+        with self._menu_state_lock():
+            self._menu_gen = getattr(self, "_menu_gen", 0) + 1
+            self._menu_close_tokens = {}
+            self._menu_pending_close = None
 
     def _open_menu(self) -> None:
         if self._shutdown.is_set() or self.menu_open or self._menu_busy:
@@ -105,12 +117,16 @@ class QuickMenuMixin:
             self._menu_busy = False
 
     def _close_menu(self, refocus: bool = True) -> None:
-        if not self.menu_open:
+        with self._menu_state_lock():
+            was_open = getattr(self, "menu_open", False)
+            self.menu_open = False
             self._retire_menu_generation()
+        if not was_open:
             return
-        self.menu_open = False
-        self._retire_menu_generation()
-        if self._inline_menu:
+        self._finish_close_menu(refocus=refocus)
+
+    def _finish_close_menu(self, refocus: bool = True) -> None:
+        if getattr(self, "_inline_menu", False):
             self._menu_js("window.ov && window.ov.close()")
             self._inline_menu = False
             return
@@ -128,17 +144,19 @@ class QuickMenuMixin:
             system.force_foreground(self._menu_target[0])   # give the app its input back
 
     def _on_menu_closed(self) -> None:
-        self.menu = None
-        if self._inline_menu:
-            return
-        self.menu_open = False
-        self._retire_menu_generation()
+        with self._menu_state_lock():
+            self.menu = None
+            if self._inline_menu:
+                return
+            self.menu_open = False
+            self._retire_menu_generation()
         system.set_taskbar_visible(True)
 
-    def _resolve_menu_close_target(self) -> dict | None:
+    def _resolve_menu_close_target(self, gen: int | None = None) -> dict | None:
         """Bind a verified, immutable close target snapshot for the current menu generation.
         Returns None when identity cannot be positively established or target is protected."""
-        gen = getattr(self, "_menu_gen", 0)
+        if gen is None:
+            gen = getattr(self, "_menu_gen", 0)
         if getattr(self, "web_mode", False) and getattr(self, "_web", None) is not None:
             return {
                 "gen": gen,
@@ -222,18 +240,34 @@ class QuickMenuMixin:
         if switch:
             items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
                           "hint": "Another open app or game", "children": switch})
-        tokens = getattr(self, "_menu_close_tokens", None)
-        if tokens is None:
-            tokens = {}
-            self._menu_close_tokens = tokens
-        tokens.clear()
-        close_target = self._resolve_menu_close_target() if getattr(self, "menu_open", False) else None
+        with self._menu_state_lock():
+            gen_before = getattr(self, "_menu_gen", 0)
+            pending = getattr(self, "_menu_pending_close", None)
+            has_pending = pending is not None and pending[0] == gen_before
+            can_mint = getattr(self, "menu_open", False) and not self._is_shutting_down() and not has_pending
+        close_target = self._resolve_menu_close_target(gen=gen_before) if can_mint else None
+        close_token = kill_token = ""
+        with self._menu_state_lock():
+            tokens = getattr(self, "_menu_close_tokens", None)
+            if tokens is None:
+                tokens = {}
+                self._menu_close_tokens = tokens
+            tokens.clear()
+            pending = getattr(self, "_menu_pending_close", None)
+            has_pending = pending is not None and pending[0] == gen_before
+            if (close_target is not None
+                    and getattr(self, "menu_open", False)
+                    and not self._is_shutting_down()
+                    and not has_pending
+                    and getattr(self, "_menu_gen", 0) == gen_before):
+                close_token = secrets.token_urlsafe(12)
+                kill_token = secrets.token_urlsafe(12)
+                tokens[close_token] = ("close", close_target)
+                tokens[kill_token] = ("kill", close_target)
+            else:
+                close_target = None
         if close_target is not None:
             app = close_target["label"]
-            close_token = secrets.token_urlsafe(12)
-            kill_token = secrets.token_urlsafe(12)
-            tokens[close_token] = ("close", close_target)
-            tokens[kill_token] = ("kill", close_target)
             items.append({"id": "close", "arg": close_token, "label": f"Close {app}", "icon": "\u2715",
                           "hint": "Asks it to close; ends it if it has not after 4 seconds",
                           "confirm": f"Close {app}? Unsaved progress may be lost."})
@@ -440,18 +474,24 @@ class QuickMenuMixin:
                 # Bare call without a confirmation token (never executes a close/kill).
                 threading.Timer(0.05, self._menu_do, args=(action,)).start()
                 return {}
-            if not getattr(self, "menu_open", False):
-                log.write("menu: close ignored; menu is closed")
-                return {}
-            tokens = getattr(self, "_menu_close_tokens", None)
-            entry = tokens.get(arg) if isinstance(tokens, dict) else None
-            if (entry is None or entry[0] != action
-                    or entry[1].get("gen") != getattr(self, "_menu_gen", 0)):
-                log.write("menu: close ignored; confirmation token missing, mismatched or stale")
-                return {"message": "Menu updated. Confirm again to close."}
-            # Atomically consume all close/force-close alternatives for this confirmation.
-            tokens.clear()
-            snapshot = entry[1]
+            with self._menu_state_lock():
+                if not getattr(self, "menu_open", False) or self._is_shutting_down():
+                    log.write("menu: close ignored; menu is closed or shutting down")
+                    return {}
+                gen = getattr(self, "_menu_gen", 0)
+                pending = getattr(self, "_menu_pending_close", None)
+                if pending is not None and pending[0] == gen:
+                    log.write("menu: close ignored; close action already pending")
+                    return {"message": "Menu updated. Confirm again to close."}
+                tokens = getattr(self, "_menu_close_tokens", None)
+                entry = tokens.get(arg) if isinstance(tokens, dict) else None
+                if entry is None or entry[0] != action or entry[1].get("gen") != gen:
+                    log.write("menu: close ignored; confirmation token missing, mismatched or stale")
+                    return {"message": "Menu updated. Confirm again to close."}
+                # Atomically consume all close/force-close alternatives and record one pending action.
+                tokens.clear()
+                snapshot = entry[1]
+                self._menu_pending_close = (gen, action, snapshot)
             threading.Timer(0.05, self._menu_do, args=(action, snapshot)).start()
             return {}
         if action in ("dismiss", "home", "hdr", "desktop", "exit", "sleep", "restart", "shutdown",
@@ -497,11 +537,26 @@ class QuickMenuMixin:
                 system.start_explorer()
             return
         if action in ("close", "kill"):
-            if (not getattr(self, "menu_open", False) or target is None
-                    or target.get("gen") != getattr(self, "_menu_gen", 0)):
-                log.write("menu: close ignored for closed, stale or unverified menu generation")
+            with self._menu_state_lock():
+                gen = getattr(self, "_menu_gen", 0)
+                pending = getattr(self, "_menu_pending_close", None)
+                if (not getattr(self, "menu_open", False)
+                        or self._is_shutting_down()
+                        or target is None
+                        or pending is None
+                        or pending[0] != gen
+                        or pending[1] != action
+                        or pending[2] is not target
+                        or target.get("gen") != gen):
+                    log.write("menu: close ignored for closed, stale, shutting-down or unverified menu generation")
+                    return
+                # Atomically claim the single pending action, mark closed, and retire this generation.
+                self._menu_pending_close = None
+                self.menu_open = False
+                self._retire_menu_generation()
+            self._finish_close_menu(refocus=False)
+            if self._is_shutting_down():
                 return
-            self._close_menu(refocus=False)
             threading.Thread(target=self._close_app, args=(action == "kill", target), daemon=True).start()
             return
         if action == "osk":
@@ -568,6 +623,8 @@ class QuickMenuMixin:
     def _close_app(self, force: bool = False, target: dict | tuple | None = None) -> None:
         """Close the confirmed menu target: politely first, then by force (or by force
         straight away for a frozen app). Re-verifies positive identity before every action."""
+        if self._is_shutting_down():
+            return
         if target is None:
             snapshot = self._resolve_menu_close_target()
             if snapshot is None:

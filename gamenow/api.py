@@ -107,6 +107,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._cover: steamcover.Cover | None = None   # Steam game with GameNow left behind it
         self._steam_ontop_deferred = False   # lowered after a Steam time limit (#33)
         self._steam_covered = False   # ...and GameNow is not known to be in front
+        self._deferred_return_pending = False   # seen local exit waiting for safe foreground/blank settle
         self._deferred_empty_since: float | None = None
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
@@ -120,10 +121,12 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self.menu_open = False
         self._inline_menu = False
         self._menu_busy = False
+        self._menu_lock = threading.RLock()
         self._menu_gen: int = 0
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._menu_target_started: float | None = None
         self._menu_close_tokens: dict[str, tuple[str, dict]] = {}
+        self._menu_pending_close: tuple[int, str, dict] | None = None
         self._own_snapshot: tuple[float, dict[int, float | None]] = (0.0, {})
         self.controller: win.Controller | None = None
         self._capture: dict | None = None   # recording new quick menu buttons
@@ -142,8 +145,9 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             self._queue_icon(tile)
 
     def on_launcher_closing(self) -> None:
-        """Stop input and new window creation before the main window is destroyed."""
+        """Stop input, new window creation, and any pending menu close before the main window is destroyed."""
         self._shutdown.set()
+        self._retire_menu_generation()
 
     def _close_auxiliary_windows(self) -> None:
         # Detach before destroy: a website's closed event must not restore the launcher.
@@ -152,8 +156,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             web, self._web = self._web, None
             jobs, self._web_jobs = self._web_jobs, None
             self.menu_open = self.web_mode = self._inline_menu = False
-            self._menu_gen += 1
-            self._menu_close_tokens = {}
+            self._retire_menu_generation()
             self.watch = None
             self._cover = None
             self._youtube_recovery = None

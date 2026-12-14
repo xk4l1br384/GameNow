@@ -18,16 +18,34 @@ function buildAppHarness(activateImpl, initialData) {
   const closeEnd = appSource.indexOf('  function button(label', closeStart);
   assert.ok(closeStart >= 0 && closeEnd > closeStart, 'locate production closeModal in app.js');
 
+  const keyMapStart = appSource.indexOf('  const KEY_MAP = {');
+  const keyMapEnd = appSource.indexOf('  let data = null;', keyMapStart);
+  assert.ok(keyMapStart >= 0 && keyMapEnd > keyMapStart, 'locate production KEY_MAP in app.js');
+  const handleStart = appSource.indexOf('  function handle(name)');
+  const handleEnd = appSource.indexOf('  function pressed()', handleStart);
+  assert.ok(handleStart >= 0 && handleEnd > handleStart, 'locate production handle in app.js');
+  const handleModalStart = appSource.indexOf('  function handleModal(name)');
+  const handleModalEnd = appSource.indexOf('  function modalButtonCount()', handleModalStart);
+  assert.ok(handleModalStart >= 0 && handleModalEnd > handleModalStart, 'locate production handleModal in app.js');
+  const keydownStart = appSource.indexOf("  document.addEventListener('keydown', (ev) => {");
+  const keydownEnd = appSource.indexOf('  // --- Escape:', keydownStart);
+  assert.ok(keydownStart >= 0 && keydownEnd > keydownStart, 'locate production keydown listener in app.js');
+
   const slice = [
+    appSource.slice(keyMapStart, keyMapEnd),
+    appSource.slice(handleStart, handleEnd),
     appSource.slice(ytStart, ytEnd),
     appSource.slice(optStart, optEnd),
     appSource.slice(closeStart, closeEnd),
+    appSource.slice(handleModalStart, handleModalEnd),
+    appSource.slice(keydownStart, keydownEnd),
     'this._api = { openYoutubeSetup, handleYoutubeSetup, renderYoutubeSetup, openYoutubePlayer, handleYoutubePlayer, renderYoutubePlayer, restored, closeModal, optionEntries, getModal: () => modal, setModal: (m) => { modal = m; }, getState: () => st };',
   ].join('\n');
 
   const calls = [];
   const toasts = [];
   const focused = [];
+  const listeners = {};
   let loadCount = 0;
   let renderCount = 0;
   let modalHidden = true;
@@ -35,8 +53,19 @@ function buildAppHarness(activateImpl, initialData) {
   const ctx = {
     YOUTUBE: YT,
     modal: null,
+    coveredName: null,
+    splashName: null,
+    appMovePending: false,
     data: initialData || { items: { apps: [{ id: 'stock-youtube', kind: 'tile', category: 'video', padMode: 'off', padModeLocked: true }] } },
     st: { section: 'home', index: 0 },
+    wake: () => false,
+    sound: () => {},
+    form: () => null,
+    document: {
+      addEventListener: (type, fn) => {
+        (listeners[type] ||= []).push(fn);
+      },
+    },
     esc: (s) => String(s ?? ''),
     $: () => ({ classList: { add: () => { modalHidden = true; }, remove: () => { modalHidden = false; } } }),
     splash: () => {},
@@ -58,6 +87,9 @@ function buildAppHarness(activateImpl, initialData) {
     calls,
     toasts,
     focused,
+    dispatchKeydown: (ev) => {
+      for (const fn of listeners.keydown || []) fn(ev);
+    },
     stats: () => ({ loadCount, renderCount, modalHidden }),
   };
 }
@@ -193,14 +225,14 @@ test('app.js handles Escape keyboard route, picker cancel, and real nav.js focus
   assert.equal(h.getModal().error, '');
   assert.equal(h.getModal().info.cancelled, true);
 
-  // Escape keydown routes through KEY_MAP ('Escape' -> 'b') -> handleModal('b') -> handleYoutubeSetup('b')
-  // -> closeYoutubeReturn -> closeModal -> attempt-scoped dismiss & focus restore.
-  assert.match(appSource, /Escape:\s*'b'/);
-  assert.match(appSource, /if \(modal\.kind === 'youtubesetup'\) return handleYoutubeSetup\(name\);/);
+  // Real Escape keydown event flows through app.js keydown -> KEY_MAP ('Escape' -> 'b')
+  // -> handle('b') -> handleModal('b') -> handleYoutubeSetup('b') -> attempt-scoped dismiss & focus restore.
   h.calls.length = 0;
   h.focused.length = 0;
   h.openYoutubeSetup({ id: 'recent:stock-youtube', reason: 'early_exit', attempt: 11 });
-  h.handleYoutubeSetup('b');
+  let prevented = false;
+  h.dispatchKeydown({ key: 'Escape', target: { tagName: 'BODY' }, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
   assert.deepEqual(h.calls, ['action:youtube-recovery-dismiss:11']);
   assert.deepEqual(h.focused, ['recent:stock-youtube']);
   assert.equal(h.getModal(), null);

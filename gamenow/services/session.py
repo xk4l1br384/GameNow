@@ -67,9 +67,7 @@ class SessionMixin:
 
     def _activate_tile(self, item_id: str, tile: config.Tile) -> dict:
         if tile.kind == config.WEB and not self.settings["web_in_edge"]:
-            self._focus_after = item_id
-            self._mark_recent(tile)
-            return self._open_web(tile)
+            return self._open_web(tile, focus_after=item_id, mark_recent=tile)
         if stock.is_stock(tile.id):
             resolved = self._resolve_stock(tile)
             if isinstance(resolved, dict):
@@ -89,11 +87,13 @@ class SessionMixin:
                 # The TV interface needs Edge (it identifies as a TV browser); the regular site
                 # works in GameNow's own window with controller navigation.
                 log.write(f"{tile.name}: opening the regular site ({reason})")
-                self._focus_after = item_id
-                self._mark_recent(tile)
-                return self._open_web(config.Tile(kind=config.WEB, name=tile.name,
-                                                  target=launcher.tv_fallback_url(tile.target),
-                                                  color=tile.color, id=tile.id))
+                return self._open_web(
+                    config.Tile(kind=config.WEB, name=tile.name,
+                                target=launcher.tv_fallback_url(tile.target),
+                                color=tile.color, id=tile.id),
+                    focus_after=item_id,
+                    mark_recent=tile,
+                )
         if self._switch_to_running(tile):
             self._focus_after = item_id
             return {"splash": tile.name, "refresh": False} if tile.kind == config.STEAM else {"refresh": False}
@@ -195,9 +195,12 @@ class SessionMixin:
 
     def _safe_to_raise_local(self, tile: config.Tile, hwnd: int, owner_pid: int,
                              started_at: float | None, *, token: int | None = None) -> bool:
-        """Complete expensive target/handle lookups first, then re-verify foreground,
-        active launch, token and shutdown state immediately before raising."""
-        if self._shutdown.is_set() or self.launching is not tile or not hwnd or not owner_pid or started_at is None:
+        """Complete blocking enumerations and identity checks first, then reconfirm
+        target ownership, foreground pair, launch state, token and shutdown
+        immediately before raising."""
+        if (self._shutdown.is_set() or self.launching is not tile
+                or (token is not None and self._launch_token != token)
+                or not hwnd or not owner_pid or started_at is None):
             return False
         try:
             pids = self._local_pids(tile)
@@ -207,17 +210,9 @@ class SessionMixin:
             return False
         if len(matches) != 1 or matches[0] != (hwnd, owner_pid):
             return False
-        if not system.pid_matches(owner_pid, started_at):
-            return False
-        if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
-            return False
-        # Perform host window and identity lookups BEFORE the final foreground check.
+        # Perform host window and identity lookups BEFORE final foreground confirmation.
         host_handles = self._own_window_handles()
         identities = self._own_identities()
-        if self._shutdown.is_set() or self.launching is not tile:
-            return False
-        if token is not None and self._launch_token != token:
-            return False
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
         except Exception:
@@ -225,9 +220,29 @@ class SessionMixin:
         if not fg_hwnd or not fg_pid or fg_hwnd == hwnd:
             return False
         if fg_pid == os.getpid():
-            return bool(host_handles) and fg_hwnd in host_handles
-        fg_started = identities.get(fg_pid)
-        return fg_started is not None and system.pid_matches(fg_pid, fg_started)
+            if not host_handles or fg_hwnd not in host_handles:
+                return False
+        else:
+            fg_started = identities.get(fg_pid)
+            if fg_started is None or not system.pid_matches(fg_pid, fg_started):
+                return False
+        if not system.pid_matches(owner_pid, started_at):
+            return False
+        # Final reconfirmation: target HWND owner and foreground pair must still hold,
+        # followed immediately by in-memory launch, token and shutdown checks.
+        if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
+            return False
+        try:
+            fg2_hwnd, fg2_pid, _ = system.foreground()
+        except Exception:
+            return False
+        if (fg2_hwnd, fg2_pid) != (fg_hwnd, fg_pid):
+            return False
+        if self._shutdown.is_set() or self.launching is not tile:
+            return False
+        if token is not None and self._launch_token != token:
+            return False
+        return True
 
     def _activate_vacuumtube(self, item_id: str, tile: config.Tile) -> dict:
         ok, reason, valid_path = launcher.validate_vacuumtube_path(
@@ -356,6 +371,7 @@ class SessionMixin:
         self._local_diag = {}
         self.launching = tile
         self._steam_ontop_deferred = self._steam_covered = False   # a new launch owns the order
+        self._deferred_return_pending = False
         self._deferred_empty_since = None
         if (tile.kind == config.STEAM or self._covers_local(tile)) and self.window is not None and self.window.on_top:
             # Leave GameNow visible behind the game and its dialogs. This changes
@@ -401,12 +417,86 @@ class SessionMixin:
         return new_started is not None and system.pid_matches(fg_pid, new_started)
 
     def _gamenow_in_front(self) -> bool:
-        """Only a positive observation counts: an empty or unreadable foreground is not GameNow."""
+        """Only a positive observation counts: an empty or unreadable foreground is not GameNow.
+        Reconfirms foreground after handle/identity lookups so a prompt appearing during
+        enumeration cannot pass as GameNow."""
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
-            return self._is_gamenow_foreground(fg_hwnd, fg_pid)
+            if not self._is_gamenow_foreground(fg_hwnd, fg_pid):
+                return False
+            fg2_hwnd, fg2_pid, _ = system.foreground()
+            return (fg2_hwnd, fg2_pid) == (fg_hwnd, fg_pid)
         except Exception:   # noqa: BLE001
             return False
+
+    def _check_deferred_return(self, now: float, *, allow_shell_and_blank: bool) -> tuple[bool, int, bool]:
+        """Validate whether GameNow may safely complete a deferred return.
+
+        Resolves host window handles and any child/class identity BEFORE reconfirming the
+        foreground pair and shutdown state so a prompt appearing during handle lookup cannot
+        be covered or lose focus. Returns `(safe, launcher_hwnd, gamenow_in_front)`.
+        """
+        launcher_hwnd = self._hwnd(LAUNCHER_TITLE)
+        host_handles = {launcher_hwnd} if launcher_hwnd else set()
+        if self.menu is not None:
+            menu_hwnd = self._hwnd(MENU_TITLE)
+            if menu_hwnd:
+                host_handles.add(menu_hwnd)
+        try:
+            fg_hwnd, fg_pid, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            self._deferred_empty_since = None
+            return False, 0, False
+        if fg_hwnd == 0:
+            if allow_shell_and_blank:
+                if getattr(self, "_deferred_empty_since", None) is None:
+                    self._deferred_empty_since = now
+                if (now - self._deferred_empty_since) >= steamcover.BLANK_SETTLE:
+                    try:
+                        fg2_hwnd, fg2_pid, _ = system.foreground()
+                    except Exception:   # noqa: BLE001
+                        self._deferred_empty_since = None
+                        return False, 0, False
+                    if fg2_hwnd != 0 or fg2_pid != 0 or self._shutdown.is_set():
+                        self._deferred_empty_since = None
+                        return False, 0, False
+                    return True, launcher_hwnd, False
+            return False, 0, False
+        self._deferred_empty_since = None
+        in_front = False
+        if fg_pid == os.getpid():
+            in_front = bool(host_handles) and fg_hwnd in host_handles
+        elif fg_pid:
+            identities = self._own_identities()
+            started = identities.get(fg_pid)
+            if started is not None and system.pid_matches(fg_pid, started):
+                in_front = True
+            elif fg_pid in identities:
+                fresh = self._own_identities(refresh=True)
+                new_started = fresh.get(fg_pid)
+                in_front = new_started is not None and system.pid_matches(fg_pid, new_started)
+        if in_front:
+            try:
+                fg2_hwnd, fg2_pid, _ = system.foreground()
+            except Exception:   # noqa: BLE001
+                return False, 0, False
+            if (fg2_hwnd, fg2_pid) != (fg_hwnd, fg_pid) or self._shutdown.is_set():
+                return False, 0, False
+            return True, launcher_hwnd, True
+        if allow_shell_and_blank and fg_hwnd > 0:
+            try:
+                fg_class = system.window_class(fg_hwnd)
+            except Exception:   # noqa: BLE001
+                return False, 0, False
+            if fg_class in steamcover.SHELL_CLASSES:
+                try:
+                    fg2_hwnd, fg2_pid, _ = system.foreground()
+                except Exception:   # noqa: BLE001
+                    return False, 0, False
+                if (fg2_hwnd, fg2_pid) != (fg_hwnd, fg_pid) or self._shutdown.is_set():
+                    return False, 0, False
+                return True, launcher_hwnd, False
+        return False, 0, False
 
     def _steam_ontop_step(self, now: float, recall: bool = False) -> None:
         """After a Steam time limit left GameNow lowered (#33, D-68).
@@ -417,6 +507,9 @@ class SessionMixin:
           The page takes input only while GameNow is positively in front.
         - The game's own window comes to the front: hand over to the normal running state.
         - Steam reported the game running and then stopped: return to GameNow.
+        - A seen local game ended: record play once and keep an explicit pending return until
+          GameNow, a desktop/taskbar shell window, or a continuously settled blank foreground
+          (`>= BLANK_SETTLE`) is confirmed after handle resolution.
         - The watch runs out without the game ever being seen: stop watching, force nothing,
           and go back on top once GameNow is positively in front."""
         if not self._steam_ontop_deferred or self._shutdown.is_set():
@@ -425,26 +518,19 @@ class SessionMixin:
         if recall:
             log.write(f"launch: recall after {'Steam' if what == 'Steam game' else 'the'} time limit; GameNow comes forward")
             self.watch = self.active_tile = None
+            self._deferred_return_pending = False
+            self._deferred_empty_since = None
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
             self._reset_steam_splash_order()
             return
-        in_front = self._gamenow_in_front()
-        self._steam_covered = not in_front
-        try:
-            cur_fg_hwnd, _, _ = system.foreground()
-        except Exception:
-            cur_fg_hwnd = -1
-        if cur_fg_hwnd == 0:
-            if getattr(self, "_deferred_empty_since", None) is None:
-                self._deferred_empty_since = now
-        else:
-            self._deferred_empty_since = None
         watch, tile = self.watch, self.active_tile
         if watch is not None and tile is not None:
+            self._steam_covered = not self._gamenow_in_front()
             if not watch.poll():
                 if self._late_game_in_front(tile, now):
                     log.write(f"launch: {what} in front after the time limit; GameNow steps aside")
                     self._steam_ontop_deferred = self._steam_covered = False   # reset on return
+                    self._deferred_return_pending = False
                     self._deferred_empty_since = None
                     self._run_js("window.gn && window.gn.launchFailed(null)")
                     hwnd, pid = self._steam_front_candidate or (0, 0)
@@ -457,29 +543,24 @@ class SessionMixin:
                 if tile.kind != config.STEAM:
                     # It did start: never greet the player with "didn't come to the front" (#42).
                     self._run_js("window.gn && window.gn.launchFailed(null)")
-                    try:
-                        fg_hwnd, fg_pid, _ = system.foreground()
-                        latest_in_front = self._is_gamenow_foreground(fg_hwnd, fg_pid)
-                        fg_class = system.window_class(fg_hwnd) if fg_hwnd else None
-                    except Exception:
-                        fg_hwnd, latest_in_front, fg_class = -1, False, None
-                    if fg_hwnd == 0:
-                        if getattr(self, "_deferred_empty_since", None) is None:
-                            self._deferred_empty_since = now
-                        empty_settled = (now - self._deferred_empty_since) >= steamcover.BLANK_SETTLE
-                    else:
-                        self._deferred_empty_since = None
-                        empty_settled = False
-                    safe = latest_in_front or empty_settled or (fg_hwnd > 0 and fg_class in steamcover.SHELL_CLASSES)
+                    # Record play once and start explicit post-exit return verification
+                    # (never pre-charging blank settle time from before the game exited).
+                    self._record_play(tile.id, watch.played)
+                    if not self._focus_after:
+                        self._focus_after = tile.id
+                    self.watch = self.active_tile = None
+                    self._deferred_empty_since = None
+                    self._deferred_return_pending = True
+                    safe, launcher_hwnd, _ = self._check_deferred_return(now, allow_shell_and_blank=True)
                     if not safe:
                         log.write(f"launch: {what} ended after the time limit while foreground is unsafe/uncertain; "
                                   "GameNow stays ready underneath")
-                        self._record_play(tile.id, watch.played)
-                        origin = self._focus_after or tile.id
-                        self.watch = self.active_tile = None
                         self._steam_covered = True
-                        self._run_js(f"window.gn && window.gn.restored({json.dumps(origin)})")
                         return
+                    log.write(f"launch: {what} ended after the time limit; returning to GameNow")
+                    self._deferred_return_pending = False
+                    self._restore(launcher_hwnd=launcher_hwnd)
+                    return
                 log.write(f"launch: {what} ended after the time limit; returning to GameNow")
                 self._restore()
                 return
@@ -487,14 +568,23 @@ class SessionMixin:
                       if what == "Steam game" else
                       "launch: the game was never seen running after the time limit; no longer watching")
             self.watch = self.active_tile = None
-            in_front = self._gamenow_in_front()
-            self._steam_covered = not in_front
-        if in_front:
-            log.write("launch: GameNow is in front again; always-on-top restored")
-            focus, self._focus_after = self._focus_after, None
-            self._reset_steam_splash_order()
-            if focus:
-                self._run_js(f"window.gn && window.gn.restored({json.dumps(focus)})")
+            self._deferred_return_pending = False
+            self._deferred_empty_since = None
+        allow_shell_and_blank = bool(getattr(self, "_deferred_return_pending", False))
+        safe, launcher_hwnd, _ = self._check_deferred_return(now, allow_shell_and_blank=allow_shell_and_blank)
+        if not safe:
+            self._steam_covered = True
+            return
+        if allow_shell_and_blank:
+            log.write("launch: deferred return settled; returning to GameNow")
+            self._deferred_return_pending = False
+            self._restore(launcher_hwnd=launcher_hwnd)
+            return
+        log.write("launch: GameNow is in front again; always-on-top restored")
+        focus, self._focus_after = self._focus_after, None
+        self._reset_steam_splash_order()
+        if focus:
+            self._run_js(f"window.gn && window.gn.restored({json.dumps(focus)})")
 
     def _late_game_in_front(self, tile: config.Tile, now: float) -> bool:
         """The game's own visible window has been in front for two samples in a row."""
@@ -531,6 +621,7 @@ class SessionMixin:
 
     def _reset_steam_splash_order(self) -> None:
         self._steam_ontop_deferred = self._steam_covered = False
+        self._deferred_return_pending = False
         self._deferred_empty_since = None
         if self._steam_splash_lowered:
             self._steam_splash_lowered = False
@@ -1155,7 +1246,8 @@ class SessionMixin:
                 return {"refresh": False}
         return tile
 
-    def _open_web(self, tile: config.Tile) -> dict:
+    def _open_web(self, tile: config.Tile, *, focus_after: str | None = None,
+                  mark_recent: config.Tile | None = None) -> dict:
         """Show a website full screen in its own window. Back (View) on the controller returns.
 
         The site gets a separate window with no js_api: pywebview injects its bridge into
@@ -1166,6 +1258,10 @@ class SessionMixin:
             return {"message": "The window is not ready yet.", "refresh": False}
         if self.web_mode:
             return {"refresh": False}
+        if focus_after is not None:
+            self._focus_after = focus_after
+        if mark_recent is not None:
+            self._mark_recent(mark_recent)
         self.web_mode = True
         self._web_started = (tile.id, time.monotonic())
         # Create the window after this call has returned to the page, not while pywebview
@@ -1293,7 +1389,7 @@ class SessionMixin:
         if self.window is not None:
             self.window.hide()
 
-    def _restore(self) -> None:
+    def _restore(self, *, launcher_hwnd: int | None = None) -> None:
         if self._shutdown.is_set():
             return
         cover, self._cover = self._cover, None
@@ -1310,7 +1406,8 @@ class SessionMixin:
             if cover is None:
                 self.window.show()   # a covering window is already shown; showing it again is not needed
             # Windows keeps the last app in front unless GameNow insists.
-            system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+            target_hwnd = self._hwnd(LAUNCHER_TITLE) if launcher_hwnd is None else launcher_hwnd
+            system.force_foreground(target_hwnd)
             if cover is not None and cover.ended:
                 pass   # the page already came back underneath with the tile selected
             else:

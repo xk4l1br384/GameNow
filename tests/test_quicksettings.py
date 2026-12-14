@@ -381,6 +381,121 @@ class QuickMenuTests(unittest.TestCase):
         close.assert_called_once_with(77)
         kill.assert_not_called()
 
+    def test_concurrent_close_and_kill_and_refresh_before_delivery_dispatch_at_most_once(self):
+        import threading
+        from gamenow.services import quickmenu
+        from gamenow.web_app import MenuApi
+        native = MenuApi(self.api)
+        self.api.menu_open = True
+        self.api._menu_gen = 11
+        self.api._menu_target = (77, 900, "App A")
+        self.api._menu_target_started = 100.0
+        timers = []
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(quickmenu.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
+            items = {i["id"]: i for i in native.state()["items"]}
+            close_tok = items["close"]["arg"]
+            kill_tok = items["kill"]["arg"]
+            barrier = threading.Barrier(2)
+            results = {}
+
+            def submit(kind, tok):
+                barrier.wait()
+                results[kind] = native.action(kind, tok)
+
+            t1 = threading.Thread(target=submit, args=("close", close_tok))
+            t2 = threading.Thread(target=submit, args=("kill", kill_tok))
+            t1.start()
+            t2.start()
+            t1.join(timeout=5)
+            t2.join(timeout=5)
+            self.assertEqual(len(timers), 1)
+            self.assertEqual(sum(1 for r in results.values() if "message" in r), 1)
+            # Refreshing state() before timer delivery must NOT rearm close/kill in this generation.
+            refreshed = {i["id"]: i for i in native.state()["items"]}
+            self.assertNotIn("close", refreshed)
+            self.assertNotIn("kill", refreshed)
+
+        captured = []
+        with mock.patch.object(quickmenu.threading, "Thread",
+                               side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
+            timers[0][0](*timers[0][1])
+            # Re-delivering the same callback a second time must not dispatch again.
+            timers[0][0](*timers[0][1])
+        self.assertEqual(len(captured), 1)
+
+        # Sequential refresh-before-delivery: accept Close, refresh state(), confirm no Force close is minted.
+        self.api.menu_open = True
+        self.api._retire_menu_generation()
+        timers.clear()
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(quickmenu.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
+            items = {i["id"]: i for i in native.state()["items"]}
+            self.assertEqual(native.action("close", items["close"]["arg"]), {})
+            refreshed = {i["id"]: i for i in native.state()["items"]}
+            self.assertNotIn("close", refreshed)
+            self.assertNotIn("kill", refreshed)
+            rejected = native.action("kill", items["kill"]["arg"])
+            self.assertIn("message", rejected)
+        self.assertEqual(len(timers), 1)
+        captured.clear()
+        with mock.patch.object(quickmenu.threading, "Thread",
+                               side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
+            timers[0][0](*timers[0][1])
+        self.assertEqual(len(captured), 1)
+        self.assertFalse(captured[0][1][0])   # polite close, not forced
+
+    def test_shutdown_retires_pending_force_close_before_auxiliary_cleanup(self):
+        from gamenow import api as api_mod
+        from gamenow.services import quickmenu
+        from gamenow.web_app import MenuApi
+        native = MenuApi(self.api)
+        self.api.window = mock.Mock()
+        self.api.menu_open = True
+        self.api._retire_menu_generation()
+        self.api._menu_target = (77, 900, "App A")
+        self.api._menu_target_started = 100.0
+        all_timers = []
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(api_mod.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): all_timers.append((fn, args)) or mock.Mock()):
+            kill_tok = {i["id"]: i for i in native.state()["items"]}["kill"]["arg"]
+            self.assertEqual(native.action("kill", kill_tok), {})
+            self.assertEqual(len(all_timers), 1)
+            # Begin exit with launcher window present: delayed cleanup timer has NOT fired yet,
+            # menu_open is still True, yet shutdown must immediately block Force close!
+            self.api.request_exit()
+            self.assertTrue(self.api._shutdown.is_set())
+            self.assertTrue(self.api.menu_open)
+            self.assertEqual(len(all_timers), 2)
+            # Minting and acceptance are also rejected during shutdown.
+            st_during_exit = {i["id"]: i for i in native.state()["items"]}
+            self.assertNotIn("close", st_during_exit)
+            self.assertNotIn("kill", st_during_exit)
+            self.assertEqual(native.action("kill", kill_tok), {})
+
+        menu_timer, exit_timer = all_timers[0], all_timers[1]
+        captured = []
+        with mock.patch.object(quickmenu.threading, "Thread",
+                               side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
+            menu_timer[0](*menu_timer[1])
+            # Also verify after auxiliary cleanup completes.
+            with mock.patch.object(system, "repair_taskbar"):
+                exit_timer[0](*exit_timer[1])
+            menu_timer[0](*menu_timer[1])
+        self.assertEqual(captured, [])
+
 
 if __name__ == "__main__":
     unittest.main()
