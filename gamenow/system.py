@@ -7,10 +7,14 @@ the pure helpers (network_kind, is_protected) are tested on any platform.
 """
 from __future__ import annotations
 
+from collections import deque
 import ctypes
+import ntpath
 import os
 import subprocess
+import sys
 from pathlib import Path
+from typing import Iterable
 
 from . import preview_mode, win
 
@@ -204,19 +208,129 @@ def is_protected(pid: int, name: str, own_pids: set[int]) -> bool:
     return pid <= 4 or pid in own_pids or name.lower() in PROTECTED
 
 
+_WEBVIEW2_EXE = "msedgewebview2.exe"
+
+
+def _norm_exe(path: str | None) -> str:
+    """Normalized lowercase executable path, or '' when blank/unreadable."""
+    cleaned = str(path or "").strip().strip('"').strip("'")
+    if not cleaned:
+        return ""
+    return ntpath.normcase(ntpath.normpath(cleaned))
+
+
+def own_pids_from(
+    me_pid: int,
+    me_exe: str,
+    me_created: float | None,
+    parent_info: dict | None,
+    procs: Iterable[dict],
+    *,
+    frozen: bool = False,
+    max_nodes: int = 256,
+) -> set[int]:
+    """Build GameNow's own PID set from one process snapshot.
+
+    Includes `me_pid`, an unbroken WebView2 UI child tree (`msedgewebview2.exe`)
+    ordered by creation time, and (in frozen builds only) the matching bootloader
+    parent without descending into sibling processes.
+    """
+    admitted: dict[int, float | None] = {me_pid: me_created}
+    result: set[int] = {me_pid}
+
+    if frozen and isinstance(parent_info, dict):
+        ppid = parent_info.get("pid")
+        if isinstance(ppid, int) and not isinstance(ppid, bool) and ppid > 0 and ppid != me_pid:
+            p_created = parent_info.get("create_time")
+            order_ok = (p_created is None or me_created is None or p_created <= me_created)
+            if order_ok:
+                norm_me = _norm_exe(me_exe)
+                norm_parent = _norm_exe(parent_info.get("exe"))
+                if norm_me and norm_parent:
+                    if norm_parent == norm_me:
+                        result.add(ppid)
+                else:
+                    me_name = ntpath.basename(norm_me) if norm_me else ""
+                    p_name = str(parent_info.get("name") or "").strip().lower()
+                    if me_name and p_name and p_name == me_name:
+                        result.add(ppid)
+
+    by_parent: dict[int, list[dict]] = {}
+    for info in procs:
+        if not isinstance(info, dict):
+            continue
+        pid = info.get("pid")
+        ppid = info.get("ppid")
+        if (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
+                and isinstance(ppid, int) and not isinstance(ppid, bool) and ppid > 0):
+            by_parent.setdefault(ppid, []).append(info)
+
+    queue: deque[tuple[int, float | None]] = deque([(me_pid, me_created)])
+    while queue and len(admitted) < max_nodes:
+        cur_pid, cur_created = queue.popleft()
+        for info in by_parent.get(cur_pid, ()):
+            cid = info.get("pid")
+            if cid in admitted or cid in result:
+                continue
+            c_created = info.get("create_time")
+            if cur_created is not None and c_created is not None and c_created < cur_created:
+                continue
+            cname = str(info.get("name") or "").strip().lower()
+            if cname != _WEBVIEW2_EXE:
+                continue
+            admitted[cid] = c_created
+            result.add(cid)
+            queue.append((cid, c_created))
+            if len(admitted) >= max_nodes:
+                break
+    return result
+
+
 def own_pids() -> set[int]:
-    """GameNow's process, its one-file bootloader parent and its WebView2 children."""
-    pids = {os.getpid()}
+    """GameNow's process, its one-file bootloader parent and its own WebView2 children."""
+    me_pid = os.getpid()
     try:
         import psutil
-        me = psutil.Process()
-        pids.update(c.pid for c in me.children(recursive=True))
-        parent = me.parent()
-        if parent is not None and parent.name() == me.name():
-            pids.add(parent.pid)
+        me = psutil.Process(me_pid)
+        try:
+            me_exe = me.exe() or sys.executable or ""
+        except Exception:
+            me_exe = sys.executable or ""
+        try:
+            me_created = me.create_time()
+        except Exception:
+            me_created = None
+        parent_info = None
+        try:
+            parent = me.parent()
+            if parent is not None:
+                try:
+                    p_name = parent.name()
+                except Exception:
+                    p_name = ""
+                try:
+                    p_exe = parent.exe()
+                except Exception:
+                    p_exe = ""
+                try:
+                    p_created = parent.create_time()
+                except Exception:
+                    p_created = None
+                parent_info = {"pid": parent.pid, "name": p_name, "exe": p_exe, "create_time": p_created}
+        except Exception:
+            parent_info = None
+        procs: list[dict] = []
+        for proc in psutil.process_iter(["pid", "ppid", "name", "exe", "create_time"]):
+            try:
+                procs.append(dict(proc.info))
+            except Exception:
+                continue
+        return own_pids_from(
+            me_pid, me_exe, me_created, parent_info, procs,
+            frozen=bool(getattr(sys, "frozen", False)),
+        )
     except Exception:
-        pass
-    return pids
+        return {me_pid}
 
 
 def close_window(hwnd: int) -> None:
@@ -354,6 +468,36 @@ def main_window(pids: list[int]) -> int:
             if window_title(hwnd).strip():
                 return hwnd
     return 0
+
+
+def window_pid(hwnd: int) -> int:
+    """PID of the process that owns `hwnd`, or 0 when unavailable."""
+    if not IS_WINDOWS or not hwnd:
+        return 0
+    user32 = _u32()
+    h = wintypes.HWND(hwnd)
+    if not user32.IsWindow(h):
+        return 0
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+    return int(pid.value)
+
+
+def drive_type(path: str) -> int | None:
+    """Windows GetDriveTypeW for `path`'s drive root (4 = DRIVE_REMOTE), or None off Windows."""
+    if not IS_WINDOWS or not path:
+        return None
+    drive, _ = ntpath.splitdrive(ntpath.normpath(path))
+    if not drive or drive.startswith("\\\\"):
+        return 4
+    root = drive + "\\"
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+        kernel32.GetDriveTypeW.restype = wintypes.UINT
+        return int(kernel32.GetDriveTypeW(root))
+    except Exception:
+        return None
 
 
 def window_class(hwnd: int) -> str | None:

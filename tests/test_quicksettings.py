@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamenow import audio, system, preview_mode
+from gamenow import audio, config, launcher, preview_mode, system
 from gamenow.web_app import Api
 
 NETSH_EN = """
@@ -164,6 +164,58 @@ class QuickMenuTests(unittest.TestCase):
         with mock.patch.object(system, "network", return_value="ethernet"):
             self.api._status = (0.0, None)
             self.assertNotIn("ssid", self.api.status())
+
+    def test_real_ownership_exposes_launched_app_but_protects_webview2_child(self):
+        me = system.os.getpid()
+        procs = [
+            {"pid": 510, "ppid": me, "name": "msedgewebview2.exe", "exe": "msedgewebview2.exe", "create_time": 102.0},
+            {"pid": 900, "ppid": me, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube.exe", "create_time": 110.0},
+        ]
+        own = system.own_pids_from(me, "GameNow.exe", 101.0, None, procs)
+        with mock.patch.object(system, "own_pids", return_value=own):
+            self.api._own_pids = (0.0, set())
+            windows = [(10, me, "GameNow"), (11, 510, "Dialog"), (77, 900, "VacuumTube")]
+            names = {me: "GameNow.exe", 510: "msedgewebview2.exe", 900: "VacuumTube.exe"}
+            self.assertEqual(system.switchable(windows, names, self.api._pids()), [(77, 900, "VacuumTube")])
+            self.api._menu_target = (11, 510, "Dialog")
+            with mock.patch.object(system, "process_name", side_effect=lambda p: names.get(p, "")):
+                self.assertIsNone(self.api._menu_app())
+            self.api._menu_target = (77, 900, "VacuumTube")
+            with mock.patch.object(system, "process_name", side_effect=lambda p: names.get(p, "")):
+                self.assertEqual(self.api._menu_app(), "VacuumTube")
+
+    def test_menu_app_does_not_inherit_stale_active_tile_for_unrelated_app(self):
+        self.api.active_tile = config.Tile(config.PROGRAM, "Hades", r"C:\Games\Hades.exe", id="local-hades")
+        self.api._menu_target = (88, 950, "Notepad")
+        with mock.patch.object(system, "is_protected", return_value=False), \
+                mock.patch.object(system, "process_name", return_value="notepad.exe"), \
+                mock.patch.object(launcher, "running_pids", return_value=[900]):
+            self.assertEqual(self.api._menu_app(), "Notepad")
+
+    def test_close_app_refuses_stale_or_reused_target_on_start_and_escalation(self):
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="VacuumTube.exe"), \
+                mock.patch.object(system, "pid_state", return_value=False), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "Secret Title", 100.0))
+        close.assert_not_called()
+        kill.assert_not_called()
+
+        # Alive during polite close, then exits/PID reused before escalation.
+        states = iter([True, True, False])
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="VacuumTube.exe"), \
+                mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(system, "pid_state", side_effect=lambda *_a, **_kw: next(states, False)), \
+                mock.patch("gamenow.services.quickmenu.time.sleep"), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0]), \
+                mock.patch.object(system, "close_window") as close, \
+                mock.patch.object(system, "kill_tree") as kill:
+            self.api._close_app(force=False, target=(77, 900, "Secret Title", 100.0))
+        close.assert_called_once_with(77)
+        kill.assert_not_called()
 
 
 if __name__ == "__main__":

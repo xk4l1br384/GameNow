@@ -5,7 +5,7 @@ import json
 import threading
 import time
 
-from .. import audio, display, log, padmodes, preview_mode, system, telemetry
+from .. import audio, display, launcher, log, padmodes, preview_mode, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
@@ -36,7 +36,9 @@ class QuickMenuMixin:
             return
         self._menu_busy = True
         # Remember what was in front: that is the app "Close" refers to.
-        self._menu_target = system.foreground()
+        target = system.foreground()
+        self._menu_target = target
+        self._menu_target_started = system.process_started_at(target[1]) if target[1] else None
         threading.Thread(target=self._show_menu, daemon=True).start()
 
     def _show_menu(self) -> None:
@@ -87,7 +89,7 @@ class QuickMenuMixin:
             system.force_foreground(hwnd)
             self.menu_open = True
             self._menu_js("window.ov && window.ov.open()")
-            log.write(f"menu: opened over '{self._menu_target[2]}'")
+            log.write(f"menu: opened over hwnd={self._menu_target[0]} pid={self._menu_target[1]}")
         except Exception as exc:
             log.write(f"menu: could not open: {exc}")
             self.menu_open = False
@@ -131,8 +133,15 @@ class QuickMenuMixin:
         hwnd, pid, title = self._menu_target
         if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
             return None
-        if self.active_tile is not None and self.active_tile.id != "desktop":
-            return self.active_tile.name
+        tile = self.active_tile
+        if tile is not None and tile.id != "desktop":
+            if self._cover is not None and pid == self._cover.game_pid:
+                return tile.name
+            try:
+                if pid in launcher.running_pids(tile):
+                    return tile.name
+            except Exception:
+                pass
         return title or system.process_name(pid) or "this app"
 
     def menu_state(self) -> dict:
@@ -417,8 +426,9 @@ class QuickMenuMixin:
                 system.start_explorer()
             return
         if action in ("close", "kill"):
+            target = (*self._menu_target, getattr(self, "_menu_target_started", None))
             self._close_menu(refocus=False)
-            threading.Thread(target=self._close_app, args=(action == "kill",), daemon=True).start()
+            threading.Thread(target=self._close_app, args=(action == "kill", target), daemon=True).start()
             return
         if action == "osk":
             self._close_menu()   # the app gets focus back, then the keyboard types into it
@@ -478,33 +488,57 @@ class QuickMenuMixin:
         if not self.hidden:
             self.active_tile = None
             self._hide()
-        log.write(f"menu: switching to '{system.window_title(hwnd)}'")
+        log.write(f"menu: switching to hwnd={hwnd}")
         system.force_foreground(hwnd)
 
-    def _close_app(self, force: bool = False) -> None:
+    def _close_app(self, force: bool = False, target: tuple | None = None) -> None:
         """Close the app that was in front: politely first, then by force (or by force
         straight away for a frozen app)."""
         if self.web_mode:
             self._close_web()
             return
-        hwnd, pid, title = self._menu_target
-        if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
+        if target is None:
+            hwnd, pid, _title = self._menu_target
+            started_at = getattr(self, "_menu_target_started", None)
+        else:
+            hwnd, pid, _title, started_at = target
+
+        def _still_safe_target() -> bool:
+            own = system.own_pids()
+            if not hwnd or system.is_protected(pid, system.process_name(pid), own):
+                return False
+            if started_at is not None and system.pid_state(pid, started_at=started_at) is not True:
+                return False
+            return True
+
+        if not _still_safe_target():
+            log.write(f"menu: close ignored for stale or protected pid={pid}")
             return
         if force:
-            log.write(f"menu: force closing '{title}' (pid {pid})")
+            log.write(f"menu: force closing app (pid {pid})")
             system.kill_tree(pid)
             if self.hidden:
                 self._restore()
             return
+        if started_at is not None and system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+            log.write(f"menu: close ignored; hwnd={hwnd} no longer belongs to pid={pid}")
+            return
         system.close_window(hwnd)
         deadline = time.monotonic() + 4
-        while time.monotonic() < deadline and system.pid_alive(pid):
+        alive = (
+            (lambda: system.pid_state(pid, started_at=started_at) is True)
+            if started_at is not None else (lambda: system.pid_alive(pid))
+        )
+        while time.monotonic() < deadline and alive():
             time.sleep(0.2)
-        if system.pid_alive(pid):
-            log.write(f"menu: '{title}' (pid {pid}) did not close; ending it")
+        if alive():
+            if not _still_safe_target():
+                log.write(f"menu: escalation aborted for stale or protected pid={pid}")
+                return
+            log.write(f"menu: app (pid {pid}) did not close; ending it")
             system.kill_tree(pid)
         else:
-            log.write(f"menu: '{title}' closed")
+            log.write(f"menu: app (pid {pid}) closed")
         if self.hidden:
             self._restore()
 

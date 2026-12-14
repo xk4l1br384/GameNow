@@ -41,6 +41,7 @@ class InputMixin:
         presence = navinput.PadPresence()
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
+        was_hidden = False
         last = time.monotonic()
         while not self._shutdown.is_set():
             now = time.monotonic()
@@ -122,6 +123,7 @@ class InputMixin:
                 continue
 
             if self.hidden:
+                was_hidden = True
                 if self.recall.consume():
                     self._restore()
                 elif now >= next_watch:
@@ -135,17 +137,30 @@ class InputMixin:
                 time.sleep(INPUT_LOOP_MOUSE if mapper is not None else INPUT_LOOP_HIDDEN)
                 continue
 
+            if was_hidden:
+                was_hidden = False
+                if not navinput.is_neutral(pad):
+                    hold_input = True
+
             if self._steam_ontop_deferred:
                 # A Steam time limit left GameNow lowered (#33). Recall brings it forward.
                 recall = self.recall.consume()
                 if recall or now >= next_watch:
                     next_watch = now + WATCH_EVERY
                     self._steam_ontop_step(now, recall)
+                if self.hidden:
+                    was_hidden = True
+                    time.sleep(INPUT_LOOP_FAST)
+                    continue
+                if self._steam_ontop_deferred:
+                    # Refresh coverage every tick so a foreground change between watch polls
+                    # cannot leak controller input to GameNow.
+                    self._steam_covered = not self._gamenow_in_front()
             if (self._steam_ontop_deferred and self._steam_covered) or hold_input:
                 # Until GameNow is positively in front, controller input belongs to the window
-                # in front. Afterwards, nothing reaches the page until every button is let go,
+                # in front. Afterwards, nothing reaches the page until every control is neutral,
                 # so the press that dismissed a prompt can't also pick Retry.
-                hold_input = bool(buttons) or (self._steam_ontop_deferred and self._steam_covered)
+                hold_input = (not navinput.is_neutral(pad)) or (self._steam_ontop_deferred and self._steam_covered)
                 if mapper is not None and pad is not None:
                     # A game outside Steam GameNow could not confirm keeps its controller mode (#42).
                     self._apply_pad_actions(mapper.step(pad, dt, now))

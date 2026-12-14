@@ -114,6 +114,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._inline_menu = False
         self._menu_busy = False
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
+        self._menu_target_started: float | None = None
         self._own_pids: tuple[float, set[int]] = (0.0, set())
         self.controller: win.Controller | None = None
         self._capture: dict | None = None   # recording new quick menu buttons

@@ -1028,5 +1028,205 @@ class FastReturnSessionTests(unittest.TestCase):
         self.assertIsNotNone(self.api._cover)
         self.assertFalse(self.api._cover.ended)
 
+
+class RealOwnershipFlowTests(unittest.TestCase):
+    """End-to-end session & input-loop tests using real `_pids()` over `own_pids_from`."""
+
+    ME_EXE = r"C:\Program Files\GameNow\GameNow.exe"
+    CHILD_PID = 600
+    CHILD_HWND = 6001
+    STEAM_PID = 700
+    STEAM_GAME_PID = 701
+    STEAM_GAME_HWND = 7011
+    EDGE_PID = 800
+    EDGE_HWND = 8001
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+        self.js = []
+        self.api._run_js = self.js.append
+        self.api.window = mock.Mock(on_top=True)
+        self.me_pid = web_app.os.getpid() if hasattr(web_app, "os") else __import__("os").getpid()
+        self.fg = (10, self.me_pid, "GameNow")
+        self.tops = [(self.CHILD_HWND, self.CHILD_PID, "VacuumTube")]
+        self.procs = [
+            {"pid": 510, "ppid": self.me_pid, "name": "msedgewebview2.exe", "exe": "msedgewebview2.exe", "create_time": 102.0},
+            {"pid": self.CHILD_PID, "ppid": self.me_pid, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube\VacuumTube.exe", "create_time": 110.0},
+            {"pid": self.STEAM_PID, "ppid": self.me_pid, "name": "steam.exe", "exe": r"C:\Steam\steam.exe", "create_time": 110.0},
+            {"pid": self.STEAM_GAME_PID, "ppid": self.STEAM_PID, "name": "Hades.exe", "exe": r"C:\Steam\Hades.exe", "create_time": 112.0},
+            {"pid": self.EDGE_PID, "ppid": self.me_pid, "name": "msedge.exe", "exe": r"C:\Edge\msedge.exe", "create_time": 110.0},
+        ]
+        self.api._hwnd = lambda _title: 10
+        patches = [
+            mock.patch.object(web_app.system, "own_pids",
+                              side_effect=lambda: web_app.system.own_pids_from(
+                                  self.me_pid, self.ME_EXE, 101.0, None, self.procs)),
+            mock.patch.object(web_app.system, "foreground", side_effect=lambda: self.fg),
+            mock.patch.object(web_app.system, "top_windows", side_effect=lambda: list(self.tops)),
+            mock.patch.object(web_app.system, "window_state", return_value="visible"),
+            mock.patch.object(web_app.system, "window_class", return_value="Chrome_WidgetWin_1"),
+            mock.patch.object(web_app.system, "top_of_screen", return_value=None),
+            mock.patch.object(web_app.system, "process_started_at", return_value=110.0),
+            mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "force_foreground"),
+            mock.patch.object(web_app.system, "allow_any_foreground"),
+            mock.patch.object(session.threading, "Thread"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _run_loop(self, frames):
+        from gamenow import win
+        from gamenow.services import inputloop
+        emitted = []
+        seq = iter(frames)
+
+        def read():
+            frame = next(seq, None)
+            if frame is None:
+                self.api._shutdown.set()
+                return win.Pad(0, 0, 0)
+            if callable(frame):
+                frame = frame()
+            return frame if isinstance(frame, win.Pad) else win.Pad(frame, 0, 0)
+
+        ctrl = mock.Mock(read=read, connected=1, guide=False)
+        self.api._emit = emitted.append
+        ticks = [0.0]
+
+        def mono():
+            ticks[0] += 0.016
+            return ticks[0]
+
+        with mock.patch.object(inputloop.gamepads.Controllers, "open", return_value=ctrl), \
+                mock.patch.object(inputloop.time, "sleep"), \
+                mock.patch.object(inputloop.time, "monotonic", side_effect=mono):
+            self.api._input_loop()
+        return emitted
+
+    def test_spawned_program_child_is_not_gamenow_and_blocks_dual_input(self):
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(yt.id)["splash"], "VacuumTube")
+        self.api.watch = mock.Mock(seen=True, running=True, age=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+        self.assertFalse(self.api._gamenow_in_front())
+        with mock.patch.object(launcher, "handoff_pids", return_value=[self.CHILD_PID]):
+            # Back pressed while VacuumTube is in front does not dismiss the splash.
+            self.api._launch_step(1.0, cancel=True)
+            self.assertIsNotNone(self.api.launching)
+            self.api._launch_step(1.0, cancel=False)
+            self.assertEqual(self.api._front_reason, "game window in front")
+            self.assertIsNone(self.api._cover)
+            self.api._launch_step(1.3, cancel=False)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api.hidden)
+        self.assertIsNotNone(self.api._cover)
+        from gamenow import win
+        emitted = self._run_loop([0, win.BUTTON["a"], 0, win.BUTTON["down"], 0])
+        self.assertEqual(emitted, [])
+
+    def test_deferred_25s_timeout_with_child_in_front_blocks_input_between_polls(self):
+        from gamenow import win
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate(yt.id)
+        self.api._local_underneath(yt)
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+        # Even when deferred started while GameNow was briefly in front and fg flips
+        # between watch polls (dt=0.016 < WATCH_EVERY=0.25), A and Start are blocked.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_covered = False
+
+        def flip_to_child():
+            self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+            return win.BUTTON["a"]
+
+        emitted = self._run_loop([0, flip_to_child, 0, win.BUTTON["start"], 0])
+        self.assertEqual(emitted, [])
+        self.assertTrue(self.api._steam_covered)
+
+    def test_late_transition_in_steam_ontop_step_blocks_same_tick_input(self):
+        from gamenow import win
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate(yt.id)
+        self.api._local_underneath(yt)
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_covered = False
+        self.api.watch = mock.Mock()
+        self.api.watch.poll.return_value = False
+
+        def late_cover(_now, recall=False):
+            self.api._cover_game(yt, self.CHILD_HWND, self.CHILD_PID, 1.0)
+
+        with mock.patch.object(self.api, "_steam_ontop_step", side_effect=late_cover):
+            emitted = self._run_loop([win.BUTTON["a"], 0])
+        self.assertTrue(self.api.hidden)
+        self.assertEqual(emitted, [])
+
+    def test_held_stick_or_trigger_across_return_is_consumed_until_neutral(self):
+        from gamenow import win
+        self.api.hidden = True
+        self.api.watch = mock.Mock()
+        self.api.watch.poll.return_value = False
+        held_stick = win.Pad(0, 0.9, 0.0)
+        held_trigger = win.Pad(0, 0.0, 0.0, lt=0.9)
+
+        def return_to_gamenow():
+            self.api.hidden = False
+            return held_stick
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            return_to_gamenow,
+            held_stick,
+            held_trigger,
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+    def test_steam_cold_start_grandchild_is_covered_not_treated_as_gamenow(self):
+        tile = config.Tile(config.STEAM, "Hades", "1145360", id="steam-1145360")
+        self.api.tiles.append(tile)
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.api.activate(tile.id)
+        self.api.watch = mock.Mock(seen=True, age=2.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "Hades")
+        self.tops = [(self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "Hades")]
+        with mock.patch.object(launcher, "running_pids", return_value=[self.STEAM_GAME_PID]):
+            self.api._launch_step(1.0, cancel=False)
+            self.api._launch_step(1.3, cancel=False)
+        self.assertTrue(self.api.hidden)
+        self.assertEqual(self.api._cover.game_pid, self.STEAM_GAME_PID)
+        ok, reason = steamcover.focus_decision(
+            self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "SDL_app", self.api._pids(), self.api._cover, 5.0
+        )
+        self.assertFalse(ok)
+        self.assertNotEqual(reason, "GameNow in front")
+
+    def test_edge_tv_child_triggers_other_in_front_splash_hide(self):
+        with mock.patch.object(launcher, "edge_path", return_value=r"C:\Edge\msedge.exe"), \
+                mock.patch.object(launcher, "launch", return_value=(lambda: True, 30.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate("stock-youtube")
+        self.fg = (self.EDGE_HWND, self.EDGE_PID, "YouTube")
+        self.api._launch_step(0.5, cancel=False)
+        self.assertTrue(self.api.hidden)
+
+
 if __name__ == "__main__":
     unittest.main()
