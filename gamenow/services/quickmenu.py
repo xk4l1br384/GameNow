@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
-from collections import deque
 
 from .. import audio, display, launcher, log, padmodes, preview_mode, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
@@ -38,7 +38,7 @@ class QuickMenuMixin:
         self._menu_busy = True
         self._menu_gen = getattr(self, "_menu_gen", 0) + 1
         self._menu_close_target = None
-        self._menu_pending_close = deque()
+        self._menu_close_tokens = {}
         # Remember what was in front: that is the app "Close" refers to.
         target = system.foreground()
         self._menu_target = target
@@ -107,6 +107,7 @@ class QuickMenuMixin:
             return
         self.menu_open = False
         self._menu_close_target = None
+        self._menu_close_tokens = {}
         if self._inline_menu:
             self._menu_js("window.ov && window.ov.close()")
             self._inline_menu = False
@@ -220,12 +221,21 @@ class QuickMenuMixin:
                           "hint": "Another open app or game", "children": switch})
         close_target = self._resolve_menu_close_target()
         self._menu_close_target = close_target
+        tokens = getattr(self, "_menu_close_tokens", None)
+        if tokens is None:
+            tokens = {}
+            self._menu_close_tokens = tokens
+        tokens.clear()
         if close_target is not None:
             app = close_target["label"]
-            items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
+            close_token = secrets.token_urlsafe(12)
+            kill_token = secrets.token_urlsafe(12)
+            tokens[close_token] = close_target
+            tokens[kill_token] = close_target
+            items.append({"id": "close", "arg": close_token, "label": f"Close {app}", "icon": "\u2715",
                           "hint": "Asks it to close; ends it if it has not after 4 seconds",
                           "confirm": f"Close {app}? Unsaved progress may be lost."})
-            items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
+            items.append({"id": "kill", "arg": kill_token, "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
         items.append({"id": "captures", "label": "Captures", "hint": "Open capture gallery"})
@@ -423,24 +433,27 @@ class QuickMenuMixin:
         if action == "switch":
             threading.Timer(0.05, self._switch_to, args=(arg,)).start()
             return {}
-        if action in ("dismiss", "home", "hdr", "desktop", "exit", "close", "kill", "sleep", "restart", "shutdown",
+        if action in ("close", "kill"):
+            if not arg:
+                # Bare call without a confirmation token (never executes a close/kill).
+                threading.Timer(0.05, self._menu_do, args=(action,)).start()
+                return {}
+            tokens = getattr(self, "_menu_close_tokens", None)
+            snapshot = tokens.pop(arg, None) if isinstance(tokens, dict) else None
+            if snapshot is None or snapshot.get("gen") != getattr(self, "_menu_gen", 0):
+                log.write("menu: close ignored; confirmation token missing or stale")
+                return {}
+            threading.Timer(0.05, self._menu_do, args=(action, snapshot)).start()
+            return {}
+        if action in ("dismiss", "home", "hdr", "desktop", "exit", "sleep", "restart", "shutdown",
                       "lock", "osk"):
-            if action in ("close", "kill"):
-                snapshot = getattr(self, "_menu_close_target", None)
-                if snapshot is None or snapshot.get("gen") != getattr(self, "_menu_gen", 0):
-                    snapshot = self._resolve_menu_close_target()
-                pending = getattr(self, "_menu_pending_close", None)
-                if pending is None:
-                    pending = deque()
-                    self._menu_pending_close = pending
-                pending.append((action, snapshot))
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
             threading.Timer(0.05, self._menu_do, args=(action,)).start()
             return {}
         return {"message": "Unknown action."}
 
-    def _menu_do(self, action: str) -> None:
+    def _menu_do(self, action: str, target: dict | None = None) -> None:
         if action == "dismiss":
             self._close_menu()
             return
@@ -475,12 +488,6 @@ class QuickMenuMixin:
                 system.start_explorer()
             return
         if action in ("close", "kill"):
-            pending = getattr(self, "_menu_pending_close", None)
-            queued = pending.popleft() if pending else None
-            if queued is None or queued[0] != action:
-                log.write("menu: close ignored; no confirmed target snapshot")
-                return
-            target = queued[1]
             if target is None or target.get("gen") != getattr(self, "_menu_gen", 0):
                 log.write("menu: close ignored for stale or unverified menu generation")
                 return
@@ -604,16 +611,17 @@ class QuickMenuMixin:
                 return False
             return True
 
-        while time.monotonic() < deadline and _window_still_open():
+        lost = False
+        while time.monotonic() < deadline:
+            if not _window_still_open():
+                lost = True
+                break
             time.sleep(0.2)
-        if _window_still_open():
-            if not _still_safe_target():
-                log.write(f"menu: escalation aborted for stale, unverified or protected pid={pid}")
-                return
+        if not lost and time.monotonic() >= deadline and _still_safe_target():
             log.write(f"menu: app (pid {pid}) did not close; ending it")
             system.kill_tree(pid, started_at=started_at)
         else:
-            log.write(f"menu: app window (pid {pid}) closed")
+            log.write(f"menu: app window (pid {pid}) closed or target no longer verified")
         if self.hidden:
             self._restore()
 

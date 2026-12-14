@@ -25,16 +25,17 @@ class RunWatch:
     """
 
     def __init__(self, is_running: Callable[[], bool], appear_timeout: float,
-                 clock: Callable[[], float] = time.monotonic, grace: float = GRACE_SECONDS) -> None:
+                 clock: Callable[[], float] = time.monotonic, grace: float = GRACE_SECONDS,
+                 *, seen: bool = False, first_seen: float | None = None) -> None:
         self._is_running = is_running
         self._timeout = appear_timeout
         self._clock = clock
         self._grace = grace
         self._started_at = clock()
-        self._seen = False
+        self._seen = seen
         self._gone_since: float | None = None
-        self._first_seen: float | None = None
-        self._last_seen: float | None = None
+        self._first_seen: float | None = first_seen if first_seen is not None else (self._started_at if seen else None)
+        self._last_seen: float | None = self._started_at if seen else None
 
     @property
     def played(self) -> float:
@@ -203,13 +204,18 @@ def _valid_windows_local_shape(path: str) -> bool:
             and path[1] == ":" and path[2] in ("\\", "/") and ":" not in path[2:])
 
 
+def _strict_realpath(path: str) -> str:
+    """Resolve symlinks and junctions strictly so OS resolution failures fail closed."""
+    return os.path.realpath(path, strict=True)
+
+
 def validate_vacuumtube_path(
     raw: str,
     *,
     is_file: Callable[[str], bool] = os.path.isfile,
     is_dir: Callable[[str], bool] = os.path.isdir,
     drive_type: Callable[[str], int | None] | None = None,
-    realpath: Callable[[str], str] = os.path.realpath,
+    realpath: Callable[[str], str] = _strict_realpath,
     is_windows: bool | None = None,
 ) -> tuple[bool, str, str]:
     """Validate an optional local VacuumTube.exe path.
@@ -249,6 +255,10 @@ def validate_vacuumtube_path(
             return False, "wrong_exe", ""
     try:
         resolved = realpath(expanded)
+    except FileNotFoundError:
+        return False, "missing", ""
+    except NotADirectoryError:
+        return False, "not_file", ""
     except OSError:
         return False, "invalid", ""
     if (not isinstance(resolved, str) or not resolved or len(resolved) > config.YOUTUBE_PATH_MAX

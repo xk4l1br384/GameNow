@@ -367,6 +367,8 @@ class LibraryMixin:
 
 
     def _hide_library_item(self, tile: config.Tile) -> dict:
+        if tile.id == "stock-youtube":
+            self._clear_youtube_recovery()
         key = discovery.hidden_key(tile)
         with self._state_lock:
             if key not in self.settings["hidden_games"]:
@@ -380,6 +382,8 @@ class LibraryMixin:
         tile = self._tile(tile_id)
         if tile is None:
             return {"ok": False, "message": "That item is not a saved shortcut."}
+        if tile.id == "stock-youtube":
+            self._clear_youtube_recovery()
         pair = discovery.identity(tile)
         if pair and pair[0] in discovery.STORE_SOURCES and pair[0] in self._installed_sources:
             return self._hide_library_item(tile)

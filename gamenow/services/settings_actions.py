@@ -203,36 +203,35 @@ class SettingsMixin:
             else:
                 status["message"] = "VacuumTube saved."
             return status
-        if action == "youtube-recovery-dismiss" or action.startswith("youtube-recovery-dismiss:"):
-            attempt: int | None = None
-            if ":" in action:
-                try:
-                    attempt = int(action.split(":", 1)[1])
-                except ValueError:
-                    return {"refresh": False}
+        if action.startswith("youtube-recovery-dismiss:"):
+            try:
+                attempt = int(action.split(":", 1)[1])
+            except ValueError:
+                return {"refresh": False}
             self._clear_youtube_recovery(attempt)
             return {"refresh": False}
-        if action == "youtube-open-browser" or action.startswith("youtube-open-browser:"):
-            expected_attempt: int | None = None
-            if ":" in action:
-                try:
-                    expected_attempt = int(action.split(":", 1)[1])
-                except ValueError:
-                    return {"refresh": False}
+        if action == "youtube-recovery-dismiss":
+            return {"refresh": False}
+        if action.startswith("youtube-open-browser:"):
+            try:
+                expected_attempt = int(action.split(":", 1)[1])
+            except ValueError:
+                return {"refresh": False}
             with self._activate_lock:
                 rec = self._youtube_recovery
+                if rec is None or rec[0] != expected_attempt:
+                    return {"refresh": False}
                 if (self._shutdown.is_set() or getattr(self, "_upd_phase", "idle") == "restarting"
                         or self._activating or self.launching is not None or self.hidden or self.web_mode
-                        or self.watch is not None or self.active_tile is not None
-                        or self.settings.get("youtube_player") != "vacuumtube"
-                        or rec is None):
-                    return {"refresh": False}
-                rec_attempt, origin = rec
-                if expected_attempt is not None and rec_attempt != expected_attempt:
-                    return {"refresh": False}
-                if not any(t.id == "stock-youtube" for t in self._visible_tiles()):
+                        or self.watch is not None or self.active_tile is not None):
+                    self._youtube_recovery = None
+                    return {"message": "Another app is still active. Close it or return to GameNow first.",
+                            "refresh": False}
+                if (self.settings.get("youtube_player") != "vacuumtube"
+                        or not any(t.id == "stock-youtube" for t in self._visible_tiles())):
                     self._youtube_recovery = None
                     return {"refresh": False}
+                _, origin = rec
                 self._youtube_recovery = None
                 self._activating = True
             try:
@@ -246,6 +245,8 @@ class SettingsMixin:
             finally:
                 with self._activate_lock:
                     self._activating = False
+        if action == "youtube-open-browser":
+            return {"refresh": False}
         if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab",
                       "dynamicbg", "autoimport"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge", "dynamicbg": "dynamic_bg",

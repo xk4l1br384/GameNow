@@ -173,3 +173,34 @@ test('mock.js preview fixture exposes YouTube setting and handles player actions
   const st1 = await api.state();
   assert.equal(st1.items.settings.find((c) => c.id === 'action:youtubetv').subtitle, 'VacuumTube');
 });
+
+test('app.js handles Escape/Close dismissal, picker cancel, and real nav.js focusOn after shelf reorder', async () => {
+  const nav = require('../../gamenow/web/nav.js');
+  // Picker cancellation keeps youtubeplayer open without overwriting error or state.
+  const h = buildAppHarness((id) => {
+    if (id === 'action:youtube-vacuumtube-browse') {
+      return Promise.resolve({ open: 'youtubeplayer', player: 'vacuumtube', pathStatus: 'unset', cancelled: true, refresh: false });
+    }
+    return Promise.resolve({ refresh: false });
+  });
+  h.openYoutubePlayer({ player: 'vacuumtube', pathStatus: 'unset', detected: false }, 'recent:stock-youtube');
+  h.handleYoutubePlayer('down');
+  h.handleYoutubePlayer('down');
+  h.handleYoutubePlayer('down'); // Choose VacuumTube.exe
+  await h.handleYoutubePlayer('a');
+  assert.equal(h.getModal().kind, 'youtubeplayer');
+  // Close via closeModal (Escape path) from youtubesetup dispatches attempt-scoped dismiss.
+  h.calls.length = 0;
+  h.openYoutubeSetup({ id: 'recent:stock-youtube', reason: 'early_exit', attempt: 11 });
+  h.closeModal();
+  assert.deepEqual(h.calls, ['action:youtube-recovery-dismiss:11']);
+  // Real nav.js focusOn locates recent:stock-youtube after Jump Back In reorder.
+  const shelves = [
+    { id: 'jump', items: [{ id: 'recent:other' }, { id: 'recent:stock-youtube' }] },
+    { id: 'video', items: [{ id: 'stock-youtube' }] },
+  ];
+  const items = { recent: [{ id: 'recent:other' }, { id: 'recent:stock-youtube' }], apps: [{ id: 'stock-youtube' }] };
+  const nextState = nav.focusOn({ section: 'home', zone: 'row', shelf: 0, index: 0, moving: false }, items, 'recent:stock-youtube', shelves);
+  assert.equal(nextState.shelf, 0);
+  assert.equal(nextState.index, 1);
+});

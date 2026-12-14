@@ -175,7 +175,18 @@ class VacuumTubeValidatorAndLaunchTests(unittest.TestCase):
                 realpath=lambda p: p, is_dir=lambda _p: False, is_file=lambda _p: True,
             )
             self.assertEqual((ok_a, reason_a, path_a), (True, "ok", apos_path))
-            # Overlong expanded environment variable fails closed
+            # Production default realpath uses strict=True so OS resolution failures fail closed.
+            with mock.patch.object(launcher.os.path, "realpath", side_effect=PermissionError("access denied")) as rp:
+                self.assertEqual(
+                    launcher.validate_vacuumtube_path(str(exe), drive_type=lambda _p: 3, is_windows=True)[:2],
+                    (False, "invalid"),
+                )
+                self.assertTrue(rp.call_args.kwargs.get("strict"))
+            with mock.patch.object(launcher.os.path, "realpath", side_effect=FileNotFoundError("gone")):
+                self.assertEqual(
+                    launcher.validate_vacuumtube_path(str(exe), drive_type=lambda _p: 3, is_windows=True)[:2],
+                    (False, "missing"),
+                )
             with mock.patch.dict(os.environ, {"VT_HUGE": "A" * (config.YOUTUBE_PATH_MAX + 50)}):
                 self.assertEqual(
                     launcher.validate_vacuumtube_path(
@@ -332,24 +343,39 @@ class LaunchTests(unittest.TestCase):
         r = self.api.activate("recent:stock-youtube")
         self.assertEqual(r["youtubeSetup"]["id"], "recent:stock-youtube")
 
-        # Refused while launching / hidden / web_mode / restarting / watch active / wrong attempt
+        # Refused while launching / hidden / web_mode / restarting (each retires attempt cleanly)
         attempt = r["youtubeSetup"]["attempt"]
         for attr, val in (("launching", self.api._tile("stock-youtube")), ("hidden", True),
                           ("web_mode", True), ("_upd_phase", "restarting")):
             prev = getattr(self.api, attr, None)
             setattr(self.api, attr, val)
             with mock.patch.object(self.api, "_open_web") as web:
-                self.api.activate(f"action:youtube-open-browser:{attempt}")
+                res = self.api.activate(f"action:youtube-open-browser:{attempt}")
             web.assert_not_called()
+            self.assertIn("active", res["message"])
             setattr(self.api, attr, prev)
-        # Never clears an unrelated active watch
+            r_next = self.api.activate("recent:stock-youtube")
+            attempt = r_next["youtubeSetup"]["attempt"]
+        # Never clears an unrelated active watch, retires attempt, and gives user feedback.
         unrelated_watch = mock.Mock()
         self.api.watch = unrelated_watch
         with mock.patch.object(self.api, "_open_web") as web:
-            self.api.activate(f"action:youtube-open-browser:{attempt}")
+            refused = self.api.activate(f"action:youtube-open-browser:{attempt}")
         web.assert_not_called()
         self.assertIs(self.api.watch, unrelated_watch)
+        self.assertIn("active", refused["message"])
+        self.assertIsNone(self.api._youtube_recovery)
         self.api.watch = None
+
+        # Re-arm fresh attempt for remaining tests
+        r_fresh = self.api.activate("recent:stock-youtube")
+        attempt = r_fresh["youtubeSetup"]["attempt"]
+        # Bare browser and bare dismiss actions cannot consume or clear numbered recovery.
+        with mock.patch.object(self.api, "_open_web") as web:
+            self.api.activate("action:youtube-open-browser")
+            self.api.activate("action:youtube-recovery-dismiss")
+        web.assert_not_called()
+        self.assertIsNotNone(self.api._youtube_recovery)
         # Stale attempt number rejected
         with mock.patch.object(self.api, "_open_web") as web:
             self.api.activate(f"action:youtube-open-browser:{attempt + 99}")
@@ -375,26 +401,30 @@ class LaunchTests(unittest.TestCase):
         self.api._close_web()
         self.assertIn('window.gn.restored("recent:stock-youtube")', self.js[-1])
 
-        # Dismissal, mode change, and explicit Hide invalidate recovery.
+        # Dismissal, mode change, and Hide-then-Restore invalidate recovery immediately.
         r_dismiss = self.api.activate("stock-youtube")
-        self.api.activate(f"action:youtube-recovery-dismiss:{r_dismiss['youtubeSetup']['attempt']}")
+        att_d = r_dismiss["youtubeSetup"]["attempt"]
+        self.api.activate(f"action:youtube-recovery-dismiss:{att_d}")
         with mock.patch.object(self.api, "_open_web") as web:
-            self.api.activate("action:youtube-open-browser")
+            self.api.activate(f"action:youtube-open-browser:{att_d}")
         web.assert_not_called()
 
-        self.api.activate("stock-youtube")
+        r_mode = self.api.activate("stock-youtube")
+        att_m = r_mode["youtubeSetup"]["attempt"]
         self.api.activate("action:youtube-player:website")
         with mock.patch.object(self.api, "_open_web") as web:
-            self.api.activate("action:youtube-open-browser")
+            self.api.activate(f"action:youtube-open-browser:{att_m}")
         web.assert_not_called()
 
         self.api.activate("action:youtube-player:vacuumtube")
-        self.api.activate("stock-youtube")
+        r_hide = self.api.activate("stock-youtube")
+        att_h = r_hide["youtubeSetup"]["attempt"]
         self.api.item_action("stock-youtube", "hide")
-        with mock.patch.object(self.api, "_open_web") as web:
-            self.api.activate("action:youtube-open-browser")
-        web.assert_not_called()
+        self.assertIsNone(self.api._youtube_recovery)
         self.api.activate("action:restorehidden-confirm")
+        with mock.patch.object(self.api, "_open_web") as web:
+            self.api.activate(f"action:youtube-open-browser:{att_h}")
+        web.assert_not_called()
 
     def test_pad_mode_override_ignored_for_vacuumtube_and_preserved_for_edge(self):
         self.api.item_state.set_pad_mode("stock-youtube", padmodes.KEYS)
@@ -497,7 +527,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
                 mock.patch.object(system, "foreground", return_value=(77, 100, "YouTube")), \
                 mock.patch.object(system, "top_windows", return_value=[(77, 100, "YouTube")]), \
                 mock.patch.object(system, "process_started_at", return_value=10.0), \
-                mock.patch.object(system, "own_pids", return_value={1}):
+                mock.patch.object(system, "own_pid_identities", return_value={1: 1.0}):
             self.api._own_pids = (0.0, set())
             self.api._launch_step(1.0, cancel=False)
             self.api._launch_step(1.3, cancel=False)
@@ -508,6 +538,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
     def test_warm_activation_uses_lowered_cover_and_verifies_owner_and_foreground_before_focus(self):
         timers = []
         me_pid = os.getpid()
+        self.api._hwnd = lambda _title: 10
         with mock.patch.object(launcher, "validate_vacuumtube_path", return_value=(True, "ok", str(self.exe))), \
                 mock.patch.object(launcher, "running_pids", return_value=[200]), \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
@@ -525,11 +556,31 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
         self.api.window.hide.assert_not_called()
 
         fn, args = timers[0]
-        # Intervening foreign prompt in front -> must NOT steal focus.
+        # Second qualifying window appearing before timer fires -> ambiguous, must NOT force focus.
         with mock.patch.object(system, "IS_WINDOWS", True), \
-                mock.patch.object(system, "foreground", return_value=(555, 777, "Dialog")), \
-                mock.patch.object(system, "own_pids", return_value={me_pid}), \
-                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube"), (89, 200, "Popup")]), \
+                mock.patch.object(system, "foreground", return_value=(10, me_pid, "GameNow")), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
+                mock.patch.object(system, "window_pid", return_value=200), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "force_foreground") as front:
+            self.api._own_pids = (0.0, set())
+            fn(*args)
+        front.assert_not_called()
+
+        # Foreground changing to foreign prompt DURING top_windows enumeration -> must NOT force focus.
+        fg_state = [(10, me_pid, "GameNow")]
+
+        def enum_then_prompt():
+            fg_state[0] = (555, 777, "Prompt")
+            return [(88, 200, "YouTube")]
+
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", side_effect=enum_then_prompt), \
+                mock.patch.object(system, "foreground", side_effect=lambda: fg_state[0]), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
                 mock.patch.object(system, "window_pid", return_value=200), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
@@ -539,15 +590,21 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
 
         # Already foreground -> must NOT call force_foreground.
         with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "window_pid", return_value=200), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
             fn(*args)
         front.assert_not_called()
 
         # Stale/reused owner PID does NOT call force_foreground.
         with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "foreground", return_value=(10, me_pid, "GameNow")), \
-                mock.patch.object(system, "own_pids", return_value={me_pid}), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
                 mock.patch.object(system, "window_pid", return_value=999), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "force_foreground") as front:
@@ -555,10 +612,11 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
             fn(*args)
         front.assert_not_called()
 
-        # Valid owner with GameNow in front calls force_foreground.
+        # Valid unique owner with GameNow in front calls force_foreground.
         with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(launcher, "running_pids", return_value=[200]), \
                 mock.patch.object(system, "foreground", return_value=(10, me_pid, "GameNow")), \
-                mock.patch.object(system, "own_pids", return_value={me_pid}), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}), \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "window_pid", return_value=200), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
@@ -618,7 +676,7 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
 
         with mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
-                mock.patch.object(system, "own_pids", return_value={me_pid}):
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}):
             self.api._own_pids = (0.0, set())
             self.assertIsNone(self.api._stable_game_window(1.0, pids_fn))
             self.assertEqual(calls[0], 1)
@@ -630,6 +688,39 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
             self.assertEqual(calls[0], 2)
             # Second fresh sample after STEAM_WINDOW_STABLE confirms handoff.
             self.assertEqual(self.api._stable_game_window(1.9, pids_fn), (88, 200))
+
+        # Throwing PID lookups obey the same 0.5 s retry cadence, and top_windows() OSError never escapes.
+        err_calls = [0]
+
+        def flaky_pids():
+            err_calls[0] += 1
+            if err_calls[0] <= 2:
+                raise OSError("scan failed")
+            return [200]
+
+        self.api._steam_front_candidate = None
+        self.api._steam_front_since = None
+        self.api._steam_front_matched = False
+        self.api._front_retry_at = 0.0
+        with mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "own_pid_identities", return_value={me_pid: 1.0}):
+            self.api._own_pids = (0.0, set())
+            with mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]):
+                self.assertIsNone(self.api._stable_game_window(0.0, flaky_pids))
+                self.assertIsNone(self.api._stable_game_window(0.25, flaky_pids))
+                self.assertEqual(err_calls[0], 1)   # did NOT bypass retry cadence
+                self.assertIsNone(self.api._stable_game_window(0.55, flaky_pids))
+                self.assertEqual(err_calls[0], 2)
+                self.assertIsNone(self.api._stable_game_window(1.10, flaky_pids))
+                self.assertEqual(err_calls[0], 3)
+            # top_windows() raising OSError resets stability cleanly without escaping.
+            with mock.patch.object(system, "top_windows", side_effect=OSError("enum fail")):
+                self.assertIsNone(self.api._stable_game_window(1.40, flaky_pids))
+                self.assertIsNone(self.api._steam_front_since)
+            # Two fresh samples after recovery confirm handoff.
+            with mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]):
+                self.assertIsNone(self.api._stable_game_window(1.50, flaky_pids))
+                self.assertEqual(self.api._stable_game_window(1.80, flaky_pids), (88, 200))
 
     def test_duplicate_reentrant_activation_and_web_mode_are_blocked(self):
         nested = []

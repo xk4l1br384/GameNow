@@ -179,6 +179,7 @@ class QuickMenuTests(unittest.TestCase):
         ]
         own = system.own_pids_from(me, "GameNow.exe", 101.0, None, procs)
         with mock.patch.object(system, "own_pids", return_value=own), \
+                mock.patch.object(system, "own_pid_identities", return_value={p: 101.0 for p in own}), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
                 mock.patch.object(system, "window_pid", side_effect=lambda h: 510 if h == 11 else 900):
             self.api._own_pids = (0.0, set())
@@ -228,14 +229,14 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=900), \
                 mock.patch.object(system, "pid_matches", side_effect=lambda *_a, **_kw: next(states, False)), \
                 mock.patch("gamenow.services.quickmenu.time.sleep"), \
-                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0]), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0, 5.0]), \
                 mock.patch.object(system, "close_window") as close, \
                 mock.patch.object(system, "kill_tree") as kill:
             self.api._close_app(force=False, target=(77, 900, "Secret Title", 100.0))
         close.assert_called_once_with(77)
         kill.assert_not_called()
 
-    def test_menu_close_binds_generation_and_blocks_timer_retargeting(self):
+    def test_menu_close_binds_one_use_token_generation_and_blocks_interleaving(self):
         from gamenow.services import quickmenu
         self.api._menu_gen = 3
         self.api._menu_target = (77, 900, "App A")
@@ -247,32 +248,64 @@ class QuickMenuTests(unittest.TestCase):
                 mock.patch.object(system, "window_pid", return_value=900), \
                 mock.patch.object(quickmenu.threading, "Timer",
                                   side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
-            self._items()   # captures generation 3 snapshot for App A
+            items_a = self._items()   # mints opaque token for App A in generation 3
+            token_a = items_a["kill"]["arg"]
+            self.assertTrue(token_a)
+            # Bare call without token schedules safe no-op that never launches _close_app.
             self.api.menu_action("kill")
+            self.api.menu_action("kill", token_a)
+            # Replay of consumed one-use token is rejected.
+            self.api.menu_action("kill", token_a)
 
-        # Retarget _menu_target to App B and flip web_mode before the 50 ms timer fires.
+        # Retarget _menu_target to App B and flip web_mode before timer fires.
         self.api._menu_target = (88, 950, "App B")
         self.api._menu_target_started = 200.0
         self.api.web_mode = True
         self.api._web = mock.Mock()
-        fn, args = timers[0]
         captured = []
         with mock.patch.object(quickmenu.threading, "Thread",
                                side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
-            fn(*args)
+            timers[0][0](*timers[0][1])   # bare call -> rejected
+            self.assertEqual(captured, [])
+            timers[1][0](*timers[1][1])   # token_a -> closes App A only
         self.assertEqual(len(captured), 1)
         _worker, (force, snap) = captured[0]
         self.assertTrue(force)
         self.assertEqual((snap["hwnd"], snap["pid"], snap["started_at"]), (77, 900, 100.0))
 
-        # Stale generation (menu reopened) rejects a queued timer from the earlier generation.
-        self.api._menu_pending_close.append(("kill", snap))
-        self.api._menu_gen = 4
+        # Cross-generation delayed delivery: mint token for A, then open B (gen 4); delayed A request is rejected,
+        # and firing an earlier A timer after B is scheduled never dispatches B!
+        self.api.web_mode = False
+        self.api._menu_gen = 5
+        self.api._menu_target = (77, 900, "App A")
+        self.api._menu_target_started = 100.0
+        timers.clear()
+        with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
+                mock.patch.object(system, "process_name", return_value="appa.exe"), \
+                mock.patch.object(system, "pid_matches", return_value=True), \
+                mock.patch.object(system, "window_pid", return_value=900), \
+                mock.patch.object(quickmenu.threading, "Timer",
+                                  side_effect=lambda _d, fn, args=(): timers.append((fn, args)) or mock.Mock()):
+            tok_a_delayed = self._items()["kill"]["arg"]
+            tok_a_live = self._items()["kill"]["arg"]
+            self.api.menu_action("kill", tok_a_live)   # timer 0 bound to gen 5 App A
+            # New menu generation 6 opens on App B
+            self.api._menu_gen = 6
+            self.api._menu_target = (88, 950, "App B")
+            self.api._menu_target_started = 200.0
+            with mock.patch.object(system, "window_pid", return_value=950):
+                tok_b = self._items()["kill"]["arg"]
+                self.api.menu_action("kill", tok_a_delayed)   # stale A token rejected!
+                self.api.menu_action("kill", tok_b)           # timer 1 bound to gen 6 App B
+        self.assertEqual(len(timers), 2)
         captured.clear()
         with mock.patch.object(quickmenu.threading, "Thread",
                                side_effect=lambda target, args=(), daemon=True: captured.append((target, args)) or mock.Mock()):
-            fn(*args)
-        self.assertEqual(captured, [])
+            timers[0][0](*timers[0][1])   # stale gen 5 timer -> rejected, does NOT touch gen 6 B!
+            self.assertEqual(captured, [])
+            timers[1][0](*timers[1][1])   # gen 6 B timer -> dispatches B cleanly
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][1][1]["pid"], 950)
 
     def test_menu_suppresses_close_when_identity_missing_denied_or_wrong_owner(self):
         # Missing creation time
@@ -304,16 +337,16 @@ class QuickMenuTests(unittest.TestCase):
             self.api._close_app(force=True, target=(77, 900, "App", 100.0))
         kill.assert_not_called()
 
-    def test_polite_close_stops_escalation_when_window_gone_but_process_survives(self):
-        # Multi-window app: HWND closes after WM_CLOSE while PID stays alive.
-        owners = iter([900, 0, 0])
+    def test_polite_close_stops_escalation_permanently_on_transient_or_persistent_window_loss(self):
+        # Transient zero during wait must permanently stop escalation (never escalate early or late).
+        owners = iter([900, 0, 900, 900])
         with mock.patch.object(system, "own_pids", return_value={system.os.getpid()}), \
                 mock.patch.object(system, "process_name", return_value="app.exe"), \
                 mock.patch.object(system, "IS_WINDOWS", True), \
                 mock.patch.object(system, "pid_matches", return_value=True), \
-                mock.patch.object(system, "window_pid", side_effect=lambda _h: next(owners, 0)), \
+                mock.patch.object(system, "window_pid", side_effect=lambda _h: next(owners, 900)), \
                 mock.patch("gamenow.services.quickmenu.time.sleep"), \
-                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0]), \
+                mock.patch("gamenow.services.quickmenu.time.monotonic", side_effect=[0.0, 0.5, 5.0, 5.0]), \
                 mock.patch.object(system, "close_window") as close, \
                 mock.patch.object(system, "kill_tree") as kill:
             self.api._close_app(force=False, target=(77, 900, "App", 100.0))

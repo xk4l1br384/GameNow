@@ -1060,8 +1060,11 @@ class RealOwnershipFlowTests(unittest.TestCase):
         ]
         self.api._hwnd = lambda _title: 10
         patches = [
+            mock.patch.object(web_app.system, "own_pid_identities",
+                              side_effect=lambda **_kw: web_app.system.own_pid_identities_from(
+                                  self.me_pid, self.ME_EXE, 101.0, None, self.procs)),
             mock.patch.object(web_app.system, "own_pids",
-                              side_effect=lambda: web_app.system.own_pids_from(
+                              side_effect=lambda **_kw: web_app.system.own_pids_from(
                                   self.me_pid, self.ME_EXE, 101.0, None, self.procs)),
             mock.patch.object(web_app.system, "foreground", side_effect=lambda: self.fg),
             mock.patch.object(web_app.system, "top_windows", side_effect=lambda: list(self.tops)),
@@ -1341,20 +1344,112 @@ class RealOwnershipFlowTests(unittest.TestCase):
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertTrue(self.api.window.on_top)
 
-    def test_gamenow_in_front_rejects_native_picker_and_reused_cached_webview_pid(self):
+    def test_gamenow_in_front_rejects_native_picker_unknown_hwnd_and_unverified_refreshed_webview_pid(self):
         # Native file picker owned by our own PID has a different HWND than LAUNCHER_TITLE (10).
         self.fg = (9999, self.me_pid, "Choose VacuumTube.exe")
         self.assertFalse(self.api._gamenow_in_front())
         self.fg = (10, self.me_pid, "GameNow")
         self.assertTrue(self.api._gamenow_in_front())
 
-        # Reused WebView2 PID in cache fails pid_matches -> invalidates cache and returns False.
+        # Unknown host HWND (both launcher and menu handles 0) must NOT authorize host foreground.
+        orig_hwnd = self.api._hwnd
+        self.api._hwnd = lambda _title: 0
+        self.assertFalse(self.api._gamenow_in_front())
+        self.api._hwnd = orig_hwnd
+
+        # Reused/unreadable WebView2 PID fails pid_matches even when refresh returns same entry.
         self.api._own_pids = (1e12, {self.me_pid, 510})
         self.api._own_pid_times = {self.me_pid: 101.0, 510: 102.0}
         self.fg = (55, 510, "Reused App")
-        self.procs = []   # 510 no longer GameNow's WebView2 on fresh scan
         with mock.patch.object(web_app.system, "pid_matches", return_value=False):
             self.assertFalse(self.api._gamenow_in_front())
+
+    def test_website_menu_splash_and_activating_returns_consume_releases_and_block_prep_nav(self):
+        from gamenow import win
+        # 1. Website View press closes website; releasing View on the next tick must NOT emit 'view'.
+        self.api.web_mode = True
+        self.api._focus_after = "recent:stock-youtube"
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["back"], 0, 0),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 2. Local splash cancelled with View; releasing View must NOT emit 'view'.
+        self.api._shutdown.clear()
+        tile = config.Tile(config.PROGRAM, "VT", r"C:\Apps\VacuumTube\VacuumTube.exe", id="local-vt")
+        self.api.launching = tile
+        self.api.active_tile = tile
+        self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["back"], 0, 0),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 3. Quick Menu closes while LB is held; releasing LB on first launcher tick must NOT emit 'lb'.
+        self.api._shutdown.clear()
+        self.api._steam_ontop_deferred = False
+        self.api.menu_open = True
+
+        def close_menu_and_release_lb():
+            self.api.menu_open = False
+            return win.Pad(0, 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["lb"], 0, 0),
+            close_menu_and_release_lb,
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 4. While _activating is True, ordinary navigation (Right, X) is blocked.
+        self.api._shutdown.clear()
+        self.api._activating = True
+
+        def finish_activating():
+            self.api._activating = False
+            return win.Pad(0, 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["right"], 0, 0),
+            win.Pad(win.BUTTON["x"], 0, 0),
+            finish_activating,
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+    def test_deferred_exit_rechecks_foreground_after_watch_poll(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")   # starts in front before watch.poll()
+
+        def poll_then_prompt():
+            self.fg = (999, 8888, "Foreign Prompt")
+            return True
+
+        self.api.watch = mock.Mock(seen=True, running=False, played=8.0)
+        self.api.watch.poll.side_effect = poll_then_prompt
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
 
 
 if __name__ == "__main__":

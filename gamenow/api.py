@@ -124,6 +124,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
         self._menu_target_started: float | None = None
         self._menu_close_target: dict | None = None
+        self._menu_close_tokens: dict[str, dict] = {}
         self._own_pids: tuple[float, set[int]] = (0.0, set())
         self._own_pid_times: dict[int, float | None] = {}
         self.controller: win.Controller | None = None

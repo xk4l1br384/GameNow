@@ -77,6 +77,7 @@ class InputMixin:
             nav_input = nav.step(pad, now)
 
             if self.menu_open:
+                was_hidden = True
                 _sync_mapper()
                 if menu_combo:
                     self._close_menu()
@@ -90,6 +91,7 @@ class InputMixin:
                 continue
 
             if menu_combo:
+                was_hidden = True
                 _sync_mapper()
                 self._open_menu()
                 _sync_mapper()
@@ -97,6 +99,7 @@ class InputMixin:
                 continue
 
             if self.web_mode:
+                was_hidden = True
                 _sync_mapper()
                 # Website on screen: Back (View) or the recall hotkey returns to the launcher;
                 # everything else drives the page through the controller layer (pad.js).
@@ -186,7 +189,12 @@ class InputMixin:
                 self._capture_step(buttons, now)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
+            if getattr(self, "_activating", False):
+                was_hidden = True
+                time.sleep(INPUT_LOOP_FAST)
+                continue
             if self.launching is not None:
+                was_hidden = True
                 if pressed & (win.BUTTON["b"] | win.BUTTON["back"]):
                     self._launch_step(now, cancel=True)
                 elif now >= next_watch:
