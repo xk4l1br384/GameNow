@@ -2,6 +2,7 @@
 (function () {
   const NAV = window.GN_NAV;
   const OSK = window.GN_OSK;
+  const TREE = window.GN_TREE;
   const SEARCH = window.GN_SEARCH;
   const PICK = window.GN_PICK;
   const YOUTUBE = window.GN_YOUTUBE;
@@ -662,7 +663,7 @@
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
-      else if (ev.key === 'Enter' && modal && form()) { ev.preventDefault(); modal.osk = null; submitForm(); }
+      else if (ev.key === 'Enter' && modal && form() && !modal.tree) { ev.preventDefault(); modal.osk = null; submitForm(); }
       else if (ev.key === 'Enter' && modal) { ev.preventDefault(); handleModal('a'); }
       return;
     }
@@ -1812,7 +1813,7 @@
     localfolder: {
       title: 'Find a non-Steam game', submit: 'Scan',
       text: 'Choose a local game folder. You will review one executable before adding it.',
-      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     nonsteam: {
       title: 'Add non-Steam game', submit: 'Add game',
@@ -1822,8 +1823,8 @@
     },
     scanfolder: {
       title: 'Scan game folder', submit: 'Scan',
-      text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
-      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      text: 'Choose a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
+      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     web: {
       title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
@@ -1924,11 +1925,96 @@
     else if (name === 'down') modal.row = Math.min(count, modal.row + 1);
     else if ((name === 'left' || name === 'right') && modal.row === count) modal.choice = name === 'left' ? 0 : 1;
     else if (name === 'b') return backFromForm();
-    else if (name === 'a') {
-      if (modal.row < count) return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    else if (name === 'x' && modal.row < count && form().fields[modal.row].folder) {
+      return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    } else if (name === 'a') {
+      const field = form().fields[modal.row];
+      if (field && field.folder) return openTree(field.id);
+      if (field) return openOsk(field.id, field);
       return modal.choice === 0 ? backFromForm() : submitForm();
     } else return;
     renderModal();
+  }
+
+  // --- folder tree: pick a folder with the controller instead of typing its path --------
+  // Python lists and numbers the folders (services/folderpick.py); the page sends back only
+  // those numbers (D-37, D-81). The tree logic is in foldertree.js.
+
+  function treeField(id) { return form().fields.find((f) => f.id === id); }
+
+  function openTree(field) {
+    const current = modal;
+    if (current.treeOpening) return;
+    current.treeOpening = true;
+    bridge().activate('action:folders-open').then((r) => {
+      if (modal !== current || !form()) return;
+      if (!r || !r.folders) { toast((r && r.error) || 'Could not list the drives.'); return; }
+      current.tree = { field, st: TREE.create(r.folders), busy: false };
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not list the drives.'); })
+      .finally(() => { current.treeOpening = false; });
+  }
+
+  function handleTree(name) {
+    const tree = modal.tree;
+    const r = TREE.reduce(tree.st, name);
+    tree.st = r.state;
+    const e = r.effect;
+    if (e && e.type === 'load') loadTreeFolder(e.id);
+    else if (e && e.type === 'pick') return pickTreeFolder(e.id);
+    else if (e && e.type === 'type') { modal.tree = null; return openOsk(tree.field, treeField(tree.field)); }
+    else if (e && e.type === 'back') modal.tree = null;
+    renderModal();
+  }
+
+  function loadTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    bridge().activate(`action:folders-list:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (r && r.folders) tree.st = TREE.loaded(tree.st, id, r.folders.nodes, r.folders.more);
+      else {
+        tree.st = TREE.failed(tree.st, id);
+        toast((r && r.error) || "This folder can't be opened.");
+      }
+      renderModal();
+    }).catch(() => {
+      if (modal !== current || current.tree !== tree) return;
+      tree.st = TREE.failed(tree.st, id);
+      renderModal();
+    });
+  }
+
+  function pickTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    if (tree.busy) return;
+    tree.busy = true;
+    bridge().activate(`action:folders-pick:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (!r || !r.path) { toast((r && r.error) || 'Could not use this folder.'); return; }
+      current.fields[tree.field] = r.path;
+      current.tree = null;
+      current.row = form().fields.length;   // on to the Scan button
+      current.choice = 1;
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not use this folder.'); })
+      .finally(() => { tree.busy = false; });
+  }
+
+  function renderTree() {
+    const st = modal.tree.st;
+    const notes = { loading: 'Opening…', empty: 'No folders inside', more: 'More folders not shown. Press Y to type the path.' };
+    const list = TREE.rows(st).map((row) => {
+      const indent = ` style="--depth:${row.depth}"`;
+      if (row.kind !== 'folder') return `<div class="tree-note"${indent}>${esc(notes[row.kind])}</div>`;
+      const twist = row.leaf ? '' : row.open ? '\u25BE' : '\u25B8';
+      return `<button type="button" class="picker-item tree-row${row.id === st.focus ? ' focus' : ''}" data-node="${row.id}"${indent}>` +
+        `<span class="tree-twist" aria-hidden="true">${twist}</span><span class="picker-name">${esc(row.name)}</span></button>`;
+    }).join('');
+    const trail = TREE.trail(st, st.focus).join(' \u203A ');
+    return `<h3>Choose a folder</h3><p class="form-text tree-trail">${esc(trail)}</p>` +
+      `<div class="picker-list tree">${list}</div>`;
   }
 
   function backFromForm() {
@@ -2094,7 +2180,7 @@
   function choosePrograms(entry) {
     if (!entry || (modal.programs === null && !modal.nonsteam)) return;
     if (entry.folderScan) {
-      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || '';
+      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || driveRoot();
       return startForm('localfolder');
     }
     if (entry.manual) {
@@ -2575,7 +2661,10 @@
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
 
-  function openFolderScan(path = data.gameScanFolder || '') {
+  // The Game drive setting's root ("G:\\"), so a scan form isn't empty on first use.
+  function driveRoot() { return data && data.gameDrive ? data.gameDrive + '\\' : ''; }
+
+  function openFolderScan(path = data.gameScanFolder || driveRoot()) {
     modal = { kind: 'add', fields: { path } };
     startForm('scanfolder');
   }
@@ -2772,9 +2861,11 @@
     }
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
     if (modal.step === 'type') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.tree) return [['updown', 'Choose'], ['leftright', 'Close / Open'], ['a', 'Use folder'], ['y', 'Type path'], ['b', 'Back']];
     if (form()) {
-      const onBox = modal.row < form().fields.length;
-      return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
+      const field = form().fields[modal.row];
+      if (field && field.folder) return [['updown', 'Move'], ['a', 'Browse'], ['x', 'Type'], ['b', 'Cancel']];
+      return [['updown', 'Move'], ['a', field ? 'Type' : 'Select'], ['b', 'Cancel']];
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
@@ -2871,6 +2962,8 @@
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
         `<p class="combo-note"><span class="spin"></span> Waiting for the code…</p>` +
         `<div class="modal-actions">${button('Cancel', 0)}</div>`;
+    } else if (modal.tree && form()) {
+      body = renderTree();
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -2882,7 +2975,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -2926,6 +3019,12 @@
         handleOsk('a');
       });
     });
+    card.querySelectorAll('button[data-node]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modal.tree.st = { ...modal.tree.st, focus: Number(btn.dataset.node) };
+        handleTree('a');
+      });
+    });
     card.querySelectorAll('button[data-index]').forEach((btn) => {
       btn.addEventListener('click', () => {
         modal.index = Number(btn.dataset.index);
@@ -2936,6 +3035,7 @@
 
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
+    if (modal.tree) return handleTree(name);
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
