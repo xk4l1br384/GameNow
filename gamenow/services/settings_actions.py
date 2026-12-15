@@ -38,6 +38,10 @@ class SettingsMixin:
             return {"message": "Refreshing installed games in the background.", "refresh": False}
         if action == "scanfolder":
             return {"open": "scanfolder", "refresh": False}
+        if action.startswith("folders-"):
+            return self._folder_action(action)
+        if action == "gamedrive":
+            return self._cycle_game_drive()
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
