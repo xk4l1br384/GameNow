@@ -527,7 +527,9 @@ class QuickMenuMixin:
             if self.web_mode:
                 self._close_web()
             elif self.hidden:
-                self._restore()
+                # Through the input loop, like Close and Ctrl+Alt+G: this timer thread
+                # restoring GameNow raced the loop's own return (the build 39 freeze).
+                self.recall.request()
             elif self._steam_ontop_deferred:
                 # Route through the input loop (same signal as Ctrl+Alt+G) so the return is
                 # serialized with exit detection and automatic returns.

@@ -472,6 +472,18 @@ class QuickMenuTests(unittest.TestCase):
             self.api._close_app(force=True, target=(77, 900, "App", 100.0))
         recall.assert_not_called()
 
+    def test_back_to_gamenow_over_a_hidden_app_returns_through_the_controller_loop(self):
+        # The build 39 log ends at the Control Centre's "home": the menu's timer thread
+        # restored GameNow itself while the loop was covering VacuumTube.
+        self.api.hidden = True
+        self.api.web_mode = False
+        with mock.patch.object(self.api, "_close_menu"), \
+                mock.patch.object(self.api, "_restore") as restore, \
+                mock.patch.object(self.api.recall, "request") as recall:
+            self.api._menu_do("home")
+        restore.assert_not_called()
+        recall.assert_called_once_with()
+
     def test_stale_menu_refresh_does_not_erase_the_current_generations_tokens(self):
         self.api.menu_open = True
         self.api._menu_gen = 4
