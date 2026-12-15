@@ -71,9 +71,14 @@ class InputMixin:
             self._apply_pad_actions(actions)
 
         last = time.monotonic()
+        next_arm = 0.0
         while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
+            if now >= next_arm:
+                # If this loop stops for 30 s, every thread's stack goes to the log (a freeze record).
+                next_arm = now + 1.0
+                log.arm_hang_dump()
             frame_veto = False   # a foreground rejected this frame blocks page input for the frame
             pad = controller.read()
             if pad is not None and self.settings["swap_ab"]:
@@ -235,6 +240,7 @@ class InputMixin:
             elif nav_input:
                 self._emit(nav_input)
             time.sleep(INPUT_LOOP_FAST)
+        log.disarm_hang_dump()   # shutting down: a slow exit is not a freeze
         if mapper is not None:
             released = mapper.release()
             if not map_hold:
