@@ -2,6 +2,23 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Mouse pointer hides in GameNow (PR #59)
+
+- Start GameNow with the mouse pointer parked in the middle of the TV: no pointer shows. Nudge the mouse a couple of pixels: it stays hidden. Move it properly: it shows, then hides about 2 s after it stops.
+- With the pointer showing, press any controller button without touching the mouse: the pointer disappears straight away. If it stays until the mouse moves, note that (WebView2 not repainting the cursor).
+- With the pointer hidden, click a tile and scroll a list: the pointer shows and the click and scroll work as before.
+- Quit a game back to GameNow: no pointer. Open the Quick Menu over a running game with the pointer over it: no pointer until the mouse moves; then it shows and hides again after 2 s.
+- Screensaver and dark screen: a click still wakes them as in #45, with nothing launched.
+- Outside GameNow (the desktop, a game, Netflix in mouse mode) the Windows pointer is unchanged.
+
+## Folder tree and Game drive (D-81)
+
+- On the TV with the controller, open Settings → Game drive and press A until it shows the drive your games are on (for example G:). It should list only local drives, not network or DVD drives. Unplug a USB drive you chose: the card says "(not connected)".
+- Utilities → Scan folder: press Up to the folder box, then A. The tree opens with that drive open (or open down to the folder you last scanned). Right opens a folder underneath, Left closes it or goes up, LT/RT page through a long list. A on a folder fills the box and moves to Scan; Scan finds the games as before. Y in the tree and X on the box open the keyboard instead.
+- Add game → Non-Steam game → Scan a folder: the same tree on the folder box. Back from the tree returns to the box without changing it.
+- Check that hidden folders, $Recycle.Bin, System Volume Information and junctions such as Documents and Settings aren't listed, and that a slow or sleeping USB drive doesn't freeze GameNow for more than a few seconds.
+- Read it from the couch at 1080p and 4K, with Larger text, Light and High contrast: indentation, the ▸/▾ markers and the focus ring are clear.
+
 ## Local-program focus / dual-input fix (D-79) and VacuumTube YouTube player (D-80)
 
 - **Local-program dual-input fix (D-79):** Launch VacuumTube (both as a Program shortcut and via Settings → YouTube) and Castlevania Belmont's Curse with the Xbox Elite Series 2 controller on the 65" 4K TV. Confirm GameNow stops receiving D-pad/A/B/LB/RB/View presses while the app is in front, no 1 s nudge loop appears in `gamenow.log`, B inside the app never dismisses GameNow's splash, returning from the app (including first-frame LB/RB/View releases and held sticks/triggers) ignores residual input until neutral, an intervening prompt during launch or deferred exit is never covered or stolen from, a deferred local game exiting into a brief blank foreground or desktop shell restores GameNow cleanly after `BLANK_SETTLE` (1 s) without staying stuck underneath (while an intervening prompt keeps GameNow underneath until the prompt closes or you recall), Quick Menu shows **Switch to** and **Close app** and performs controller-only exit safely without escalating after the window closes, and Steam cold-start plus Edge TV/Web tiles and native file pickers have no regressions.

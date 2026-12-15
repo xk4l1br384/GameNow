@@ -11,7 +11,7 @@ The current GameNow - Obsidian prerelease includes Prism and Media, grouped Util
 3. Complete the next library improvements:
    - Review and playtest the local issue #11 fix for known-unavailable Surprise Me candidates.
    - Scope provider filters with the owner. Existing manual import source labels and the global auto-import switch are already implemented.
-   - Improve folder scanning. Preserve explicit selection and bounds; evaluate multiple remembered roots and deduplication of store and local copies against real library layouts.
+   - Improve folder scanning. Preserve explicit selection and bounds; evaluate multiple remembered roots and deduplication of store and local copies against real library layouts. The controller folder tree and Game drive setting (D-81) are a candidate PR; possible follow-ups: drive labels and free space in the tree, picking an .exe from the same tree for Enter an .exe path, and network shares (owner decision).
 4. Podcast player, first slice (issue #23): candidate PR open for review. Next, after the owner's Windows playtest: decide on the autoplay result, then a Pocket Casts provider (sign-in, Up Next, sync) behind the same contract if the owner still wants it.
 5. Scope Universal Now Playing, then a broader Plex Media Hub. Existing media keys and Plex shelves are the baseline. Decide platform dependencies with the owner before implementation.
 

@@ -574,6 +574,14 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 .picker-folder { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .picker-item.browse .picker-name { color: var(--accent); }
 .picker-empty { text-align: center; color: var(--text-2); }
+/* Folder tree (Scan folder, Add game > Scan a folder): one indent step per folder level */
+.picker-item.tree-row { justify-content: flex-start; align-items: center; gap: var(--s-1);
+  padding-left: calc(var(--s-2) + var(--depth, 0) * var(--s-4)); }
+.tree-twist { flex: none; width: var(--s-3); color: var(--muted); font-size: var(--fs-meta); text-align: center; }
+.picker-item.tree-row.focus .tree-twist { color: var(--accent); }
+.tree-note { flex: none; padding: var(--s-1) var(--s-2) var(--s-1) calc(var(--s-2) + var(--s-3) + var(--s-1) + var(--depth, 0) * var(--s-4));
+  color: var(--muted); font-size: var(--fs-meta); }
+.tree-trail { min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .osk + .modal-hint, .picker-list + .osk { margin-top: var(--s-2); }
 .modal-card.search { align-self: start; margin-top: calc(120 * var(--px)); }
 .search-box svg { width: calc(24 * var(--px)); height: calc(24 * var(--px)); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
