@@ -127,7 +127,7 @@ test('playerEntries marks current mode, reflects pathStatus, and gates auto-dete
   const ready = YT.playerEntries({ player: 'vacuumtube', pathStatus: 'ok', detected: true });
   assert.equal(ready.find((e) => e.id === 'action:youtube-vacuumtube-browse').value, 'VacuumTube.exe ready');
   assert.equal(ready.some((e) => e.id === 'action:youtube-vacuumtube-detect'), false);
-  assert.match(YT.playerNote({ player: 'vacuumtube' }), /Fullscreen/);
+  assert.match(YT.playerNote({ player: 'vacuumtube' }), /already-open windows to fullscreen/);
 });
 
 test('app.js youtubesetup modal navigates, dismisses recovery on Back, and dispatches attempt-scoped browser open', async () => {

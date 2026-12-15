@@ -25,7 +25,7 @@ VK = {
     "enter": 0x0D, "escape": 0x1B, "space": 0x20, "backspace": 0x08, "tab": 0x09,
     "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
     "pageup": 0x21, "pagedown": 0x22,
-    "alt": 0x12, "lwin": 0x5B, "b": 0x42, "d": 0x44, "f4": 0x73,
+    "alt": 0x12, "lwin": 0x5B, "b": 0x42, "d": 0x44, "f4": 0x73, "f11": 0x7A,
     "volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
     "snapshot": 0x2C,
     "media_playpause": 0xB3, "media_next": 0xB0, "media_prev": 0xB1,
@@ -596,6 +596,33 @@ def window_state(hwnd: int) -> str | None:
     if not user32.IsWindowVisible(h):
         return "hidden"
     return "minimized" if user32.IsIconic(h) else "visible"
+
+
+def is_window_fullscreen(hwnd: int) -> bool | None:
+    """True when hwnd covers its monitor without a title bar; None when unknown."""
+    if not IS_WINDOWS or not hwnd:
+        return None
+    try:
+        user32 = _u32()
+        h = wintypes.HWND(hwnd)
+        if not user32.IsWindow(h) or not user32.IsWindowVisible(h):
+            return None
+        if user32.IsIconic(h):
+            return False
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(h, ctypes.byref(rect)):
+            return None
+        ml, mt, mr, mb = monitor_rect(hwnd)
+        if mr <= ml or mb <= mt:
+            return None
+        if rect.left > ml or rect.top > mt or rect.right < mr or rect.bottom < mb:
+            return False
+        style = user32.GetWindowLongW(h, -16)   # GWL_STYLE
+        if style & 0x00C00000 == 0x00C00000:   # WS_CAPTION still present (e.g. maximized)
+            return False
+        return True
+    except Exception:
+        return None
 
 
 def process_started_at(pid: int) -> float | None:

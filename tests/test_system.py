@@ -216,3 +216,54 @@ class OwnPidsTests(unittest.TestCase):
         with mock.patch("psutil.Process", side_effect=RuntimeError("boom")):
             self.assertEqual(system.own_pids(), {system.os.getpid()})
 
+
+class FullscreenDetectionTests(unittest.TestCase):
+    def test_f11_vk_mapped(self):
+        self.assertEqual(system.VK["f11"], 0x7A)
+
+    def test_is_window_fullscreen_states(self):
+        from unittest import mock
+
+        class FakeUser32:
+            def __init__(self, *, is_win=True, visible=True, iconic=False, rect=(0, 0, 1920, 1080), style=0):
+                self.is_win = is_win
+                self.visible = visible
+                self.iconic = iconic
+                self.rect = rect
+                self.style = style
+
+            def IsWindow(self, _h):
+                return 1 if self.is_win else 0
+
+            def IsWindowVisible(self, _h):
+                return 1 if self.visible else 0
+
+            def IsIconic(self, _h):
+                return 1 if self.iconic else 0
+
+            def GetWindowRect(self, _h, rect_ptr):
+                import ctypes
+                r = ctypes.cast(rect_ptr, ctypes.POINTER(system.wintypes.RECT)).contents
+                r.left, r.top, r.right, r.bottom = self.rect
+                return 1
+
+            def GetWindowLongW(self, _h, _idx):
+                return self.style
+
+        with mock.patch.object(system, "IS_WINDOWS", False):
+            self.assertIsNone(system.is_window_fullscreen(123))
+
+        with mock.patch.object(system, "IS_WINDOWS", True), \
+                mock.patch.object(system, "monitor_rect", return_value=(0, 0, 1920, 1080)):
+            with mock.patch.object(system, "_u32", return_value=FakeUser32(rect=(0, 0, 1920, 1080), style=0)):
+                self.assertTrue(system.is_window_fullscreen(123))
+            with mock.patch.object(system, "_u32", return_value=FakeUser32(rect=(100, 100, 1380, 820), style=0)):
+                self.assertFalse(system.is_window_fullscreen(123))
+            with mock.patch.object(system, "_u32", return_value=FakeUser32(rect=(0, 0, 1920, 1080), style=0x00C00000)):
+                self.assertFalse(system.is_window_fullscreen(123))
+            with mock.patch.object(system, "_u32", return_value=FakeUser32(iconic=True)):
+                self.assertFalse(system.is_window_fullscreen(123))
+            with mock.patch.object(system, "_u32", return_value=FakeUser32(visible=False)):
+                self.assertIsNone(system.is_window_fullscreen(123))
+
+

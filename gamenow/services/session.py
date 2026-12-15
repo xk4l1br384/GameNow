@@ -254,6 +254,7 @@ class SessionMixin:
             return {"youtubeSetup": payload, "refresh": False}
         vt_tile = config.Tile(kind=config.PROGRAM, name=tile.name, target=valid_path,
                               color=tile.color, id=tile.id)
+        self._vt_f11_sent = None
         try:
             pids = launcher.running_pids(vt_tile)
             matches = [(h, p) for h, p, _ in system.top_windows() if p in set(pids)] if pids else []
@@ -306,6 +307,32 @@ class SessionMixin:
         if not self._safe_to_raise_local(tile, hwnd, owner_pid, started_at, token=token):
             return
         system.force_foreground(hwnd)
+        self._ensure_vacuumtube_fullscreen(tile, hwnd, owner_pid, token=token)
+
+    def _ensure_vacuumtube_fullscreen(
+        self, tile: config.Tile | None, hwnd: int, owner_pid: int, *, token: int | None = None
+    ) -> bool:
+        """Enter fullscreen on a verified foreground VacuumTube window when still windowed."""
+        if self._shutdown.is_set() or not self._is_vacuumtube_tile(tile) or not hwnd or not owner_pid:
+            return False
+        if token is not None and self._launch_token != token:
+            return False
+        if getattr(self, "_vt_f11_sent", None) == (hwnd, owner_pid):
+            return False
+        if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
+            return False
+        try:
+            fg_hwnd, fg_pid, _ = system.foreground()
+        except Exception:   # noqa: BLE001
+            return False
+        if (fg_hwnd, fg_pid) != (hwnd, owner_pid):
+            return False
+        if system.is_window_fullscreen(hwnd) is not False:
+            return False
+        self._vt_f11_sent = (hwnd, owner_pid)
+        system.tap("f11")
+        log.write("youtube: sent F11 to enter fullscreen")
+        return True
 
     def _vacuumtube_early_failure(self, tile: config.Tile, reason: str) -> None:
         in_front = self._gamenow_in_front()
@@ -1036,6 +1063,7 @@ class SessionMixin:
             # Steam games use it for the faster return on a verified exit (Stage B).
             game_started_at=system.process_started_at(pid))
         if self._is_vacuumtube_tile(tile) and tile.target:
+            self._ensure_vacuumtube_fullscreen(tile, hwnd, pid)
             cover = self._cover
             prev_first = getattr(self.watch, "_first_seen", None) if self.watch is not None else None
 
@@ -1231,6 +1259,7 @@ class SessionMixin:
 
     def _end_splash(self) -> None:
         self.launching = None
+        self._vt_f11_sent = None
         self._reset_steam_splash_order()
         self._run_js("window.gn && window.gn.splash(null)")
 
@@ -1446,6 +1475,7 @@ class SessionMixin:
         self.watch = None
         self.launching = None
         self.active_tile = None
+        self._vt_f11_sent = None
         self._clear_youtube_recovery()
         self._reset_steam_splash_order()
         if self.window is not None:

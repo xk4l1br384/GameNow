@@ -897,6 +897,82 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
         self.api._upd_track_game(vt_tile, seen=True)
         self.assertEqual(len(self.api._upd_games), 2)
 
+    def test_warm_windowed_vacuumtube_enters_fullscreen_once_and_skips_when_already_fullscreen(self):
+        vt_tile = config.Tile(config.PROGRAM, "YouTube", str(self.exe), id="stock-youtube")
+        self.api.launching = vt_tile
+        self.api.active_tile = vt_tile
+        self.api._launch_token = 1
+        self.api._vt_f11_sent = None
+
+        with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "force_foreground") as fg_force, \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn, \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(system, "process_started_at", return_value=10.0), \
+                mock.patch.object(launcher, "vacuumtube_cover_probe", return_value=lambda: True):
+            self.api._focus_running_local(1, vt_tile, 88, 200, 10.0)
+            fg_force.assert_called_once_with(88)
+            tap_fn.assert_called_once_with("f11")
+            # Subsequent _cover_game must not toggle F11 a second time.
+            self.api._cover_game(vt_tile, 88, 200, 5.0)
+            tap_fn.assert_called_once_with("f11")
+
+        # Already fullscreen: never sends F11.
+        self.api.launching = vt_tile
+        self.api._launch_token = 2
+        self.api._vt_f11_sent = None
+        with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "force_foreground"), \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=True), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.api._focus_running_local(2, vt_tile, 88, 200, 10.0)
+            tap_fn.assert_not_called()
+
+    def test_vacuumtube_f11_skipped_when_prompt_owns_foreground_and_sent_on_cold_windowed_cover(self):
+        vt_tile = config.Tile(config.PROGRAM, "YouTube", str(self.exe), id="stock-youtube")
+        self.api.launching = vt_tile
+        self.api._launch_token = 3
+        self.api._vt_f11_sent = None
+
+        # Another window (e.g. Windows/Steam prompt) owns foreground: never send F11.
+        with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "force_foreground"), \
+                mock.patch.object(system, "foreground", return_value=(999, 444, "Windows Prompt")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.api._focus_running_local(3, vt_tile, 88, 200, 10.0)
+            tap_fn.assert_not_called()
+
+        # Cold launch whose confirmed window is still windowed gets F11 once in _cover_game.
+        with mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn, \
+                mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
+                mock.patch.object(system, "process_started_at", return_value=10.0), \
+                mock.patch.object(launcher, "vacuumtube_cover_probe", return_value=lambda: True):
+            self.api._cover_game(vt_tile, 88, 200, 6.0)
+            tap_fn.assert_called_once_with("f11")
+
+    def test_single_youtube_stock_tile_and_branded_icon(self):
+        import struct
+        yt_stocks = [s for s in stock.STOCK if "youtube" in s.id or "youtube" in s.name.lower()]
+        self.assertEqual([s.id for s in yt_stocks], ["stock-ytmusic", "stock-youtube"])
+        self.assertEqual(stock.BY_ID["stock-youtube"].name, "YouTube")
+        self.assertEqual(stock.BY_ID["stock-youtube"].category, "video")
+        icon = stock.icon_file("stock-youtube")
+        self.assertIsNotNone(icon)
+        hdr = icon.read_bytes()[:24]
+        self.assertEqual(hdr[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", hdr[16:24]), (512, 512))
+
+
 
 if __name__ == "__main__":
     unittest.main()
