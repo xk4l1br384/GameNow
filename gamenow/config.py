@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import preview_mode
+from .folders import drive_letter as _drive_letter
 
 APP_DIR = preview_mode.app_dir()
 CONFIG_PATH = APP_DIR / "config.json"
@@ -154,6 +155,7 @@ def tiles_from(data) -> list[Tile]:
 DEFAULT_SETTINGS = {
     "tile_size": "large", "theme": "obsidian", "hidden_stock": [],
     "hidden_games": [], "game_scan_folder": "", "auto_import_games": True,
+    "game_drive": "",          # drive letter ("G:") the folder tree opens on; "" = show every drive
     "theme_v2": True,          # set once the Obsidian redesign's theme migration has run
     "accent": "prism", "glow": "balanced", "bg_intensity": "normal", "art_fit": "fill",
     "dynamic_bg": True,        # the background follows the selected item's art and colour
@@ -219,6 +221,7 @@ def settings_from(data) -> dict:
         settings["hidden_games"] = [h for h in hidden_games if isinstance(h, str)]
     if isinstance(stored.get("game_scan_folder"), str):
         settings["game_scan_folder"] = stored["game_scan_folder"]
+    settings["game_drive"] = _drive_letter(stored.get("game_drive"))
     buttons = stored.get("menu_buttons")
     if isinstance(buttons, int) and not isinstance(buttons, bool) and 0 < buttons <= 0xFFFF:
         settings["menu_buttons"] = buttons

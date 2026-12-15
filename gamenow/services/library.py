@@ -56,6 +56,7 @@ class LibraryMixin:
             "podcasts": self._podcast_shelf(),
             "tileSize": self.settings["tile_size"],
             "gameScanFolder": self.settings["game_scan_folder"],
+            "gameDrive": self.settings["game_drive"],
             "theme": self.settings["theme"],
             "preview": preview_mode.ENABLED,
             "build": buildmeta.describe(),

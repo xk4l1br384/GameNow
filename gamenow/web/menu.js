@@ -6,6 +6,7 @@
   const host = document.getElementById('prism-hud');
   if (!host) return;
   const inline = host.dataset.inline === 'yes';
+  const cursorGuard = !inline && window.GN_CURSOR ? window.GN_CURSOR.attach(document) : null;
   const $ = id => host.querySelector('[data-part="' + id + '"]');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -375,6 +376,7 @@
 
   function onInput(name) {
     if (!active) return;
+    if (cursorGuard) cursorGuard.onControllerInput();
     if (inline && window.gn && window.gn.menuActivity) window.gn.menuActivity();
     if (name === 'menu') return act('dismiss');
     if (opening) { if (name === 'b') act('dismiss'); return; }
@@ -501,6 +503,7 @@
   }
   function open() {
     if (active) return;
+    if (cursorGuard) cursorGuard.onRestore();
     previousFocus=inline ? document.activeElement : null;
     active=true; host.hidden=false;
     host.tabIndex=-1; host.focus({preventScroll:true});

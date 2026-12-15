@@ -153,6 +153,11 @@ class CardsMixin:
              "subtitle": "On" if self.settings["auto_import_games"] else "Off", "kicker": "Setting",
              "glyph": "+", "description": "Add newly detected Steam, Epic and GOG games when the library refreshes.",
              "color": "#1a9fff"},
+            {"id": "action:gamedrive", "kind": "action", "name": "Game drive",
+             "subtitle": self._game_drive_subtitle(), "kicker": "Setting", "glyph": "\u26C1",
+             "description": "The drive folder lists open on when you scan a folder or add a "
+                            "non-Steam game. Press A for the next drive.",
+             "color": "#2de2a6"},
             {"id": "action:sgdb", "kind": "action", "name": "SteamGridDB",
              "subtitle": "Key saved" if griddb.read_key() else "Not set up",
              "kicker": "Setting", "glyph": "SG",

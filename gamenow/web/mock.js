@@ -233,10 +233,33 @@
     refresh: false,
     ...(extra || {}),
   });
+  // Folder tree sample (services/folderpick.py): every folder holds a few more.
+  const mockTree = {
+    paths: [],
+    add(path, name, parent) { this.paths.push(path); return { id: this.paths.length - 1, name, parent }; },
+    open() {
+      this.paths = [];
+      const roots = ['C:', 'D:', 'G:'].map((d) => this.add(d + '\\', d, -1));
+      const kids = this.list(2).nodes;
+      roots[2].open = true; roots[2].loaded = true;
+      return { token: 'sample', nodes: roots.concat(kids), focus: 2 };
+    },
+    list(id) {
+      const base = this.paths[id] || 'G:\\';
+      const names = base.length < 4 ? ['Games', 'Emulators', 'Installers'] : ['Castlevania', 'Hades', 'Hollow Knight', 'Stardew Valley'];
+      return { token: 'sample', parent: id, more: false,
+        nodes: base.split('\\').length > 3 ? [] : names.map((n) => this.add(base.replace(/\\$/, '') + '\\' + n, n, id)) };
+    },
+    path(id) { return this.paths[id] || ''; },
+  };
   window.pywebview = {
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:folders-open') return ok({ refresh: false, folders: mockTree.open() });
+        if (id.startsWith('action:folders-list:')) return ok({ refresh: false, folders: mockTree.list(Number(id.split(':').pop())) });
+        if (id.startsWith('action:folders-pick:')) return ok({ refresh: false, path: mockTree.path(Number(id.split(':').pop())) });
+        if (id === 'action:gamedrive') return ok({ message: 'Folder lists open on G:' });
         if (id === 'action:youtubetv') return ok(ytPayload());
         if (id.startsWith('action:youtube-player:')) {
           const mode = id.slice('action:youtube-player:'.length);
