@@ -2,6 +2,15 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Mouse pointer hides in GameNow (PR #59)
+
+- Start GameNow with the mouse pointer parked in the middle of the TV: no pointer shows. Nudge the mouse a couple of pixels: it stays hidden. Move it properly: it shows, then hides about 2 s after it stops.
+- With the pointer showing, press any controller button without touching the mouse: the pointer disappears straight away. If it stays until the mouse moves, note that (WebView2 not repainting the cursor).
+- With the pointer hidden, click a tile and scroll a list: the pointer shows and the click and scroll work as before.
+- Quit a game back to GameNow: no pointer. Open the Quick Menu over a running game with the pointer over it: no pointer until the mouse moves; then it shows and hides again after 2 s.
+- Screensaver and dark screen: a click still wakes them as in #45, with nothing launched.
+- Outside GameNow (the desktop, a game, Netflix in mouse mode) the Windows pointer is unchanged.
+
 ## Folder tree and Game drive (D-81)
 
 - On the TV with the controller, open Settings → Game drive and press A until it shows the drive your games are on (for example G:). It should list only local drives, not network or DVD drives. Unplug a USB drive you chose: the card says "(not connected)".

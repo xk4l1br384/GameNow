@@ -23,4 +23,5 @@
 [data-glow="soft"]:not([data-contrast="high"]){--prism-halo:0 0 0 1px color-mix(in srgb,var(--prism-violet) 45%,transparent),0 0 8px color-mix(in srgb,var(--prism-cyan) 23%,transparent);}
 [data-glow="vivid"]:not([data-contrast="high"]){--prism-halo:0 0 0 2px color-mix(in srgb,var(--prism-violet) 80%,transparent),0 0 18px color-mix(in srgb,var(--prism-cyan) 55%,transparent),0 0 28px color-mix(in srgb,var(--prism-magenta) 30%,transparent);}
 [data-glow="off"]:not([data-contrast="high"]){--prism-halo:0 0 0 0 transparent;}
+html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 

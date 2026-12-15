@@ -279,6 +279,7 @@
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
     if (coveredName) return;   // behind a game: nothing on this page may act
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput();
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     handle(name);
   }
@@ -506,6 +507,7 @@
     return true;
   }
   setInterval(refreshStatus, 30000);
+  const cursorGuard = window.GN_CURSOR ? window.GN_CURSOR.attach(document) : null;
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 
   // A deliberate click on the screensaver or the dark screen wakes GameNow and does nothing
@@ -1632,6 +1634,7 @@
 
   // Back from an app: reload, then select the tile it was started from.
   function restored(id) {
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onRestore();
     if (modal && modal.kind === 'youtubesetup') {
       modal = null;
       $('modal').classList.add('hidden');
@@ -3338,7 +3341,7 @@
     remoteLaunch,
     padPresence,
     podcast: (cmd, arg) => podCommand(cmd, arg),
-    menuActivity: () => { wake(); },
+    menuActivity: () => { wake(); if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
       if (!['wifi','bluetooth','captures'].includes(name)) return;
