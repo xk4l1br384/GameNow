@@ -7,6 +7,7 @@ files or runs anything.
 from __future__ import annotations
 
 import ntpath
+import posixpath
 import os
 import re
 import time
@@ -112,10 +113,10 @@ def chain(path: str, roots: list[str]) -> list[str]:
     text = path.strip()
     if drive_letter(text) and len(text) == 2:
         text += "\\"   # "G:" means the drive's root here
-    norm = ntpath.normpath(text) if ":" in text or "\\" in text else os.path.normpath(text)
+    norm = ntpath.normpath(text) if ":" in text or "\\" in text else posixpath.normpath(text)
     for root in roots:
         windows = ":" in root
-        mod = ntpath if windows else os.path
+        mod = ntpath if windows else posixpath
         base = mod.normpath(root)
         prefix = base if base.endswith(("\\", "/")) else base + ("\\" if windows else "/")
         same = mod.normcase(norm) == mod.normcase(base)
