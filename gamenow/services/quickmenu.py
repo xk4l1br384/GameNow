@@ -686,8 +686,7 @@ class QuickMenuMixin:
             if self._is_shutting_down():
                 return
             system.kill_tree(pid, started_at=started_at)
-            if self.hidden and not self._is_shutting_down():
-                self._restore()
+            self._request_return_after_close()
             return
         if self._is_shutting_down():
             return
@@ -719,8 +718,17 @@ class QuickMenuMixin:
             system.kill_tree(pid, started_at=started_at)
         else:
             log.write(f"menu: app window (pid {pid}) closed or target no longer verified")
+        self._request_return_after_close()
+
+    def _request_return_after_close(self) -> None:
+        """Bring GameNow back after the menu closed an app, from the controller loop only.
+
+        The close runs on its own thread. Restoring from here raced the controller loop,
+        which also returns when it sees the app end (the covered VacuumTube case): two
+        threads then moved, raised and scripted the same window at once. Recall is the
+        loop's own signal (as Home uses), so the return happens once, in order."""
         if self.hidden and not self._is_shutting_down():
-            self._restore()
+            self.recall.request()
 
     def _wifi(self) -> dict:
         """Network name and signal, checked less often than the rest (it runs netsh)."""

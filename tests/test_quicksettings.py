@@ -439,6 +439,39 @@ class QuickMenuTests(unittest.TestCase):
         close.assert_called_once_with(77)
         kill.assert_not_called()
 
+    def test_closed_app_returns_through_the_controller_loop_not_the_close_thread(self):
+        # The close thread must not restore GameNow itself: the controller loop also returns
+        # when it sees the app end (a covered VacuumTube), and two threads moving and
+        # scripting the same window at once is the freeze seen on build 39.
+        self.api.hidden = True
+        with self._close_patches(pid_matches={"side_effect": [True, False]}), \
+                mock.patch.object(system, "close_window"), \
+                mock.patch.object(system, "kill_tree"), \
+                mock.patch.object(self.api, "_restore") as restore, \
+                mock.patch.object(self.api.recall, "request") as recall:
+            self.api._close_app(force=False, target=(77, 900, "App", 100.0))
+        restore.assert_not_called()
+        recall.assert_called_once_with()
+
+    def test_force_closed_app_returns_through_the_controller_loop(self):
+        self.api.hidden = True
+        with self._close_patches(pid_matches={"return_value": True}), \
+                mock.patch.object(system, "kill_tree") as kill, \
+                mock.patch.object(self.api, "_restore") as restore, \
+                mock.patch.object(self.api.recall, "request") as recall:
+            self.api._close_app(force=True, target=(77, 900, "App", 100.0))
+        kill.assert_called_once_with(900, started_at=100.0)
+        restore.assert_not_called()
+        recall.assert_called_once_with()
+
+    def test_close_asks_for_no_return_when_gamenow_is_already_in_front(self):
+        self.api.hidden = False
+        with self._close_patches(pid_matches={"return_value": True}), \
+                mock.patch.object(system, "kill_tree"), \
+                mock.patch.object(self.api.recall, "request") as recall:
+            self.api._close_app(force=True, target=(77, 900, "App", 100.0))
+        recall.assert_not_called()
+
     def test_stale_menu_refresh_does_not_erase_the_current_generations_tokens(self):
         self.api.menu_open = True
         self.api._menu_gen = 4

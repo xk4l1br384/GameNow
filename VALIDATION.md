@@ -2,6 +2,13 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Control Centre Close returns to GameNow once (freeze on build 39)
+
+- Open VacuumTube from the YouTube tile. Open the Control Centre over it and choose **Close VacuumTube**: VacuumTube closes, GameNow comes back on the YouTube tile within about 5 s, and the controller still moves around Home.
+- Repeat with VacuumTube in a window (not full screen), and once with **Force close**.
+- Do the same over a non-Steam game and a Steam game: one return each, no freeze.
+- In `%APPDATA%\GameNow\gamenow.log`, each close shows one `menu:` close line and no `Timeout` block. A `Timeout (0:00:30)!` block followed by thread stacks means the controller loop froze: save the log.
+
 ## Mouse pointer hides in GameNow (PR #59)
 
 - Start GameNow with the mouse pointer parked in the middle of the TV: no pointer shows. Nudge the mouse a couple of pixels: it stays hidden. Move it properly: it shows, then hides about 2 s after it stops.
