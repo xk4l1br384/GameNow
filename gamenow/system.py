@@ -434,8 +434,8 @@ def kill_tree(pid: int, *, started_at: float | None = None) -> bool:
     return True
 
 
-def windows_of(pid: int) -> list[int]:
-    """Visible top-level windows that belong to a process."""
+def windows_of(pid: int, *, include_hidden: bool = False) -> list[int]:
+    """Visible (or, with include_hidden, all) top-level windows that belong to a process."""
     if not IS_WINDOWS:
         return []
     user32 = _u32()
@@ -445,7 +445,7 @@ def windows_of(pid: int) -> list[int]:
     def _cb(hwnd, _lparam):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd):
+        if owner.value == pid and (include_hidden or user32.IsWindowVisible(hwnd)):
             found.append(int(hwnd))
         return True
 
@@ -677,6 +677,21 @@ def top_of_screen(own: int) -> bool | None:
             return h == own
         hwnd = user32.GetWindow(hwnd, 2)                                      # GW_HWNDNEXT
     return None
+
+
+def set_topmost(hwnd: int, topmost: bool) -> bool:
+    """Make a window always-on-top or not without waiting for the thread that owns it.
+
+    SWP_ASYNCWINDOWPOS posts the change to the window's own thread. GameNow's window
+    belongs to the WinForms thread, and setting pywebview's `on_top` from a worker
+    thread sets WinForms' TopMost there, which waits for the WinForms thread while
+    holding Python's lock: if that thread is waiting for Python at the same moment,
+    both stop for good (the freeze on Preview build 39)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    flags = 0x0001 | 0x0002 | 0x0010 | 0x4000   # NOSIZE | NOMOVE | NOACTIVATE | ASYNCWINDOWPOS
+    after = wintypes.HWND(-1 if topmost else -2)  # HWND_TOPMOST / HWND_NOTOPMOST
+    return bool(_u32().SetWindowPos(wintypes.HWND(hwnd), after, 0, 0, 0, 0, flags))
 
 
 def allow_any_foreground() -> None:

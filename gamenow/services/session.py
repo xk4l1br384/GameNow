@@ -376,7 +376,7 @@ class SessionMixin:
         if (tile.kind == config.STEAM or self._covers_local(tile)) and self.window is not None and self.window.on_top:
             # Leave GameNow visible behind the game and its dialogs. This changes
             # only our own z-order, not Windows Explorer, taskbar or other apps.
-            self.window.on_top = False
+            self._set_on_top(False)
             self._steam_splash_lowered = True
 
     @staticmethod
@@ -672,7 +672,7 @@ class SessionMixin:
         if self._steam_splash_lowered:
             self._steam_splash_lowered = False
             if self.window is not None:
-                self.window.on_top = True
+                self._set_on_top(True)
 
     def _enter_running(self, hwnd: int) -> None:
         self._hide()
@@ -1055,7 +1055,7 @@ class SessionMixin:
             )
         self.hidden = True   # in-game routing (quick menu, controller modes) is unchanged
         if self.window is not None and self.window.on_top:
-            self.window.on_top = False   # normally already lowered by the launch screen
+            self._set_on_top(False)   # normally already lowered by the launch screen
             self._steam_splash_lowered = True
         log.write(f"launch: {'Steam game' if tile.kind == config.STEAM else 'game'} in front; GameNow stays behind it")
         self._run_js("window.gn && window.gn.splash(null); "
@@ -1468,6 +1468,26 @@ class SessionMixin:
             if self._start_threads:
                 self._sync_installed_games()
         threading.Thread(target=refresh_library, daemon=True).start()
+
+    def _set_on_top(self, on_top: bool) -> None:
+        """Raise or lower GameNow's always-on-top state from any thread without waiting
+        for the window's own thread (see system.set_topmost). pywebview's record of the
+        state is kept in step, since `window.on_top` is read back elsewhere."""
+        window = self.window
+        if window is None:
+            return
+        hwnd = 0
+        if system.IS_WINDOWS:
+            # Hidden too: the launcher is often lowered or raised while hidden behind a game.
+            hwnd = next((h for h in system.windows_of(os.getpid(), include_hidden=True)
+                         if system.window_title(h) == LAUNCHER_TITLE), 0)
+        if hwnd and system.set_topmost(hwnd, on_top):
+            try:
+                window._Window__on_top = on_top   # pywebview's own field, without its blocking setter
+            except Exception:   # noqa: BLE001
+                pass
+            return
+        window.on_top = on_top   # off Windows, or no handle yet: pywebview's own setter
 
     def _hwnd(self, title: str) -> int:
         """Native handle of one of GameNow's own windows, by title."""
