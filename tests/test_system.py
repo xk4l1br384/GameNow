@@ -222,7 +222,19 @@ class FullscreenDetectionTests(unittest.TestCase):
         self.assertEqual(system.VK["f11"], 0x7A)
 
     def test_is_window_fullscreen_states(self):
+        import ctypes
+        from types import SimpleNamespace
         from unittest import mock
+
+        class _FakeRect(ctypes.Structure):
+            _fields_ = [
+                ("left", ctypes.c_long),
+                ("top", ctypes.c_long),
+                ("right", ctypes.c_long),
+                ("bottom", ctypes.c_long),
+            ]
+
+        fake_wintypes = system.wintypes or SimpleNamespace(HWND=ctypes.c_void_p, RECT=_FakeRect)
 
         class FakeUser32:
             def __init__(self, *, is_win=True, visible=True, iconic=False, rect=(0, 0, 1920, 1080), style=0):
@@ -242,8 +254,7 @@ class FullscreenDetectionTests(unittest.TestCase):
                 return 1 if self.iconic else 0
 
             def GetWindowRect(self, _h, rect_ptr):
-                import ctypes
-                r = ctypes.cast(rect_ptr, ctypes.POINTER(system.wintypes.RECT)).contents
+                r = ctypes.cast(rect_ptr, ctypes.POINTER(fake_wintypes.RECT)).contents
                 r.left, r.top, r.right, r.bottom = self.rect
                 return 1
 
@@ -253,7 +264,8 @@ class FullscreenDetectionTests(unittest.TestCase):
         with mock.patch.object(system, "IS_WINDOWS", False):
             self.assertIsNone(system.is_window_fullscreen(123))
 
-        with mock.patch.object(system, "IS_WINDOWS", True), \
+        with mock.patch.object(system, "wintypes", fake_wintypes), \
+                mock.patch.object(system, "IS_WINDOWS", True), \
                 mock.patch.object(system, "monitor_rect", return_value=(0, 0, 1920, 1080)):
             with mock.patch.object(system, "_u32", return_value=FakeUser32(rect=(0, 0, 1920, 1080), style=0)):
                 self.assertTrue(system.is_window_fullscreen(123))

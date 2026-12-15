@@ -897,80 +897,204 @@ class VacuumTubeSessionEdgeTests(unittest.TestCase):
         self.api._upd_track_game(vt_tile, seen=True)
         self.assertEqual(len(self.api._upd_games), 2)
 
-    def test_warm_windowed_vacuumtube_enters_fullscreen_once_and_skips_when_already_fullscreen(self):
+    def _fake_timer_factory(self, scheduled: list):
+        class FakeTimer:
+            def __init__(self, interval, fn, args=()):
+                self.interval = interval
+                self.fn = fn
+                self.args = args
+                self.daemon = False
+                self.started = False
+                self.cancelled = False
+                scheduled.append(self)
+
+            def start(self):
+                self.started = True
+
+            def cancel(self):
+                self.cancelled = True
+
+            def fire(self):
+                if not self.cancelled:
+                    return self.fn(*self.args)
+                return None
+
+        return FakeTimer
+
+    def test_warm_windowed_vacuumtube_confirms_twice_logs_result_and_never_toggles_twice(self):
+        from gamenow.services import session as session_mod
+
         vt_tile = config.Tile(config.PROGRAM, "YouTube", str(self.exe), id="stock-youtube")
         self.api.launching = vt_tile
         self.api.active_tile = vt_tile
         self.api._launch_token = 1
-        self.api._vt_f11_sent = None
+        self.api._reset_vt_f11()
+        timers = []
+        logs = []
 
         with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
+                mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(session_mod.log, "write", side_effect=logs.append), \
                 mock.patch.object(system, "IS_WINDOWS", False), \
                 mock.patch.object(system, "force_foreground") as fg_force, \
                 mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
-                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "is_window_fullscreen", side_effect=[False, False, False, True]), \
                 mock.patch.object(system, "tap") as tap_fn, \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "process_started_at", return_value=10.0), \
                 mock.patch.object(launcher, "vacuumtube_cover_probe", return_value=lambda: True):
             self.api._focus_running_local(1, vt_tile, 88, 200, 10.0)
             fg_force.assert_called_once_with(88)
-            tap_fn.assert_called_once_with("f11")
-            # Subsequent _cover_game must not toggle F11 a second time.
+            # First windowed read schedules confirm timer; no F11 yet.
+            tap_fn.assert_not_called()
+            self.assertEqual(len(timers), 1)
+            self.assertEqual(timers[0].interval, session_mod.VT_F11_CONFIRM_DELAY)
+            self.assertTrue(timers[0].started)
+            # Subsequent _cover_game while confirm timer is pending does not schedule a duplicate timer.
             self.api._cover_game(vt_tile, 88, 200, 5.0)
+            self.assertEqual(len(timers), 1)
+            tap_fn.assert_not_called()
+            # Second windowed read sends F11 once and schedules post-F11 verify check.
+            self.assertTrue(timers[0].fire())
             tap_fn.assert_called_once_with("f11")
+            self.assertEqual(len(timers), 2)
+            self.assertEqual(timers[1].interval, session_mod.VT_F11_VERIFY_DELAY)
+            # Post-F11 verify logs "yes" and never sends a second F11.
+            self.assertEqual(timers[1].fire(), "yes")
+            tap_fn.assert_called_once_with("f11")
+            self.assertIn("youtube: sent F11 to enter fullscreen", logs)
+            self.assertIn("youtube: fullscreen after F11: yes", logs)
 
-        # Already fullscreen: never sends F11.
+        # Even if post-F11 check still sees windowed ("no"), never send a second F11.
         self.api.launching = vt_tile
+        self.api.active_tile = vt_tile
         self.api._launch_token = 2
-        self.api._vt_f11_sent = None
+        self.api._reset_vt_f11()
+        timers.clear()
+        logs.clear()
+        with mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(session_mod.log, "write", side_effect=logs.append), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", side_effect=[False, False, False]), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.assertTrue(self.api._ensure_vacuumtube_fullscreen(vt_tile, 88, 200, token=2))
+            self.assertTrue(timers[0].fire())
+            self.assertEqual(timers[1].fire(), "no")
+            tap_fn.assert_called_once_with("f11")
+            self.assertIn("youtube: fullscreen after F11: no", logs)
+
+        # Already fullscreen on first read: no timer, no F11.
+        self.api.launching = vt_tile
+        self.api.active_tile = vt_tile
+        self.api._launch_token = 3
+        self.api._reset_vt_f11()
+        timers.clear()
         with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
+                mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
                 mock.patch.object(system, "IS_WINDOWS", False), \
                 mock.patch.object(system, "force_foreground"), \
                 mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
                 mock.patch.object(system, "is_window_fullscreen", return_value=True), \
                 mock.patch.object(system, "tap") as tap_fn:
-            self.api._focus_running_local(2, vt_tile, 88, 200, 10.0)
-            tap_fn.assert_not_called()
-
-    def test_vacuumtube_f11_skipped_when_prompt_owns_foreground_and_sent_on_cold_windowed_cover(self):
-        vt_tile = config.Tile(config.PROGRAM, "YouTube", str(self.exe), id="stock-youtube")
-        self.api.launching = vt_tile
-        self.api._launch_token = 3
-        self.api._vt_f11_sent = None
-
-        # Another window (e.g. Windows/Steam prompt) owns foreground: never send F11.
-        with mock.patch.object(self.api, "_safe_to_raise_local", return_value=True), \
-                mock.patch.object(system, "IS_WINDOWS", False), \
-                mock.patch.object(system, "force_foreground"), \
-                mock.patch.object(system, "foreground", return_value=(999, 444, "Windows Prompt")), \
-                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
-                mock.patch.object(system, "tap") as tap_fn:
             self.api._focus_running_local(3, vt_tile, 88, 200, 10.0)
+            self.assertEqual(timers, [])
             tap_fn.assert_not_called()
 
-        # Cold launch whose confirmed window is still windowed gets F11 once in _cover_game.
-        with mock.patch.object(system, "IS_WINDOWS", False), \
+    def test_cold_fullscreen_transition_prompt_and_cancel_skip_f11(self):
+        from gamenow.services import session as session_mod
+
+        vt_tile = config.Tile(config.PROGRAM, "YouTube", str(self.exe), id="stock-youtube")
+        timers = []
+
+        # Cold launch transitioning into fullscreen: first read False, second read True -> NO F11.
+        self.api.launching = vt_tile
+        self.api.active_tile = vt_tile
+        self.api._launch_token = 4
+        self.api._reset_vt_f11()
+        with mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
                 mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
-                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "is_window_fullscreen", side_effect=[False, True]), \
                 mock.patch.object(system, "tap") as tap_fn, \
                 mock.patch.object(system, "top_windows", return_value=[(88, 200, "YouTube")]), \
                 mock.patch.object(system, "process_started_at", return_value=10.0), \
                 mock.patch.object(launcher, "vacuumtube_cover_probe", return_value=lambda: True):
             self.api._cover_game(vt_tile, 88, 200, 6.0)
-            tap_fn.assert_called_once_with("f11")
+            self.assertEqual(len(timers), 1)
+            self.assertFalse(timers[0].fire())
+            tap_fn.assert_not_called()
+
+        # Prompt takes foreground before second read -> NO F11.
+        self.api.launching = vt_tile
+        self.api.active_tile = vt_tile
+        self.api._launch_token = 5
+        self.api._reset_vt_f11()
+        timers.clear()
+        with mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(
+                    system,
+                    "foreground",
+                    side_effect=[(88, 200, "YouTube"), (999, 444, "Windows Prompt")],
+                ), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.assertTrue(self.api._ensure_vacuumtube_fullscreen(vt_tile, 88, 200, token=5))
+            self.assertFalse(timers[0].fire())
+            tap_fn.assert_not_called()
+
+        # Launch token changed or shutdown before second read -> NO F11.
+        self.api.active_tile = vt_tile
+        self.api._launch_token = 6
+        self.api._reset_vt_f11()
+        timers.clear()
+        with mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.assertTrue(self.api._ensure_vacuumtube_fullscreen(vt_tile, 88, 200, token=6))
+            self.api._launch_token = 7
+            self.assertFalse(timers[0].fire())
+            tap_fn.assert_not_called()
+
+        # Non-stock Program tile named VacuumTube.exe is out of scope (YouTube tile only).
+        custom_tile = config.Tile(config.PROGRAM, "VacuumTube", str(self.exe), id="prog-custom-vt")
+        self.api.active_tile = custom_tile
+        self.api._launch_token = 8
+        self.api._reset_vt_f11()
+        timers.clear()
+        with mock.patch.object(session_mod.threading, "Timer", self._fake_timer_factory(timers)), \
+                mock.patch.object(system, "IS_WINDOWS", False), \
+                mock.patch.object(system, "foreground", return_value=(88, 200, "YouTube")), \
+                mock.patch.object(system, "is_window_fullscreen", return_value=False), \
+                mock.patch.object(system, "tap") as tap_fn:
+            self.assertFalse(self.api._ensure_vacuumtube_fullscreen(custom_tile, 88, 200, token=8))
+            self.assertEqual(timers, [])
+            tap_fn.assert_not_called()
 
     def test_single_youtube_stock_tile_and_branded_icon(self):
         import struct
+        import zlib
         yt_stocks = [s for s in stock.STOCK if "youtube" in s.id or "youtube" in s.name.lower()]
         self.assertEqual([s.id for s in yt_stocks], ["stock-ytmusic", "stock-youtube"])
         self.assertEqual(stock.BY_ID["stock-youtube"].name, "YouTube")
         self.assertEqual(stock.BY_ID["stock-youtube"].category, "video")
         icon = stock.icon_file("stock-youtube")
         self.assertIsNotNone(icon)
-        hdr = icon.read_bytes()[:24]
-        self.assertEqual(hdr[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(struct.unpack(">II", hdr[16:24]), (512, 512))
+        raw_png = icon.read_bytes()
+        self.assertEqual(raw_png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", raw_png[16:24]), (512, 512))
+        # Verify background matches Obsidian dark tile (#0b0b0b), not pure black (#000000).
+        idx, idat = 8, bytearray()
+        while idx < len(raw_png):
+            ln, tp = struct.unpack(">I4s", raw_png[idx:idx + 8])
+            if tp == b"IDAT":
+                idat.extend(raw_png[idx + 8:idx + 8 + ln])
+            idx += 12 + ln
+        pixels = zlib.decompress(bytes(idat))
+        self.assertEqual(tuple(pixels[1:4]), (11, 11, 11))
 
 
 

@@ -118,6 +118,11 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._youtube_recovery: tuple[int, str] | None = None   # (attempt, origin_id) for browser fallback
         self._youtube_attempt: int = 0
         self._launch_token: int = 0
+        self._vt_f11_lock = threading.Lock()
+        self._vt_f11_pending: tuple[int, int, int] | None = None
+        self._vt_f11_sent: tuple[int, int] | None = None
+        self._vt_f11_timer: threading.Timer | None = None
+        self._vt_f11_verify_timer: threading.Timer | None = None
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False
@@ -152,6 +157,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def on_launcher_closing(self) -> None:
         """Stop input, new window creation, and any pending menu close before the main window is destroyed."""
         self._shutdown.set()
+        self._reset_vt_f11()
         self._retire_menu_generation()
 
     def _close_auxiliary_windows(self) -> None:

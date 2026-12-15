@@ -61,7 +61,7 @@
 
   function playerNote(info) {
     if (info && info.player === 'vacuumtube') {
-      return 'GameNow opens VacuumTube fullscreen and switches already-open windows to fullscreen.';
+      return 'GameNow opens VacuumTube fullscreen from the YouTube tile and switches already-open windows to fullscreen. Also turn on Fullscreen inside VacuumTube settings as a fallback, and you can hide any duplicate VacuumTube Program tile.';
     }
     return 'TV interface opens YouTube’s big-screen layout in Edge; Website opens regular YouTube in GameNow’s website window.';
   }

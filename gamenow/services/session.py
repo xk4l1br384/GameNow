@@ -20,6 +20,10 @@ from .common import (
 )
 
 
+VT_F11_CONFIRM_DELAY = 0.85   # second windowed read before sending F11 (off input thread)
+VT_F11_VERIFY_DELAY = 1.0     # post-F11 fullscreen check for TV diagnostics (no auto-retry)
+
+
 class SessionMixin:
     """Launching items, the launch screen, website windows, hiding and restoring GameNow."""
 
@@ -254,7 +258,7 @@ class SessionMixin:
             return {"youtubeSetup": payload, "refresh": False}
         vt_tile = config.Tile(kind=config.PROGRAM, name=tile.name, target=valid_path,
                               color=tile.color, id=tile.id)
-        self._vt_f11_sent = None
+        self._reset_vt_f11()
         try:
             pids = launcher.running_pids(vt_tile)
             matches = [(h, p) for h, p, _ in system.top_windows() if p in set(pids)] if pids else []
@@ -292,6 +296,7 @@ class SessionMixin:
             payload = self._arm_youtube_recovery(item_id, code)
             return {"youtubeSetup": payload, "refresh": False}
         self._focus_after = item_id
+        self._launch_token += 1
         log.write(f"launching '{vt_tile.name}' (vacuumtube), controller mode {self._pad_mode(vt_tile)}")
         self.watch = launcher.RunWatch(is_running, timeout)
         self.active_tile = vt_tile
@@ -309,32 +314,168 @@ class SessionMixin:
         system.force_foreground(hwnd)
         self._ensure_vacuumtube_fullscreen(tile, hwnd, owner_pid, token=token)
 
-    def _ensure_vacuumtube_fullscreen(
-        self, tile: config.Tile | None, hwnd: int, owner_pid: int, *, token: int | None = None
-    ) -> bool:
-        """Enter fullscreen on a verified foreground VacuumTube window when still windowed."""
-        if self._shutdown.is_set() or not self._is_vacuumtube_tile(tile) or not hwnd or not owner_pid:
-            return False
-        if token is not None and self._launch_token != token:
-            return False
-        if getattr(self, "_vt_f11_sent", None) == (hwnd, owner_pid):
-            return False
+    def _reset_vt_f11(self) -> None:
+        """Cancel any pending VacuumTube F11 confirm/verify timers and clear per-launch state."""
+        lock = getattr(self, "_vt_f11_lock", None)
+        if lock is None:
+            t1, self._vt_f11_timer = getattr(self, "_vt_f11_timer", None), None
+            t2, self._vt_f11_verify_timer = getattr(self, "_vt_f11_verify_timer", None), None
+            self._vt_f11_pending = None
+            self._vt_f11_sent = None
+        else:
+            with lock:
+                t1, self._vt_f11_timer = self._vt_f11_timer, None
+                t2, self._vt_f11_verify_timer = self._vt_f11_verify_timer, None
+                self._vt_f11_pending = None
+                self._vt_f11_sent = None
+        for t in (t1, t2):
+            if t is not None:
+                try:
+                    t.cancel()
+                except Exception:   # noqa: BLE001
+                    pass
+
+    def _vt_foreground_fullscreen_state(self, hwnd: int, owner_pid: int) -> tuple[bool, bool | None]:
+        """Return `(verified_foreground, is_fullscreen)` for a VacuumTube window."""
+        if not hwnd or not owner_pid:
+            return False, None
         if system.IS_WINDOWS and system.window_pid(hwnd) != owner_pid:
-            return False
+            return False, None
         try:
             fg_hwnd, fg_pid, _ = system.foreground()
         except Exception:   # noqa: BLE001
-            return False
+            return False, None
         if (fg_hwnd, fg_pid) != (hwnd, owner_pid):
+            return False, None
+        return True, system.is_window_fullscreen(hwnd)
+
+    def _ensure_vacuumtube_fullscreen(
+        self, tile: config.Tile | None, hwnd: int, owner_pid: int, *, token: int | None = None
+    ) -> bool:
+        """Schedule a confirmed F11 toggle when a verified foreground VacuumTube window reads windowed.
+
+        F11 is a toggle, so a single windowed read during Electron's fullscreen transition could
+        turn fullscreen off. Require two windowed reads ~0.85 s apart on the same verified
+        foreground `(hwnd, pid)` off the input thread before sending F11 at most once per launch.
+        """
+        if self._shutdown.is_set() or not self._is_vacuumtube_tile(tile) or not hwnd or not owner_pid:
             return False
-        if system.is_window_fullscreen(hwnd) is not False:
+        if token is None:
+            token = self._launch_token
+        elif self._launch_token != token:
             return False
-        self._vt_f11_sent = (hwnd, owner_pid)
-        system.tap("f11")
-        log.write("youtube: sent F11 to enter fullscreen")
+        if self.active_tile is not tile:
+            return False
+        verified, fs_state = self._vt_foreground_fullscreen_state(hwnd, owner_pid)
+        if not verified or fs_state is not False:
+            return False
+        lock = getattr(self, "_vt_f11_lock", None)
+        if lock is not None:
+            with lock:
+                if self._vt_f11_sent == (hwnd, owner_pid) or self._vt_f11_pending == (hwnd, owner_pid, token):
+                    return False
+                prev, self._vt_f11_timer = self._vt_f11_timer, None
+                self._vt_f11_pending = (hwnd, owner_pid, token)
+                timer = threading.Timer(
+                    VT_F11_CONFIRM_DELAY,
+                    self._confirm_vacuumtube_fullscreen,
+                    args=(token, tile, hwnd, owner_pid),
+                )
+                timer.daemon = True
+                self._vt_f11_timer = timer
+            if prev is not None:
+                try:
+                    prev.cancel()
+                except Exception:   # noqa: BLE001
+                    pass
+            timer.start()
+            return True
+        if getattr(self, "_vt_f11_sent", None) == (hwnd, owner_pid):
+            return False
+        if getattr(self, "_vt_f11_pending", None) == (hwnd, owner_pid, token):
+            return False
+        self._vt_f11_pending = (hwnd, owner_pid, token)
+        timer = threading.Timer(
+            VT_F11_CONFIRM_DELAY,
+            self._confirm_vacuumtube_fullscreen,
+            args=(token, tile, hwnd, owner_pid),
+        )
+        timer.daemon = True
+        self._vt_f11_timer = timer
+        timer.start()
         return True
 
+    def _confirm_vacuumtube_fullscreen(
+        self, token: int, tile: config.Tile, hwnd: int, owner_pid: int
+    ) -> bool:
+        """Second windowed read after VT_F11_CONFIRM_DELAY: send F11 once if still windowed."""
+        if self._shutdown.is_set() or self._launch_token != token or self.active_tile is not tile:
+            return False
+        verified, fs_state = self._vt_foreground_fullscreen_state(hwnd, owner_pid)
+        lock = getattr(self, "_vt_f11_lock", None)
+        if not verified or fs_state is not False:
+            if lock is not None:
+                with lock:
+                    if self._vt_f11_pending == (hwnd, owner_pid, token):
+                        self._vt_f11_pending = None
+                        self._vt_f11_timer = None
+            elif getattr(self, "_vt_f11_pending", None) == (hwnd, owner_pid, token):
+                self._vt_f11_pending = None
+            return False
+        if lock is not None:
+            with lock:
+                if self._shutdown.is_set() or self._launch_token != token or self.active_tile is not tile:
+                    return False
+                if self._vt_f11_sent == (hwnd, owner_pid):
+                    return False
+                self._vt_f11_pending = None
+                self._vt_f11_timer = None
+                self._vt_f11_sent = (hwnd, owner_pid)
+                verify = threading.Timer(
+                    VT_F11_VERIFY_DELAY,
+                    self._verify_vacuumtube_fullscreen,
+                    args=(token, tile, hwnd, owner_pid),
+                )
+                verify.daemon = True
+                prev_v, self._vt_f11_verify_timer = self._vt_f11_verify_timer, verify
+        else:
+            if getattr(self, "_vt_f11_sent", None) == (hwnd, owner_pid):
+                return False
+            self._vt_f11_pending = None
+            self._vt_f11_sent = (hwnd, owner_pid)
+            verify = threading.Timer(
+                VT_F11_VERIFY_DELAY,
+                self._verify_vacuumtube_fullscreen,
+                args=(token, tile, hwnd, owner_pid),
+            )
+            verify.daemon = True
+            prev_v, self._vt_f11_verify_timer = getattr(self, "_vt_f11_verify_timer", None), verify
+        if prev_v is not None:
+            try:
+                prev_v.cancel()
+            except Exception:   # noqa: BLE001
+                pass
+        system.tap("f11")
+        log.write("youtube: sent F11 to enter fullscreen")
+        verify.start()
+        return True
+
+    def _verify_vacuumtube_fullscreen(
+        self, token: int, tile: config.Tile, hwnd: int, owner_pid: int
+    ) -> str | None:
+        """Post-F11 fullscreen check (~1 s later) for diagnostics only; never sends a second F11."""
+        if self._shutdown.is_set() or self._launch_token != token or self.active_tile is not tile:
+            return None
+        verified, fs_state = self._vt_foreground_fullscreen_state(hwnd, owner_pid)
+        if not verified or fs_state is None:
+            result = "unknown"
+        else:
+            result = "yes" if fs_state else "no"
+        log.write(f"youtube: fullscreen after F11: {result}")
+        return result
+
     def _vacuumtube_early_failure(self, tile: config.Tile, reason: str) -> None:
+        self._reset_vt_f11()
         in_front = self._gamenow_in_front()
         self.watch = None
         self.active_tile = None
@@ -1063,7 +1204,7 @@ class SessionMixin:
             # Steam games use it for the faster return on a verified exit (Stage B).
             game_started_at=system.process_started_at(pid))
         if self._is_vacuumtube_tile(tile) and tile.target:
-            self._ensure_vacuumtube_fullscreen(tile, hwnd, pid)
+            self._ensure_vacuumtube_fullscreen(tile, hwnd, pid, token=self._launch_token)
             cover = self._cover
             prev_first = getattr(self.watch, "_first_seen", None) if self.watch is not None else None
 
@@ -1259,7 +1400,7 @@ class SessionMixin:
 
     def _end_splash(self) -> None:
         self.launching = None
-        self._vt_f11_sent = None
+        self._reset_vt_f11()
         self._reset_steam_splash_order()
         self._run_js("window.gn && window.gn.splash(null)")
 
@@ -1475,7 +1616,7 @@ class SessionMixin:
         self.watch = None
         self.launching = None
         self.active_tile = None
-        self._vt_f11_sent = None
+        self._reset_vt_f11()
         self._clear_youtube_recovery()
         self._reset_steam_splash_order()
         if self.window is not None:
