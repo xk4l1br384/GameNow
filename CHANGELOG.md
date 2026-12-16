@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- Fixed a race between launching a game and restarting to install an update. If launch preparation is already in progress, the updater waits. Once a restart is reserved, a new game launch is declined.
+
 - Obsidian Orbit follows the **Night Shift** and **Signal Run** themes: its room, text, lines and focus ring take the theme's colours, and the current arrangement is outlined in the theme's accent. High contrast still wins. `gamenow/web/orbit.css` (D-85).
 - New Home layout, **Spines**, in **Settings → Layout** (after Orbit; Classic stays the default). Home becomes one shelf of narrow spines: **Playing** (the game GameNow started, while it runs), **Recent**, **A to Z** (every game, with letter markers), **Apps**, **Utilities** and **Settings**. The selected spine opens wide to show its art and logo; a strip of colour bars at the top shows the sections and where you are. Left and right move along the shelf, LB and RB (or up and down) jump a section, **Y** jumps to a letter, **X** opens the game's options, **View** goes to Settings and back, **B** goes back to the start, and **Start** opens the Control Centre, which drops from the top. It takes the colours of whichever theme you pick, and works with High contrast, Larger text and Reduce motion. Decision D-86; `gamenow/web/spines.js`, `spinesview.js`, `spines.css`; tests in `tests/js/spines.test.js`, `tests/js/spinesview.test.js` and `tests/test_layouts.py`. Not yet tried on Windows or checked in a browser.
 
