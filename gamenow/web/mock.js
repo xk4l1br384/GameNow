@@ -52,7 +52,10 @@
     }
     for (let i = seen; i < limit; i++) tiles.push({ id: 'sample-' + i, kind: 'steam', name: 'Sample game ' + (i + 1), target: String(5000 + i), favorite: i % 9 === 0 });
   }
-  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: query.get('theme') === 'light' ? 'light' : 'obsidian',
+  const themeLabels = new Map([['obsidian', 'Obsidian'], ['light', 'Light'],
+    ['night-shift', 'Night Shift'], ['signal-run', 'Signal Run']]);
+  const theme = query.get('theme');
+  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: themeLabels.has(theme) ? theme : 'obsidian',
     accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
     dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
     highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
@@ -189,7 +192,7 @@
     const lookRows = [
       ['layout', 'Layout', LAYOUT_LABELS[look.layout], 'How Home looks: Classic tabs and rows, Orbit or Spines.'],
       ['lightres', 'Light on resources', onoff(look.lightRes), 'Turns off the heavier effects together.', look.lightRes],
-      ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
+      ['theme', 'Theme', themeLabels.get(look.theme), 'Preview and choose a theme.'],
       ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
       ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
       ['bgintensity', 'Background intensity', titleCase(look.bgIntensity), 'Adjust the strength of background artwork.'],
@@ -315,7 +318,14 @@
         if (id.startsWith('action:layout-input:')) return ok({ refresh: false });
         if (id.startsWith('action:cover-sample:')) return ok({ refresh: false, cover: null });   // preview art is already a data URI
         if (id === 'action:controlcentre') { if (window.ov) window.ov.open(); return ok({ refresh: false }); }
-        if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
+        if (id === 'action:theme') return ok({ open: 'theme', refresh: false,
+          themes: Array.from(themeLabels, ([id, label]) => ({ id, label })) });
+        if (id.startsWith('action:theme-apply:')) {
+          const theme = id.slice('action:theme-apply:'.length);
+          if (!themeLabels.has(theme)) return ok({ ok: false, message: 'Unknown theme.', refresh: false });
+          look.theme = theme;
+          return ok({ ok: true, refresh: false });
+        }
         if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
         if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
         if (id === 'action:lightres') {

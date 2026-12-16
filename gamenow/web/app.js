@@ -178,7 +178,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['layout', 'lightres', 'theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -232,7 +232,6 @@
       }
       noteShelfLayout([data.tileSize || 'large', data.textSize || 'normal', data.highContrast ? 'high' : 'normal'].join('|'), $('shelves'));
       document.body.dataset.size = data.tileSize || 'large';
-      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
       document.body.dataset.accent = data.accent || 'prism';
       document.body.dataset.glow = data.glow || 'balanced';
@@ -627,6 +626,7 @@
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'clock') return openClock();
+        if (r.open === 'theme') return openTheme(r.themes);
         if (r.open === 'import') return openImport();
         if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
@@ -801,6 +801,7 @@
   // --- rendering -----------------------------------------------------------------------
 
   function render() {
+    paintTheme();
     renderRail();
     renderHero();
     renderRow();
@@ -1892,6 +1893,50 @@
     renderModal();
   }
 
+  function paintTheme() {
+    const preview = modal?.kind === 'theme' ? modal.themes[modal.choice]?.id : null;
+    document.body.dataset.theme = preview || data?.theme || 'obsidian';
+  }
+
+  function openTheme(themes) {
+    if (!Array.isArray(themes) || !themes.length) return;
+    modal = { kind: 'theme', themes, choice: Math.max(0, themes.findIndex(t => t.id === data.theme)),
+      saving: false, error: '' };
+    renderModal();
+  }
+
+  function handleTheme(name) {
+    const current = modal;
+    if (current.saving) return;
+    if (name === 'b') return closeModal();
+    if (name === 'up' || name === 'down') {
+      current.choice = NAV.clamp(current.choice + (name === 'up' ? -1 : 1), current.themes.length);
+      current.error = '';
+      return renderModal();
+    }
+    if (name !== 'a') return;
+    const id = current.themes[current.choice].id;
+    if (id === data.theme) return closeModal();
+    current.saving = true;
+    current.error = '';
+    renderModal();
+    const failed = (message) => {
+      if (modal !== current) return;
+      current.saving = false;
+      current.error = message || 'Could not confirm the theme was saved. Please try again.';
+      renderModal();
+    };
+    return bridge().activate('action:theme-apply:' + id).then(r => {
+      if (modal !== current) return;
+      if (!r?.ok) return failed(r?.message);
+      data.theme = id;
+      const themeCard = findItem('action:theme');
+      if (themeCard) themeCard.subtitle = current.themes[current.choice].label;
+      closeModal();
+      return load();
+    }, () => failed());
+  }
+
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
@@ -1916,6 +1961,7 @@
   }
 
   function closeModal() {
+    if (modal?.kind === 'theme' && modal.saving && modal.themes[modal.choice]?.id !== data?.theme) return;
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
@@ -3001,6 +3047,7 @@
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'theme') return modal.saving ? [] : [['updown', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
@@ -3026,6 +3073,7 @@
 
   function renderModal() {
     const card = $('modalCard');
+    paintTheme();
     let body = '';
     if (modal.kind === 'options') {
       const it = findItem(modal.id);
@@ -3041,6 +3089,15 @@
       body = `<h3>Controller as mouse</h3><p>For apps set to Mouse. One stick moves the pointer, the other ` +
         `scrolls. RT or A clicks, LT or X right-clicks, Y opens the on-screen keyboard.</p>` +
         `<div class="options">${rows}</div>`;
+    } else if (modal.kind === 'theme') {
+      const rows = modal.themes.map((theme, i) =>
+        `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}"` +
+        `${modal.saving ? ' disabled' : ''}><span class="theme-option-label">` +
+        `<span class="theme-swatch" data-palette="${esc(theme.id)}" aria-hidden="true"></span>${esc(theme.label)}</span>` +
+        `${theme.id === data.theme ? '<em>Current</em>' : modal.choice === i ? '<em>Preview</em>' : ''}</button>`).join('');
+      body = '<h3>Theme</h3><p>Move up or down to preview. Keep the highlighted theme, or go back to cancel.</p>' +
+        `<div class="options">${rows}</div>` +
+        (modal.saving ? '<p role="status">Saving theme…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '');
     } else if (modal.kind === 'clock') {
       const rows = clockRows().map((r, i) =>
         `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
@@ -3139,7 +3196,13 @@
     });
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        modal.choice = Number(btn.dataset.choice);
+        const next = Number(btn.dataset.choice);
+        if (modal.kind === 'theme' && next !== modal.choice) {
+          modal.choice = next;
+          modal.error = '';
+          return renderModal();
+        }
+        modal.choice = next;
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
@@ -3193,6 +3256,7 @@
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.kind === 'clock') return handleClock(name);
+    if (modal.kind === 'theme') return handleTheme(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -3218,6 +3282,7 @@
     if (modal.kind === 'options') return activateOption();
     if (modal.kind === 'mouse') return handleMouse('a');
     if (modal.kind === 'clock') return handleClock('a');
+    if (modal.kind === 'theme') return handleTheme('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;

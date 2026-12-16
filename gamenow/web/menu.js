@@ -108,7 +108,7 @@
 
   function applyLook() {
     const b = host.dataset;
-    b.theme = look.theme === 'light' ? 'light' : 'obsidian';
+    b.theme = ['obsidian', 'light', 'night-shift', 'signal-run'].includes(look.theme) ? look.theme : 'obsidian';
     b.text = look.textSize || 'normal';
     b.contrast = look.highContrast ? 'high' : 'normal';
     b.motion = look.reduceMotion ? 'reduce' : 'normal';

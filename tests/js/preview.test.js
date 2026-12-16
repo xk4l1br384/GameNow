@@ -43,7 +43,10 @@ test('preview: appearance settings update simulated state', async () => {
   assert.equal(state.swapAB, true);
   assert.equal(state.tileSize, 'small');
   assert.equal(state.dynamicBg, false);
-  for (const id of ['theme','textsize','contrast','motion','swapab','size','dynamicbg']) await api.activate('action:' + id);
+  assert.equal((await api.activate('action:theme')).open, 'theme');
+  assert.equal((await api.state()).theme, 'light');
+  assert.equal((await api.activate('action:theme-apply:obsidian')).ok, true);
+  for (const id of ['textsize','contrast','motion','swapab','size','dynamicbg']) await api.activate('action:' + id);
   state = await api.state();
   assert.equal(state.theme, 'obsidian');
   assert.equal(state.textSize, 'normal');
