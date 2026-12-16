@@ -177,7 +177,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -240,6 +240,9 @@
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
+      document.body.dataset.clock = window.GN_CLOCK ? window.GN_CLOCK.prefs(data.clock).size : 'normal';
+      paintClock($('hudClock'));
+      paintClock($('dimClock'));
       if (NAV.isShelfSection(st.section)) {
         const shelves = currentShelves();
         const nextShelf = shelfId ? shelves.findIndex(sh => sh.id === shelfId) : -1;
@@ -403,8 +406,17 @@
     box.hidden = !text;
   }
 
-  function clockText() {
-    return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // The clock in the top bar, on the dim screen and on the screensaver (D-84). Each element has
+  // a .clock-time and a .clock-date child; the date is empty (and hidden) unless it's turned on.
+  function paintClock(el) {
+    if (!el) return;
+    const now = new Date();
+    const parts = window.GN_CLOCK ? window.GN_CLOCK.parts(now, data && data.clock)
+      : { time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), date: '' };
+    const time = el.querySelector('.clock-time');
+    const date = el.querySelector('.clock-date');
+    if (time) time.textContent = parts.time; else el.textContent = parts.time;
+    if (date) date.textContent = parts.date;
   }
 
   const BATTERY = { full: 4, medium: 3, low: 2, empty: 1, wired: 0, unknown: 0 };
@@ -434,14 +446,14 @@
   }
 
   function refreshStatus() {
-    $('hudClock').textContent = clockText();
+    paintClock($('hudClock'));
     if (!window.pywebview || !bridge().status) return;
     bridge().status().then(renderStatus).catch(() => {});
   }
 
   setInterval(() => {
-    $('hudClock').textContent = clockText();
-    $('dimClock').textContent = clockText();
+    paintClock($('hudClock'));
+    paintClock($('dimClock'));
     const minutes = data && data.dimMinutes;
     if (window.ov && window.ov.isOpen()) return;
     const idle = Date.now() - lastInput;
@@ -486,7 +498,7 @@
     cap.classList.remove('show');
     setTimeout(() => {
       if (!ambient) return;
-      $('ambClock').textContent = clockText();
+      paintClock($('ambClock'));
       $('ambName').textContent = slide.name || '';
       $('ambLine').textContent = slide.line || '';
       cap.className = `amb-caption ${CORNERS[ambient.i % CORNERS.length]}`;
@@ -603,6 +615,7 @@
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
+        if (r.open === 'clock') return openClock();
         if (r.open === 'import') return openImport();
         if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
@@ -1764,6 +1777,31 @@
     renderModal();
   }
 
+  // Clock options (D-84): rows like Controller as mouse; A or right moves to the next value,
+  // left back. The page sends only the row's key; Python checks it.
+  function clockRows() {
+    const card = findItem('action:clock');
+    return ((card && card.clock) || []).concat([{ key: 'close', label: 'Close' }]);
+  }
+
+  function openClock() {
+    modal = { kind: 'clock', choice: 0 };
+    renderModal();
+  }
+
+  function handleClock(name) {
+    const rows = clockRows();
+    const row = rows[modal.choice];
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(rows.length - 1, modal.choice + 1);
+    else if (name === 'b' || (name === 'a' && row.key === 'close')) return closeModal();
+    else if ((name === 'a' || name === 'right' || name === 'left') && row.key !== 'close') {
+      const id = `action:clock-${row.key}${name === 'left' ? ':back' : ''}`;
+      return bridge().activate(id).then(() => load()).then(() => { if (modal && modal.kind === 'clock') renderModal(); });
+    } else return;
+    renderModal();
+  }
+
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
@@ -2872,6 +2910,7 @@
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
@@ -2911,6 +2950,15 @@
         `<span>${esc(r.label)}</span>${r.value ? `<em>◀ ${esc(r.value)} ▶</em>` : ''}</button>`).join('');
       body = `<h3>Controller as mouse</h3><p>For apps set to Mouse. One stick moves the pointer, the other ` +
         `scrolls. RT or A clicks, LT or X right-clicks, Y opens the on-screen keyboard.</p>` +
+        `<div class="options">${rows}</div>`;
+    } else if (modal.kind === 'clock') {
+      const rows = clockRows().map((r, i) =>
+        `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+        `<span>${esc(r.label)}</span>${r.value ? `<em>◀ ${esc(r.value)} ▶</em>` : ''}</button>`).join('');
+      const now = window.GN_CLOCK ? window.GN_CLOCK.parts(new Date(), data && data.clock) : null;
+      const sample = now ? [now.date, now.time].filter(Boolean).join(' · ') : '';
+      body = `<h3>Clock</h3><p>The clock at the top of the screen, on the dim screen and on the ` +
+        `screensaver.${sample ? ` Now it shows ${esc(sample)}.` : ''}</p>` +
         `<div class="options">${rows}</div>`;
     } else if (modal.kind === 'capture') {
       body = `<h3>Quick menu buttons</h3>` +
@@ -3054,6 +3102,7 @@
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
+    if (modal.kind === 'clock') return handleClock(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -3078,6 +3127,7 @@
   function activateModal() {
     if (modal.kind === 'options') return activateOption();
     if (modal.kind === 'mouse') return handleMouse('a');
+    if (modal.kind === 'clock') return handleClock('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;

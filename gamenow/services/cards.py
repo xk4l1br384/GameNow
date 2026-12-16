@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from .. import (
+    clockprefs,
     config,
     griddb,
     launcher,
@@ -208,6 +209,14 @@ class CardsMixin:
                             "library, then a dark screen after an hour. Dim: a dark screen with a "
                             "clock. Both keep moving, which protects OLED TVs.",
              "color": "#26c6da"},
+            {"id": "action:clock", "kind": "action", "name": "Clock",
+             "subtitle": clockprefs.clock_summary(self.settings["clock"]), "kicker": "Setting",
+             "glyph": "\u25D4",
+             "description": "How the clock looks at the top of the screen, on the dim screen and "
+                            "on the screensaver: 12 or 24 hour, the day and date, and a larger size. "
+                            "Press A, then use left and right to change each one.",
+             "color": "#26c6da",
+             "clock": clockprefs.clock_rows(self.settings["clock"])},
             {"id": "action:boot", "kind": "action", "name": "Startup animation",
              "subtitle": "On" if self.settings["boot_animation"] else "Off", "kicker": "Setting",
              "glyph": "\u25B6",

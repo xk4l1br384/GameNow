@@ -185,6 +185,11 @@ played last. Empty shelves are hidden. Mark favourites and choose an item's shel
 **Status bar.** Shown top right: connected controllers with their battery level, Wi-Fi, Ethernet or
 offline, and the time.
 
+**Clock.** **Settings → Clock** sets how the time looks at the top right, on the dim screen and on
+the screensaver. Press A, move up and down to a row, and press left or right to change it:
+**Time format** (Automatic follows your Windows language, or 12-hour, or 24-hour), **Show the date**
+(Off, the day, or the day and date) and **Clock size** (Normal or Large). B closes it.
+
 **Sounds and dimming.** Navigation clicks can be turned off in Settings. After 10 minutes without input,
 the launcher dims to a drifting clock to protect OLED TVs. Choose Off, 5, 10 or 20 minutes; any
 button wakes it.

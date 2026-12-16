@@ -64,6 +64,7 @@ class LibraryMixin:
             "accent": self.settings["accent"], "glow": self.settings["glow"],
             "bgIntensity": self.settings["bg_intensity"], "artFit": self.settings["art_fit"],
             "textSize": self.settings["text_size"],
+            "clock": dict(self.settings["clock"]),
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],
             "swapAB": self.settings["swap_ab"],

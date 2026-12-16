@@ -2,6 +2,15 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Clock options (D-84)
+
+- With the controller only, open Settings → Clock. Up and down move between the rows, left and right change the value, A on Close or B closes. The Settings row shows the new choice.
+- Time format: Automatic shows the clock as before. 12-hour shows AM/PM; 24-hour shows 19:05 and 00:05 (check just after midnight if you can).
+- Show the date: Day puts the weekday before the time at the top right; Day and date adds the day and month. Off hides both.
+- Clock size Large: the time at the top right is bigger and nothing in the top bar overlaps or is cut off, at 720p, 1080p and 4K, with Larger text, Light and High contrast.
+- Turn on the dim screen (Settings → Idle screen → Dim, and Screen dimming 5 min) and the screensaver: both show the date line when it's on, and are bigger with Large.
+- Restart GameNow: the choices are kept.
+
 ## Control Centre returns to GameNow without freezing (PR #61, build 39 freeze)
 
 - Open VacuumTube from the YouTube tile, in a window as on build 39. Open the Control Centre and choose **Back to GameNow**: GameNow comes forward on the YouTube tile and the controller moves around Home. Repeat five times, then the same with **Close VacuumTube** and **Force close**.
