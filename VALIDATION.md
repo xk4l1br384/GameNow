@@ -2,6 +2,20 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Obsidian Orbit (D-85)
+
+- Settings → **Layout** (first under Appearance) reads Classic. Press A: it reads Orbit and a short message says so. Press A again: Classic. Leave it on Orbit and restart GameNow: it's still Orbit.
+- Home in Orbit: covers on a round field, the most recently played nearest the middle, the clock in the middle when nothing runs. The game under the lens fills the panel on the left (logo or name, last played, play time). Check at 720p, 1080p and 4K: nothing is cut off and the field is round, not stretched.
+- Left stick: the lens moves smoothly with no lag you can feel; games near it grow; let go and it settles on one game. Push only a little: it moves slowly. D-pad: one game at a time in that direction. The stick no longer jumps between items in Orbit, and still works as before on the other tabs.
+- LB and RB: the covers glide to Colour, A to Z and Most played, a message names each, and the choice is kept after a restart. In Colour, covers of the same colour sit together (it may take a few seconds after the first start while the covers are read).
+- A on a game starts it; when it's running, A on it switches back to it. X shows details, and X or B hides them. Y favourites (the star shows, Unfavourite next time). View opens the same options as on Classic. B with no details goes to the game nearest the middle.
+- Start opens the dial. With nothing running, Back to game is greyed out. Point with the stick at each of the eight wedges, and with the D-pad. Wi-Fi and Bluetooth opens a second dial; B goes back. Each wedge opens what it says: Search, Media & Apps, the Control Centre, Settings, Utilities, All games, the Wi-Fi and Bluetooth screens. B from the first dial or Start closes it.
+- From Games, Media & Apps, Utilities or Settings (opened from the dial), B on the top tabs comes back to Orbit. LB and RB still switch tabs there.
+- With a game running, go back to GameNow: the game is in the middle with Playing now, Back to game is on the dial and works. The Control Centre still opens from the Xbox button and the quick menu as before.
+- Settings → Theme Light, High contrast on, Text size Larger, Reduce motion on, Light on resources on: Orbit follows each (no glide with Reduce motion or Light on resources; a yellow ring with High contrast). The focus ring shows on bright and dark covers.
+- With Orbit on, watch GameNow's CPU in Task Manager while moving the stick, and compare with Classic.
+- In `gamenow.log`, the switch shows `layout: orbit`; no errors from the page.
+
 ## Clock options (D-84)
 
 - With the controller only, open Settings → Clock. Up and down move between the rows, left and right change the value, A on Close or B closes. The Settings row shows the new choice.

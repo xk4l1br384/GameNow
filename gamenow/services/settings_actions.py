@@ -42,6 +42,8 @@ class SettingsMixin:
             return self._folder_action(action)
         if action == "gamedrive":
             return self._cycle_game_drive()
+        if action == "layout" or action.startswith(("layout-", "cover-sample:")):
+            return self._layout_action(action)
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
