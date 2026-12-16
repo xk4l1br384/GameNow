@@ -10,6 +10,12 @@
 [data-theme="light"] { --prism-focus:#18243a; --prism-halo:0 0 0 1px rgba(10,100,184,.5),0 0 12px rgba(10,100,184,.28); --prism-glass:rgba(242,246,252,.94); }
 [data-contrast="high"] { --prism-focus:#ffd400; --prism-halo:0 0 0 1px #ffd400; --prism-rim:linear-gradient(#fff,#fff); --prism-glass:#000; }
 
+/* Theme defaults only; explicit Prism colour presets below still win. */
+[data-theme="night-shift"]:not([data-contrast="high"]){--prism-glass:#1b1d20;--prism-focus:#f5ecd8;}
+[data-theme="signal-run"]:not([data-contrast="high"]){--prism-glass:#202428;--prism-focus:#f4e8cd;}
+[data-theme="night-shift"][data-accent="prism"]{--prism-cyan:#ddf400;--prism-violet:#ddf400;--prism-magenta:#f92d86;}
+[data-theme="signal-run"][data-accent="prism"]{--prism-cyan:#ffb525;--prism-violet:#ec4b22;--prism-magenta:#19adaa;}
+
 /* Presets are applied at the dashboard and HUD roots, never per tile. */
 [data-accent="ocean"]{--prism-cyan:#22d3ee;--prism-violet:#3b82f6;--prism-magenta:#a5f3fc;}
 [data-accent="violet"]{--prism-cyan:#a78bfa;--prism-violet:#8b5cf6;--prism-magenta:#f0abfc;}

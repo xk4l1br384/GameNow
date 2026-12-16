@@ -42,7 +42,7 @@ test('the stick and Start go to the page only while nothing covers the layout', 
 
 test('Layout sits first in Settings > Appearance', () => {
   const app = fs.readFileSync(require.resolve('../../gamenow/web/app.js'), 'utf8');
-  assert.match(app, /\['Appearance', \['layout', 'lightres'/);
+  assert.match(app, /\['Appearance', \['layout', 'theme'/);
 });
 
 test('Orbit registers as a Home-only layout that wants the stick and Start', () => {

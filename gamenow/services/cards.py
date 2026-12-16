@@ -123,7 +123,7 @@ class CardsMixin:
             {"id": "action:theme", "kind": "action", "name": "Theme",
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
-             "description": "Choose the Obsidian dark palette or Light.", "color": "#5b6b8c"},
+             "description": "Preview a theme, then choose whether to keep it.", "color": "#5b6b8c"},
             {"id": "action:accent", "kind": "action", "name": "Accent colour",
              "subtitle": self.settings["accent"].title(), "kicker": "Setting", "glyph": "\u25C8",
              "description": "Choose the Prism palette.", "color": "#818cf8"},

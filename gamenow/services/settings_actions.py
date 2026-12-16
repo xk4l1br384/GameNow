@@ -69,11 +69,25 @@ class SettingsMixin:
             self._save()
             return {}
         if action == "theme":
-            themes = config.THEMES
-            i = themes.index(self.settings["theme"]) if self.settings["theme"] in themes else 0
-            self.settings["theme"] = themes[(i + 1) % len(themes)]
+            return {"open": "theme", "themes": [{"id": key, "label": config.THEME_LABELS[key]}
+                                               for key in config.THEMES], "refresh": False}
+        if action.startswith("theme-apply:"):
+            theme = action.split(":", 1)[1]
+            if theme not in config.THEMES:
+                return {"ok": False, "message": "Unknown theme.", "refresh": False}
+            with self._state_lock:
+                previous = self.settings["theme"]
+                if theme == previous:
+                    return {"ok": True, "refresh": False}
+                self.settings["theme"] = theme
             self._save()
-            return {}
+            if self.save_failed:
+                with self._state_lock:
+                    if self.settings["theme"] == theme:
+                        self.settings["theme"] = previous
+                return {"ok": False, "message": "Could not save the theme. Your previous theme is still selected.",
+                        "refresh": False}
+            return {"ok": True, "refresh": False}
         if action == "startup":
             return {"message": self._toggle_startup()}
         if action == "home-ready" or action.startswith("update-"):
