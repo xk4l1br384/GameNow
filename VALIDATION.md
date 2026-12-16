@@ -14,6 +14,7 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - Start opens the Control Centre, dropping from the top while the shelf slides down and dims; B closes it.
 - The clock, controller and network icons stay at the top right and don't overlap the map, at 720p, 1080p and 4K.
 - Repeat a quick pass with Light, High contrast, Larger text and Reduce motion (no sliding, nothing cut off).
+- Spines takes the theme's colours: change Settings → Theme and the shelf, text, focus ring and switches follow it (after the Themes picker lands, also Night Shift and Signal Run). High contrast still wins.
 
 ## Obsidian Orbit (D-85)
 

@@ -16,31 +16,33 @@
 /* ---------- Tokens ---------- */
 
 body[data-layout="spines"] {
-  /* Colour (Obsidian). No fixed accent: the selected game's art lights the room, and "on"
-     uses the ink colour. Contrast (WCAG): ink/wall 17.7, ink2/wall 8.3, ink2/raised2 5.8,
-     danger/raised 7.4, focus/wall 18.2. */
-  --sp-wall: #08080a;
-  --sp-wall-2: #141518;
-  --sp-raised: #1c1d21;
-  --sp-raised-2: #2a2c31;
-  --sp-line: #34363c;
-  --sp-ink: #f4f1ea;
-  --sp-ink-2: #aba79e;
-  --sp-focus: #f7f4ec;
-  --sp-gap: #030304;          /* the thin dark band between an item and its ring */
-  --sp-danger: #ff8a7a;
-  --sp-on: var(--sp-ink);     /* switch "on" fill */
-  --sp-on-ink: var(--sp-wall);
+  /* Colour: every colour comes from the theme's own tokens in style.css (--bg, --surface,
+     --raised, --text, --accent, --focus and the rest), so Spines follows whichever theme is
+     chosen in Settings → Theme, including themes added later, with no list of themes here.
+     The selected game's art still lights the room; switches that are on use the theme's
+     accent. Only what a theme doesn't name is mixed from its colours. */
+  --sp-wall: var(--bg);
+  --sp-wall-2: var(--bg-2);
+  --sp-raised: var(--surface);
+  --sp-raised-2: var(--raised);
+  --sp-line: var(--line-strong);
+  --sp-ink: var(--text);
+  --sp-ink-2: var(--text-2);
+  --sp-focus: var(--focus);
+  --sp-gap: color-mix(in srgb, var(--bg) 45%, #000000);   /* the thin band between an item and its ring */
+  --sp-danger: var(--danger);
+  --sp-on: var(--accent);     /* switch "on" fill */
+  --sp-on-ink: var(--on-accent);
   --sp-shade: rgba(0, 0, 0, .3);        /* darkens closed spines */
-  --sp-room: rgba(8, 8, 10, .55);       /* room light top/bottom wash, start colour */
-  --sp-room-mid: rgba(8, 8, 10, .15);
-  --sp-room-end: rgba(8, 8, 10, .85);
+  --sp-room: color-mix(in srgb, var(--bg) 55%, transparent);       /* room light wash, start */
+  --sp-room-mid: color-mix(in srgb, var(--bg) 15%, transparent);
+  --sp-room-end: color-mix(in srgb, var(--bg) 85%, transparent);
   --sp-halo-shadow: rgba(0, 0, 0, .6);
   --sp-logo-glow: rgba(255, 255, 255, .55);  /* behind a dark logo or name */
-  --sp-run: #7cf29a;                    /* the green "running" dot */
-  --sp-run-ring: rgba(124, 242, 154, .25);
-  --sp-pill: rgba(0, 0, 0, .72);
-  --sp-set-tick: #6b6e76;               /* map colour for a Settings spine */
+  --sp-run: var(--success);             /* the "running" dot */
+  --sp-run-ring: color-mix(in srgb, var(--success) 25%, transparent);
+  --sp-pill: color-mix(in srgb, var(--bg) 78%, transparent);
+  --sp-set-tick: var(--muted);          /* map colour for a Settings spine */
   --sp-room-filter: blur(calc(70 * var(--px))) saturate(1.25) brightness(.42);
 
   /* Shelf geometry */
@@ -106,24 +108,12 @@ body[data-layout="spines"] {
   --sp-ease: var(--ease);
 }
 
-/* Light: warm paper. Contrast: ink/wall 14.5, ink2/wall 7.2, ink2/raised2 5.9, danger/raised 6.5. */
+/* Light themes: the colours already come from the theme; only the light-on-dark effects flip. */
 body[data-layout="spines"][data-theme="light"] {
-  --sp-wall: #ece8df;
-  --sp-wall-2: #e2ddd2;
-  --sp-raised: #ffffff;
-  --sp-raised-2: #d9d3c7;
-  --sp-line: #bdb6a8;
-  --sp-ink: #17181b;
-  --sp-ink-2: #4d4a43;
-  --sp-focus: #17181b;
-  --sp-gap: #ffffff;
-  --sp-danger: #b3261e;
-  --sp-shade: rgba(236, 232, 223, .28);
-  --sp-room: rgba(236, 232, 223, .7);
-  --sp-room-mid: rgba(236, 232, 223, .45);
-  --sp-room-end: rgba(236, 232, 223, .92);
-  --sp-halo-shadow: rgba(23, 24, 27, .18);
-  --sp-pill: rgba(255, 255, 255, .86);
+  --sp-gap: var(--surface);
+  --sp-shade: color-mix(in srgb, var(--bg) 28%, transparent);
+  --sp-halo-shadow: rgba(15, 23, 42, .18);
+  --sp-pill: color-mix(in srgb, var(--surface) 86%, transparent);
   --sp-room-filter: blur(calc(70 * var(--px))) saturate(1.1) brightness(1.15);
 }
 
