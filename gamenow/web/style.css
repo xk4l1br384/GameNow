@@ -59,6 +59,12 @@
   --fs-body: max(15px, calc(19 * var(--px) * var(--ts)));
   --fs-meta: max(13px, calc(15 * var(--px) * var(--ts)));
   --fs-hint: max(13px, calc(15 * var(--px) * var(--ts)));
+  /* Clock (D-84): the top bar's Large size, and the dim and screensaver clocks at each size */
+  --fs-clock-lg: max(22px, calc(32 * var(--px) * var(--ts)));
+  --fs-dim-clock: calc(96 * var(--px));
+  --fs-dim-clock-lg: calc(150 * var(--px));
+  --fs-amb-clock: calc(84 * var(--px));
+  --fs-amb-clock-lg: calc(132 * var(--px));
 
   /* Cards: 16:9 art */
   --card-w: calc(304 * var(--px));
@@ -221,6 +227,12 @@ body[data-bgmode="static"] .bg-art { display: none; }
 .status .ctl { display: inline-flex; align-items: center; gap: calc(6 * var(--px)); }
 .status .ctl sub { font-size: .7em; color: var(--muted); }
 .status .warn { color: var(--danger); }
+/* Clock options (D-84): the date sits before the time and is hidden while it's off. */
+.clock { font-variant-numeric: tabular-nums; }
+.clock-date:empty { display: none; }
+.status .clock { gap: var(--s-2); align-items: baseline; }
+.status .clock-date { color: var(--text-2); font-weight: 500; }
+body[data-clock="large"] .status .clock-time { font-size: var(--fs-clock-lg); font-weight: 650; letter-spacing: -.01em; }
 .status i { font-style: normal; }
 .status .bat { display: inline-block; width: calc(26 * var(--px)); min-width: 16px; height: calc(13 * var(--px)); min-height: 8px;
   border: 2px solid currentColor; border-radius: calc(3 * var(--px)); position: relative; }
@@ -701,7 +713,9 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 body.is-covered > :not(.play-cover):not(script) { visibility: hidden; }
 body.is-covered *, body.is-covered *::before, body.is-covered *::after { animation-play-state: paused !important; transition: none !important; }
 .dim { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .94); display: grid; place-items: center; cursor: none; }
-.dim-clock { color: #3a4352; font-size: calc(96 * var(--px)); font-weight: 300; animation: drift 90s ease-in-out infinite alternate; }
+.dim-clock { color: #3a4352; font-size: var(--fs-dim-clock); font-weight: 300; text-align: center; animation: drift 90s ease-in-out infinite alternate; }
+body[data-clock="large"] .dim-clock { font-size: var(--fs-dim-clock-lg); }
+.dim-clock .clock-date, .amb-clock .clock-date { font-size: var(--fs-h2); font-weight: 500; letter-spacing: 0; }
 @keyframes drift { from { transform: translate(-20vw, -15vh); } to { transform: translate(20vw, 15vh); } }
 .boot { position: fixed; inset: 0; z-index: 50; background: #000; display: grid; place-items: center; transition: opacity 450ms; }
 .boot.done { opacity: 0; }
@@ -730,7 +744,8 @@ body.is-covered *, body.is-covered *::before, body.is-covered *::after { animati
 .amb-caption.br { right: 6vw; bottom: 8vh; text-align: right; }
 .amb-caption.tr { right: 6vw; top: 8vh; text-align: right; }
 .amb-caption.tl { left: 6vw; top: 8vh; }
-.amb-clock { font-size: calc(84 * var(--px)); font-weight: 300; letter-spacing: -.02em; }
+.amb-clock { font-size: var(--fs-amb-clock); font-weight: 300; letter-spacing: -.02em; }
+body[data-clock="large"] .amb-clock { font-size: var(--fs-amb-clock-lg); }
 .amb-caption b { font-size: var(--fs-page); font-weight: 700; }
 .amb-caption span { font-size: var(--fs-body); color: rgba(255, 255, 255, .78); }
 

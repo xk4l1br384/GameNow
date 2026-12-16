@@ -157,3 +157,16 @@ test('preview: Light on resources turns the look settings off and puts them back
   assert.equal(state.dynamicBg, true);
   assert.equal(state.glow, 'soft');
 });
+
+test('preview: clock options cycle like the real setting', async () => {
+  const api = preview('?hours=24&date=date&clock=large').api;
+  let state = await api.state();
+  assert.deepEqual({ ...state.clock }, { format: '24', date: 'date', size: 'large' });
+  assert.equal(state.items.settings.find(it => it.id === 'action:clock').subtitle, '24-hour · Day and date · Large');
+  assert.equal((await api.activate('action:clock')).open, 'clock');
+  await api.activate('action:clock-format');
+  await api.activate('action:clock-date:back');
+  await api.activate('action:clock-size');
+  state = await api.state();
+  assert.deepEqual({ ...state.clock }, { format: 'auto', date: 'day', size: 'normal' });
+});

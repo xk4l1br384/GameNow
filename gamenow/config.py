@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import preview_mode
+from .clockprefs import clock_prefs
 from .folders import drive_letter as _drive_letter
 
 APP_DIR = preview_mode.app_dir()
@@ -180,6 +181,8 @@ DEFAULT_SETTINGS = {
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     # Mouse mode: which stick moves the cursor, speed, dead zone, response (padmodes.MOUSE_CHOICES)
     "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
+    # Clock: hour style, day and date, size (clockprefs.CLOCK_CHOICES; D-84)
+    "clock": {"format": "auto", "date": "off", "size": "normal"},
     # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
     # they are still written, as a mirror, so an older GameNow keeps working after a rollback.
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
@@ -248,6 +251,8 @@ def settings_from(data) -> dict:
     if isinstance(stored.get("mouse"), dict):
         from .padmodes import mouse_prefs   # padmodes imports win only; no cycle with config
         settings["mouse"] = mouse_prefs(stored["mouse"])
+    if isinstance(stored.get("clock"), dict):
+        settings["clock"] = clock_prefs(stored["clock"])
     volume = stored.get("podcast_volume")
     if isinstance(volume, int) and not isinstance(volume, bool) and 0 <= volume <= 100:
         settings["podcast_volume"] = volume

@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
+from .. import clockprefs, config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
 from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
@@ -137,6 +137,17 @@ class SettingsMixin:
                 return {"message": "Unknown setting."}
             self.settings["mouse"] = padmodes.cycle_mouse(self.settings["mouse"], key,
                                                           -1 if direction == "back" else 1)
+            self._save()
+            return {}
+        if action == "clock":
+            return {"open": "clock", "refresh": False}
+        if action.startswith("clock-"):
+            key, _, direction = action[len("clock-"):].partition(":")
+            if key not in clockprefs.CLOCK_CHOICES or direction not in ("", "back"):
+                return {"message": "Unknown setting.", "refresh": False}
+            with self._state_lock:
+                self.settings["clock"] = clockprefs.cycle_clock(self.settings["clock"], key,
+                                                                -1 if direction == "back" else 1)
             self._save()
             return {}
         if action == "textsize":
