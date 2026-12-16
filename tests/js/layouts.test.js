@@ -44,3 +44,19 @@ test('Layout sits first in Settings > Appearance', () => {
   const app = fs.readFileSync(require.resolve('../../gamenow/web/app.js'), 'utf8');
   assert.match(app, /\['Appearance', \['layout', 'lightres'/);
 });
+
+test('Orbit registers as a Home-only layout that wants the stick and Start', () => {
+  const ctx = { window: {} };
+  for (const f of ['layouts.js', 'orbitcore.js', 'orbit.js']) {
+    vm.runInNewContext(fs.readFileSync(require.resolve(`../../gamenow/web/${f}`), 'utf8'), ctx);
+  }
+  const L = ctx.window.GN_LAYOUTS;
+  const orbit = L.get('orbit');
+  assert.ok(orbit, 'orbit is registered');
+  assert.equal(orbit.takes('home'), true);
+  assert.equal(orbit.takes('games'), false);
+  assert.equal(orbit.analog, true);
+  assert.equal(orbit.wantsStart, true);
+  assert.equal(L.active('orbit', 'home', false), orbit);
+  assert.equal(L.active('orbit', 'settings', false), null);
+});

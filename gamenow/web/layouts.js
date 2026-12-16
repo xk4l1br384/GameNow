@@ -25,6 +25,7 @@
  * api (from app.js): data(), activate(id, name), options(item), search(), section(id),
  *   controlCentre(), favourite(id), coverSample(id) => Promise<dataUri|null>, sound(kind),
  *   toast(text), glyph(button) => html, badge(button) => html (A/B swap aware),
+ *   label(button) => plain text for a button (start = menu, ls = left stick; A/B swap aware),
  *   playTime(seconds) => text, setInputMode(on), esc(text).
  */
 (function (root) {

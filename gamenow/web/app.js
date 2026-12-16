@@ -831,6 +831,14 @@
     toast: (text) => toast(text),
     glyph: (button) => glyph(button),
     badge: (button) => glyph(badgeKey(button)),
+    // Plain text for a button, for layouts that draw their own glyph (start is the menu button;
+    // ls is the left stick). Follows the controller family and Swap A and B like glyph() does.
+    label: (button) => {
+      if (button === 'ls') return 'LS';
+      const set = GLYPHS[(data && data.padStyle) || 'xbox'] || GLYPHS.xbox;
+      const k = button === 'start' ? 'menu' : badgeKey(button);
+      return set[k] || String(button).toUpperCase();
+    },
     playTime: (seconds) => playTime(seconds),
     setInputMode: () => syncLayoutInput(),
     esc,
