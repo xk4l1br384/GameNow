@@ -2,6 +2,11 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Launch and update restart race
+
+- Run `python -m unittest discover -s tests -p test_in_app_updater.py`. Two deterministic cases use a temporary feed and mock process starts and exit. One holds the launch before process tracking and verifies waiting and cancellation. The other resumes tile resolution after restart is reserved and verifies that the launch is refused.
+- For a separately authorized Windows update lab, use the disposable packages in the checklist below. Confirm that a launch already under way holds the update, including after coming Home with the game still running. After the update commits to restarting, a new launch must not start. Record the candidate SHA and actual Windows results.
+
 ## Spines layout (D-86)
 
 - Settings → Layout: A cycles Classic → Orbit → Spines → Classic, and the choice is kept after a restart. With Classic, Home looks exactly as before.

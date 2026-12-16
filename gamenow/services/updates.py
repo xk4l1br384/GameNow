@@ -304,12 +304,17 @@ class UpdatesMixin:
             if not update_install.is_frozen():
                 return stop(f"Build {offer.build} is ready to install",
                             "This is a source run. Only the packaged GameNow can install updates.")
-            # From here nothing new can start (activate refuses); look once more in case
-            # something started in the moment before.
-            with self._upd_lock:
-                self._upd_phase = "restarting"
+            # Serialize the restart reservation with launch admission. Keep the
+            # final process check outside both locks in case it takes time.
+            with self._activate_lock:
+                if self._activating:
+                    continue
+                with self._upd_lock:
+                    self._upd_phase = "restarting"
             if not self._upd_busy():
                 break
+            with self._upd_lock:
+                self._upd_phase = "waiting-game"
             log.write("update: something started just before the restart; waiting again")
         self._upd_set_status("Restarting to update...")
         exe = Path(sys.executable)
@@ -348,6 +353,9 @@ class UpdatesMixin:
         is starting or showing something, or an item it started may still be running. An item
         counts as closed only once its processes, seen before, have stayed gone for
         GONE_CONFIRM seconds. When GameNow can't tell, it waits, and the player can cancel."""
+        with self._activate_lock:
+            if self._activating:
+                return "Waiting for your app to open"
         if (self.launching is not None or self.hidden or self.web_mode
                 or self._cover is not None or self.watch is not None):
             return "Waiting for your game to finish"

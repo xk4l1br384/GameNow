@@ -992,6 +992,54 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual((starts, exits), (1, 1))
         self.assertGreaterEqual(looks.count("restarting"), 2)   # waited, then looked again
 
+    def test_restart_waits_while_a_game_launch_is_still_being_prepared(self):
+        self.api.add_tile("program", r"C:\Games\Hades\Hades.exe", "Hades")
+        hades = next(t for t in self.api.tiles if t.name == "Hades")
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+
+        def poll(_seconds):
+            self.assertEqual(self.api._upd_phase, "waiting-game")
+            self.assertIn("Waiting for", self.api._upd_status)
+            self.api.activate("action:update-cancel")
+
+        def look_up_running_game(tile):
+            # Run the updater in the middle of a real activation, before the game
+            # has a watch or process record. The worker must still see it as busy.
+            self.assertIsNone(self.api.watch)
+            self.assertFalse(self.api._upd_games)
+            starts, exits, _ = self._install_packaged(lambda: [], sleep=poll)
+            self.assertEqual((starts, exits), (0, 0))
+            self.assertEqual(self.toasts[-1], "Update cancelled.")
+            return False
+
+        self.api._upd_phase = "downloading"
+        with patch.object(self.api, "_switch_to_running", side_effect=look_up_running_game), \
+                patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch:
+            self.assertEqual(self.api.activate(hades.id)["splash"], "Hades")
+        launch.assert_called_once()
+
+    def test_item_resolved_after_restart_reservation_cannot_launch(self):
+        self.api.add_tile("program", r"C:\Games\Hades\Hades.exe", "Hades")
+        hades = next(t for t in self.api.tiles if t.name == "Hades")
+        visible = self.api._visible_tiles()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+
+        def resolve_tiles():
+            # The activation's initial phase check has passed. Let the updater
+            # reach handoff before the activation finishes resolving the tile.
+            starts, exits, _ = self._install_packaged(lambda: [])
+            self.assertEqual((starts, exits), (1, 1))
+            return visible
+
+        self.api._upd_phase = "downloading"
+        with patch.object(self.api, "_visible_tiles", side_effect=resolve_tiles), \
+                patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch:
+            reply = self.api.activate(hades.id)
+        launch.assert_not_called()
+        self.assertIn("restarting", reply["message"])
+
     def test_test_packages_install_only_from_the_lab(self):
         from gamenow import build_info
         publish(self.feed, b"new", prerelease=False, build=5)

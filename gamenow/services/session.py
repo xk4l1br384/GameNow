@@ -39,6 +39,8 @@ class SessionMixin:
             return self._pod_show(item_id)
         if item_id.startswith(("plex:", "plexw:", "plexr:")):
             with self._activate_lock:
+                if self._upd_phase == "restarting":
+                    return {"message": "GameNow is restarting to update.", "refresh": False}
                 if self._activating or self.launching is not None or self.hidden or self.web_mode:
                     return {"refresh": False}
                 self._activating = True
@@ -55,6 +57,8 @@ class SessionMixin:
         if tile is None:
             return {"message": "That item no longer exists.", "refresh": True}
         with self._activate_lock:
+            if self._upd_phase == "restarting":
+                return {"message": "GameNow is restarting to update.", "refresh": False}
             if self._activating or self.launching is not None or self.hidden or self.web_mode:
                 return {"refresh": False}   # a launch or website session is already under way
             self._activating = True
