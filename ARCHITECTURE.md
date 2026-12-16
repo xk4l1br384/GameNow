@@ -149,6 +149,8 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
 
+Launch admission and the updater’s transition to restarting share `_activate_lock`. A launch sets `_activating` before resolving a running process or starting a program, and releases that reservation after session state is recorded or the attempt fails. The updater waits while it is set. After reserving restart, the updater checks the session and tracked processes again outside the lock. A busy result returns the updater to its waiting phase.
+
 `launcher.launch(tile)` returns `(is_running probe, appear_timeout)`. `RunWatch` turns True once the app has been seen and then stays gone for a grace period, or never appears. The probes are:
 - Steam: the `RunningAppID` registry value plus the install folder (Big Picture: its window title);
 - Store apps: the package folder;
@@ -192,6 +194,8 @@ The dependent release job verifies the checksum and publishes `obsidian-preview-
 
 Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
 
+In-app update confirmation uses one pending token paired with the immutable offer. Under the update lock, an identical feed refresh leaves the token valid, an offer or channel change clears it, and accepting consumes it before starting the worker. The worker re-reads the same channel and requires the confirmed offer to match before it downloads. The page sends the token through the existing confirmation action.
+
 ### Compatibility identifiers
 
 | Identifier | Reason retained |
@@ -203,6 +207,10 @@ Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.ym
 | `%APPDATA%\GameNow-Preview`, `Local\GameNow-Obsidian-Preview` | Existing app data location and single-instance protection. |
 
 Historical names and commit references in the changelog and decision log identify the original work and releases. The preview packaging rename does not rename the delivery branch or migrate app data.
+
+### Library import saves
+
+Manual shortcuts, folder scans, store imports and automatic imports prepare a candidate config under the library state lock. They use the same numbered, atomic write as other saves. The library publishes new tiles and changes to hidden keys only after the write succeeds. A failed folder import keeps its scan token so the same selection can be retried. Background availability results are independent of writes.
 
 ## Module map
 

@@ -715,8 +715,69 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertEqual(card["badge"], "New")
         result = self.api.activate("action:update-check")
         self.assertEqual(result["confirm"]["yes"], "Update & Restart")
-        self.assertEqual(result["confirm"]["then"], "action:update-restart-confirm")
+        self.assertRegex(result["confirm"]["then"], r"^action:update-restart-confirm:[0-9a-f]{32}$")
         self.assertEqual(self.notices, [])    # a manual check needs no notification
+
+    def _scheduled_update_check(self):
+        self.api._upd_policy.next_due = 0
+        self.api._upd_check(manual=False)
+
+    def test_offer_change_invalidates_open_confirmation(self):
+        for name, replacement in (("new build", 6), ("new asset for same build", 5),
+                                  ("withdrawn", None)):
+            with self.subTest(name=name):
+                (self.feed / "releases.json").write_text("[]")
+                publish(self.feed, b"original", prerelease=False, build=5)
+                self.api._upd_check(manual=True)
+                old_action = self.api.activate("action:update-check")["confirm"]["then"]
+                (self.feed / "releases.json").write_text("[]")
+                if replacement is not None:
+                    publish(self.feed, b"modified", prerelease=False, build=replacement)
+                self._scheduled_update_check()
+                with patch("gamenow.services.updates.threading.Thread") as worker:
+                    rejected = self.api.activate(old_action)
+                    worker.assert_not_called()
+                    self.assertEqual(self.api._upd_phase, "idle")
+                    self.assertIn("Check for updates again", rejected["message"])
+                    if replacement is not None:
+                        new_prompt = self.api.activate("action:update-check")["confirm"]
+                        self.assertIn(f"Build {replacement} ", new_prompt["text"])
+                        self.api.activate(new_prompt["then"])
+                        worker.assert_called_once()
+                        self.assertEqual(worker.call_args.kwargs["args"], (self.api._upd_offer,))
+                        self.api._upd_phase = "idle"
+
+    def test_confirmation_only_authorizes_one_install_and_survives_identical_refresh(self):
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        old_action = self.api.activate("action:update-check")["confirm"]["then"]
+        action = self.api.activate("action:update-check")["confirm"]["then"]
+        self.assertNotEqual(old_action, action)
+        self._scheduled_update_check()
+        with patch("gamenow.services.updates.threading.Thread") as worker:
+            self.api.activate("action:update-restart-confirm")
+            self.api.activate(old_action)
+            worker.assert_not_called()
+            self.api.activate(action)
+            worker.assert_called_once()
+            worker.return_value.start.assert_called_once()
+            self.assertEqual(worker.call_args.kwargs["args"], (self.api._upd_offer,))
+            self.api._upd_phase = "idle"  # The mocked worker stopped without changing the offer.
+            self.api.activate(action)
+            worker.assert_called_once()
+
+    def test_channel_round_trip_cannot_restore_old_confirmation(self):
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+        old_action = self.api.activate("action:update-check")["confirm"]["then"]
+        with patch.object(self.api, "_upd_start_check"):
+            self.api.activate("action:update-channel")
+            self.api.activate("action:update-channel")
+        self.api._upd_check(manual=True)
+        self.assertEqual(self.api._upd_offer.channel, "stable")
+        with patch("gamenow.services.updates.threading.Thread") as worker:
+            self.api.activate(old_action)
+            worker.assert_not_called()
 
     def test_automatic_check_announces_once_and_installs_nothing(self):
         publish(self.feed, b"new", prerelease=False, build=5)
@@ -930,6 +991,54 @@ class SettingsFlowTests(unittest.TestCase):
         starts, exits, _ = self._install_packaged(lambda: next(answers))
         self.assertEqual((starts, exits), (1, 1))
         self.assertGreaterEqual(looks.count("restarting"), 2)   # waited, then looked again
+
+    def test_restart_waits_while_a_game_launch_is_still_being_prepared(self):
+        self.api.add_tile("program", r"C:\Games\Hades\Hades.exe", "Hades")
+        hades = next(t for t in self.api.tiles if t.name == "Hades")
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+
+        def poll(_seconds):
+            self.assertEqual(self.api._upd_phase, "waiting-game")
+            self.assertIn("Waiting for", self.api._upd_status)
+            self.api.activate("action:update-cancel")
+
+        def look_up_running_game(tile):
+            # Run the updater in the middle of a real activation, before the game
+            # has a watch or process record. The worker must still see it as busy.
+            self.assertIsNone(self.api.watch)
+            self.assertFalse(self.api._upd_games)
+            starts, exits, _ = self._install_packaged(lambda: [], sleep=poll)
+            self.assertEqual((starts, exits), (0, 0))
+            self.assertEqual(self.toasts[-1], "Update cancelled.")
+            return False
+
+        self.api._upd_phase = "downloading"
+        with patch.object(self.api, "_switch_to_running", side_effect=look_up_running_game), \
+                patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch:
+            self.assertEqual(self.api.activate(hades.id)["splash"], "Hades")
+        launch.assert_called_once()
+
+    def test_item_resolved_after_restart_reservation_cannot_launch(self):
+        self.api.add_tile("program", r"C:\Games\Hades\Hades.exe", "Hades")
+        hades = next(t for t in self.api.tiles if t.name == "Hades")
+        visible = self.api._visible_tiles()
+        publish(self.feed, b"new", prerelease=False, build=5)
+        self.api._upd_check(manual=True)
+
+        def resolve_tiles():
+            # The activation's initial phase check has passed. Let the updater
+            # reach handoff before the activation finishes resolving the tile.
+            starts, exits, _ = self._install_packaged(lambda: [])
+            self.assertEqual((starts, exits), (1, 1))
+            return visible
+
+        self.api._upd_phase = "downloading"
+        with patch.object(self.api, "_visible_tiles", side_effect=resolve_tiles), \
+                patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch:
+            reply = self.api.activate(hades.id)
+        launch.assert_not_called()
+        self.assertIn("restarting", reply["message"])
 
     def test_test_packages_install_only_from_the_lab(self):
         from gamenow import build_info

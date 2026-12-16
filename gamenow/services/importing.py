@@ -5,15 +5,18 @@ import ntpath
 import threading
 import uuid
 from pathlib import Path
-from .. import discovery
 from urllib.parse import urlparse
 
 from .. import (
     config,
+    discovery,
     log,
     providers,
     shortcuts,
 )
+
+
+SAVE_ERROR = "GameNow couldn't save your library. Try again."
 
 
 class ImportMixin:
@@ -32,6 +35,18 @@ class ImportMixin:
         source, key = pair
         snapshot = self._installed_sources.get(source)
         return snapshot is not None and key not in snapshot
+
+    def _commit_import(self, added: list[config.Tile], unhide: set[str] | None = None) -> bool:
+        """Persist the proposed changes before exposing them. Caller holds _state_lock."""
+        if not added and not unhide:
+            return True
+        hidden = [key for key in self.settings["hidden_games"] if key not in unhide] if unhide else None
+        if not self._save(tiles=[*self.tiles, *added], hidden_games=hidden):
+            return False
+        self.tiles.extend(added)
+        if hidden is not None:
+            self.settings["hidden_games"] = hidden
+        return True
 
     def _sync_installed_games(self) -> None:
         """Refresh installation status and add newly detected store games if enabled."""
@@ -63,19 +78,18 @@ class ImportMixin:
                     for tile in found:
                         key = discovery.identity_key(tile)
                         if key and key not in hidden and key not in have:
-                            self.tiles.append(tile)
                             have.add(key)
                             added.append(tile)
+                    if not self._commit_import(added):
+                        added.clear()
                 snapshot = dict(self._installed_sources)
                 snapshot.update(updates)
                 snapshot["local"] = local | {t.id for t in self.tiles if t.id.startswith("local-") and t.id not in self._installed_sources.get("local", set()) and discovery.is_file(t.target)}
                 changed = snapshot != self._installed_sources
                 self._installed_sources = snapshot
-            if added:
-                self._save()
-                for tile in added:
-                    self._queue_icon(tile)
-                    self._queue_art(tile)
+            for tile in added:
+                self._queue_icon(tile)
+                self._queue_art(tile)
             if changed or added:
                 self._run_js("window.gn && window.gn.refresh()")
             log.write(f"library sync: {len(added)} new installed game(s)")
@@ -111,20 +125,19 @@ class ImportMixin:
             for key, tile in self._folder_candidates.items():
                 path = discovery.path_key(tile.target)
                 if key in wanted and path not in have and discovery.is_file(tile.target):
-                    self.tiles.append(tile)
                     added.append(tile)
                     have.add(path)
+            if not self._commit_import(added):
+                return {"ok": False, "count": 0, "retry": True, "message": SAVE_ERROR}
             self._folder_candidates = {}
             self._folder_token = ""
             if added and "local" in self._installed_sources:
                 snapshot = dict(self._installed_sources)
                 snapshot["local"] = set(snapshot["local"]) | {t.id for t in added}
                 self._installed_sources = snapshot
-        if added:
-            self._save()
-            for tile in added:
-                self._queue_icon(tile)
-                self._queue_art(tile)
+        for tile in added:
+            self._queue_icon(tile)
+            self._queue_art(tile)
         return {"ok": True, "count": len(added), "message": f"Added {len(added)} local game(s)."}
 
     def _discovered(self) -> list[tuple[str, config.Tile]]:
@@ -158,32 +171,38 @@ class ImportMixin:
         wanted = {str(k) for k in (keys or [])}
         added = []
         restored = 0
-        for _, tile in self._discovered():
-            if tile.id not in wanted:
-                continue
-            with self._state_lock:
+        unhide = set()
+        selected = [tile for _, tile in self._discovered() if tile.id in wanted]
+        with self._state_lock:
+            hidden = set(self.settings["hidden_games"])
+            steam_targets = {t.target for t in self.tiles if t.kind == config.STEAM}
+            tile_ids = {t.id for t in self.tiles}
+            snapshot = {source: set(keys) for source, keys in self._installed_sources.items()}
+            for tile in selected:
                 key = discovery.hidden_key(tile)
-                was_hidden = key and key in self.settings["hidden_games"]
+                was_hidden = key in hidden and key not in unhide
                 if was_hidden:
-                    self.settings["hidden_games"].remove(key)
-                if not self._already_added(tile):
-                    tile.color = self._next_color()
-                    self.tiles.append(tile)
+                    unhide.add(key)
+                exists = tile.target in steam_targets if tile.kind == config.STEAM else tile.id in tile_ids
+                if not exists:
+                    tile.color = self._next_color(len(added))
                     added.append(tile)
+                    tile_ids.add(tile.id)
+                    if tile.kind == config.STEAM:
+                        steam_targets.add(tile.target)
                 elif was_hidden:
                     restored += 1
                 pair = discovery.identity(tile)
-                if pair and pair[0] in self._installed_sources:
-                    snapshot = dict(self._installed_sources)
-                    snapshot[pair[0]] = set(snapshot[pair[0]]) | {pair[1]}
-                    self._installed_sources = snapshot
-        if added or restored:
-            self._save()
-            for tile in added:
-                self._queue_icon(tile)
-                self._queue_art(tile)
-            if self._start_threads and any(t.kind == config.STEAM for t in added):
-                threading.Thread(target=self._check_coop, daemon=True).start()
+                if pair and pair[0] in snapshot:
+                    snapshot[pair[0]].add(pair[1])
+            if not self._commit_import(added, unhide):
+                return {"ok": False, "count": 0, "retry": True, "message": SAVE_ERROR}
+            self._installed_sources = snapshot
+        for tile in added:
+            self._queue_icon(tile)
+            self._queue_art(tile)
+        if self._start_threads and any(t.kind == config.STEAM for t in added):
+            threading.Thread(target=self._check_coop, daemon=True).start()
         count = len(added) + restored
         return {"ok": True, "count": count,
                 "message": f"Added {count} game{'' if count == 1 else 's'}." if count else "Nothing new to add."}
@@ -214,8 +233,9 @@ class ImportMixin:
                 return {"ok": False, "message": "Unknown kind of game."}
         except ValueError as exc:
             return {"ok": False, "message": str(exc)}
-        self.tiles.append(tile)
-        self._save()
+        with self._state_lock:
+            if not self._commit_import([tile]):
+                return {"ok": False, "message": SAVE_ERROR}
         self._queue_icon(tile)
         self._queue_art(tile)
         return {"ok": True, "message": f"Added {tile.name}."}
@@ -243,14 +263,14 @@ class ImportMixin:
                 elif self._effective_category(existing) != "game":
                     message += " Use its Options → Shelf → Game to move it."
                 return {"ok": False, "message": message}
-            self.tiles.append(tile)
+            if not self._commit_import([tile]):
+                return {"ok": False, "message": SAVE_ERROR}
             if "local" in self._installed_sources:
                 snapshot = dict(self._installed_sources)
                 snapshot["local"] = set(snapshot["local"]) | {tile.id}
                 self._installed_sources = snapshot
-        self._save()
         self._queue_icon(tile)
-        return {"ok": True, "message": f"Added {tile.name} to Your Games."}
+        return {"ok": True, "message": f"Added {tile.name} to Games."}
 
     def programs(self) -> dict:
         """Start-menu programs for the controller picker. `added` marks ones already tiles."""

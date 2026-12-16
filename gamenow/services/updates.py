@@ -47,6 +47,7 @@ class UpdatesMixin:
         self._upd_policy = update_policy.CheckPolicy(self._upd_channel)
         self._upd_lock = threading.Lock()
         self._upd_offer: update_offer.Offer | None = None
+        self._upd_confirmation: tuple[str, update_offer.Offer] | None = None
         self._upd_phase = "idle"   # idle, downloading, waiting-game, restarting
         self._upd_cancel = threading.Event()
         self._upd_status = (self._upd_source.reason if self._upd_source and self._upd_source.kind == "none"
@@ -114,20 +115,27 @@ class UpdatesMixin:
             self._upd_start_check(manual=True)
             return {"refresh": False}
         if action == "update-restart":
-            offer = self._upd_offer
-            if offer is None or self._upd_phase != "idle":
-                return {"refresh": False}
+            with self._upd_lock:
+                offer = self._upd_offer
+                if offer is None or self._upd_phase != "idle":
+                    return {"refresh": False}
+                token = update_install.new_token()
+                self._upd_confirmation = (token, offer)
             return {"refresh": False, "confirm": {
                 "title": "Update & Restart?",
                 "text": f"Build {offer.build} ({update_offer.CHANNEL_NAMES[offer.channel]}) is ready. GameNow "
                         "downloads it and checks it against the release checksum, then closes and starts the new build. "
                         "If a game is running, it waits until you finish. Your games and settings stay.",
-                "yes": "Update & Restart", "then": "action:update-restart-confirm"}}
-        if action == "update-restart-confirm":
+                "yes": "Update & Restart", "then": f"action:update-restart-confirm:{token}"}}
+        if action == "update-restart-confirm" or action.startswith("update-restart-confirm:"):
+            token = action.partition(":")[2]
             with self._upd_lock:
                 offer = self._upd_offer
-                if offer is None or self._upd_phase != "idle":
-                    return {"refresh": False}
+                if (offer is None or self._upd_phase != "idle"
+                        or self._upd_confirmation != (token, offer)):
+                    return {"message": "This update confirmation is no longer valid. Check for updates again.",
+                            "refresh": True}
+                self._upd_confirmation = None
                 self._upd_phase = "downloading"
                 self._upd_cancel.clear()
             threading.Thread(target=self._upd_install, args=(offer,), name="update", daemon=True).start()
@@ -146,6 +154,7 @@ class UpdatesMixin:
             new = channels[(channels.index(self._upd_channel) + 1) % len(channels)]
             self._upd_channel = new
             self._upd_offer = None   # an offer from the other channel no longer applies
+            self._upd_confirmation = None
             self._upd_policy.set_channel(new)
         state = update_install.read_state()
         state["channel"] = new
@@ -183,6 +192,8 @@ class UpdatesMixin:
             with self._upd_lock:
                 current = self._upd_policy.finish(ticket, time.monotonic())
                 if current and self._upd_phase == "idle":
+                    if offer != self._upd_offer:
+                        self._upd_confirmation = None
                     self._upd_offer = offer
                     self._upd_status = status
                 again = self._upd_policy.take_pending()
@@ -247,7 +258,7 @@ class UpdatesMixin:
         # only if it still offers exactly this build and file (not withdrawn or replaced).
         self._upd_set_status("Checking...")
         status, fresh = self._upd_query(offer.channel)
-        if fresh is None or (fresh.build, fresh.asset) != (offer.build, offer.asset):
+        if fresh != offer:
             with self._upd_lock:
                 self._upd_offer = fresh
             log.write(f"update: build {offer.build} is no longer offered; nothing installed")
@@ -293,12 +304,17 @@ class UpdatesMixin:
             if not update_install.is_frozen():
                 return stop(f"Build {offer.build} is ready to install",
                             "This is a source run. Only the packaged GameNow can install updates.")
-            # From here nothing new can start (activate refuses); look once more in case
-            # something started in the moment before.
-            with self._upd_lock:
-                self._upd_phase = "restarting"
+            # Serialize the restart reservation with launch admission. Keep the
+            # final process check outside both locks in case it takes time.
+            with self._activate_lock:
+                if self._activating:
+                    continue
+                with self._upd_lock:
+                    self._upd_phase = "restarting"
             if not self._upd_busy():
                 break
+            with self._upd_lock:
+                self._upd_phase = "waiting-game"
             log.write("update: something started just before the restart; waiting again")
         self._upd_set_status("Restarting to update...")
         exe = Path(sys.executable)
@@ -337,6 +353,9 @@ class UpdatesMixin:
         is starting or showing something, or an item it started may still be running. An item
         counts as closed only once its processes, seen before, have stayed gone for
         GONE_CONFIRM seconds. When GameNow can't tell, it waits, and the player can cancel."""
+        with self._activate_lock:
+            if self._activating:
+                return "Waiting for your app to open"
         if (self.launching is not None or self.hidden or self.web_mode
                 or self._cover is not None or self.watch is not None):
             return "Waiting for your game to finish"
