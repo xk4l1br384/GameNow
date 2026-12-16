@@ -18,6 +18,7 @@ from .services.ambient import AmbientMixin
 from .services.artwork import ArtworkMixin
 from .services.cards import CardsMixin
 from .services.coop import CoopMixin
+from .services.folderpick import FolderPickMixin
 from .services.importing import ImportMixin
 from .services.library import LibraryMixin
 from .services.playtime import PlayTimeMixin
@@ -36,7 +37,7 @@ from .services.updates import UpdatesMixin
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
           SessionMixin, SettingsMixin, InputMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin,
-          UpdatesMixin):
+          UpdatesMixin, FolderPickMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,
@@ -102,19 +103,33 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._steam_front_candidate: tuple[int, int] | None = None
         self._steam_front_since: float | None = None
         self._steam_front_matched = False
+        self._front_retry_at = 0.0
         self._steam_splash_lowered = False
         self._cover: steamcover.Cover | None = None   # Steam game with GameNow left behind it
         self._steam_ontop_deferred = False   # lowered after a Steam time limit (#33)
         self._steam_covered = False   # ...and GameNow is not known to be in front
+        self._deferred_return_pending = False   # seen local exit waiting for safe foreground/blank settle
+        self._deferred_empty_since: float | None = None
+        self._deferred_return_lock = threading.Lock()   # one deferred return, automatic or explicit
         self.active_tile: config.Tile | None = None   # the app GameNow last started
         self._focus_after: str | None = None   # item id to select again when the app ends
+        self._activate_lock = threading.Lock()
+        self._activating = False
+        self._youtube_recovery: tuple[int, str] | None = None   # (attempt, origin_id) for browser fallback
+        self._youtube_attempt: int = 0
+        self._launch_token: int = 0
         # Quick menu
         self.menu = None                 # its window, created the first time it opens
         self.menu_open = False
         self._inline_menu = False
         self._menu_busy = False
+        self._menu_lock = threading.RLock()
+        self._menu_gen: int = 0
         self._menu_target: tuple[int, int, str] = (0, 0, "")   # app in front when it opened
-        self._own_pids: tuple[float, set[int]] = (0.0, set())
+        self._menu_target_started: float | None = None
+        self._menu_close_tokens: dict[str, tuple[str, dict]] = {}
+        self._menu_pending_close: tuple[int, str, dict] | None = None
+        self._own_snapshot: tuple[float, dict[int, float | None]] = (0.0, {})
         self.controller: win.Controller | None = None
         self._capture: dict | None = None   # recording new quick menu buttons
         self._status: tuple[float, dict] = (0.0, {})
@@ -125,6 +140,9 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._discovery_lock = threading.Lock()
         self._folder_candidates: dict[str, config.Tile] = {}
         self._folder_token = ""
+        self._ftree_lock = threading.Lock()      # the controller folder tree (services/folderpick.py)
+        self._ftree_token = ""
+        self._ftree_paths: list[str] = []
         self._plex_init()
         self._pod_init()
         self._remote_init()
@@ -132,8 +150,9 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             self._queue_icon(tile)
 
     def on_launcher_closing(self) -> None:
-        """Stop input and new window creation before the main window is destroyed."""
+        """Stop input, new window creation, and any pending menu close before the main window is destroyed."""
         self._shutdown.set()
+        self._retire_menu_generation()
 
     def _close_auxiliary_windows(self) -> None:
         # Detach before destroy: a website's closed event must not restore the launcher.
@@ -142,8 +161,10 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
             web, self._web = self._web, None
             jobs, self._web_jobs = self._web_jobs, None
             self.menu_open = self.web_mode = self._inline_menu = False
+            self._retire_menu_generation()
             self.watch = None
             self._cover = None
+            self._youtube_recovery = None
         if jobs is not None:
             try:
                 jobs.put_nowait(None)

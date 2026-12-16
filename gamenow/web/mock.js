@@ -193,6 +193,7 @@
       { id: 'action:update', kind: 'action', name: 'Update GameNow', subtitle: 'Update available', badge: 'New', description: 'Checks GitHub for a newer build.', kicker: 'Setting', glyph: 'UP', color: '#4caf50' },
       { id: 'action:sgdb', kind: 'action', name: 'SteamGridDB', subtitle: 'Not set up', badge: 'Set up', description: 'Artwork.', kicker: 'Setting', glyph: 'SG', color: '#3a7bd5' },
       { id: 'action:edgeweb', kind: 'action', name: 'Websites in Edge', subtitle: 'Off', toggle: false, description: 'Opens website tiles in Microsoft Edge, each with its own sign-in.', kicker: 'Setting', glyph: 'e', color: '#0078d4' },
+      { id: 'action:youtubetv', kind: 'action', name: 'YouTube', subtitle: ytState.player === 'vacuumtube' ? (ytState.pathOk ? 'VacuumTube' : 'VacuumTube (not set up)') : ytState.player === 'website' ? 'Website' : 'TV interface', description: 'Choose how YouTube opens: TV interface in Microsoft Edge, the regular website inside GameNow, or an optional local VacuumTube install.', kicker: 'Setting', glyph: 'TV', color: '#ff0033' },
       { id: 'action:mouse', kind: 'action', name: 'Controller as mouse', subtitle: mouse.stick === 'right' ? 'Right stick · ' + MOUSE.speed[mouse.speed] : 'Left stick · ' + MOUSE.speed[mouse.speed], description: 'How the controller drives the mouse in apps set to Mouse.', kicker: 'Setting', glyph: '\u2316', color: '#26a69a',
         mouse: Object.keys(MOUSE).map((key) => ({ key, label: MOUSE_LABELS[key], value: MOUSE[key][mouse[key]] })) },
       { id: 'action:plex', kind: 'action', name: 'Plex', subtitle: plexLinked ? 'Linked · Living Room' : 'Not linked', description: 'Shows your Plex Continue Watching on Home.', kicker: 'Setting', glyph: '\u25B6', color: '#e5a00d' },
@@ -257,10 +258,61 @@
 
   const ok = (v) => Promise.resolve(v);
   let prismVolume=10, prismMuted=false;
+  const ytState = { player: 'edge_tv', pathOk: false, detected: true };
+  const ytPayload = (extra) => ({
+    open: 'youtubeplayer',
+    player: ytState.player,
+    pathStatus: ytState.pathOk ? 'ok' : 'unset',
+    reason: ytState.pathOk ? 'ok' : 'unset',
+    exeName: ytState.pathOk ? 'VacuumTube.exe' : '',
+    detected: ytState.detected,
+    refresh: false,
+    ...(extra || {}),
+  });
+  // Folder tree sample (services/folderpick.py): every folder holds a few more.
+  const mockTree = {
+    paths: [],
+    add(path, name, parent) { this.paths.push(path); return { id: this.paths.length - 1, name, parent }; },
+    open() {
+      this.paths = [];
+      const roots = ['C:', 'D:', 'G:'].map((d) => this.add(d + '\\', d, -1));
+      const kids = this.list(2).nodes;
+      roots[2].open = true; roots[2].loaded = true;
+      return { token: 'sample', nodes: roots.concat(kids), focus: 2 };
+    },
+    list(id) {
+      const base = this.paths[id] || 'G:\\';
+      const names = base.length < 4 ? ['Games', 'Emulators', 'Installers'] : ['Castlevania', 'Hades', 'Hollow Knight', 'Stardew Valley'];
+      return { token: 'sample', parent: id, more: false,
+        nodes: base.split('\\').length > 3 ? [] : names.map((n) => this.add(base.replace(/\\$/, '') + '\\' + n, n, id)) };
+    },
+    path(id) { return this.paths[id] || ''; },
+  };
   window.pywebview = {
     api: {
       state: () => ok(state()),
       activate: (id) => {
+        if (id === 'action:folders-open') return ok({ refresh: false, folders: mockTree.open() });
+        if (id.startsWith('action:folders-list:')) return ok({ refresh: false, folders: mockTree.list(Number(id.split(':').pop())) });
+        if (id.startsWith('action:folders-pick:')) return ok({ refresh: false, path: mockTree.path(Number(id.split(':').pop())) });
+        if (id === 'action:gamedrive') return ok({ message: 'Folder lists open on G:' });
+        if (id === 'action:youtubetv') return ok(ytPayload());
+        if (id.startsWith('action:youtube-player:')) {
+          const mode = id.slice('action:youtube-player:'.length);
+          if (['edge_tv', 'website', 'vacuumtube'].includes(mode)) ytState.player = mode;
+          return ok(ytPayload({ refresh: true }));
+        }
+        if (id === 'action:youtube-vacuumtube-browse' || id === 'action:youtube-vacuumtube-detect') {
+          ytState.pathOk = true;
+          ytState.player = 'vacuumtube';
+          return ok(ytPayload({ refresh: true, message: 'VacuumTube saved.' }));
+        }
+        if (id === 'action:youtube-open-browser' || id.startsWith('action:youtube-open-browser:')) {
+          return ok({ message: 'YouTube website preview.', refresh: false });
+        }
+        if (id === 'action:youtube-recovery-dismiss' || id.startsWith('action:youtube-recovery-dismiss:')) {
+          return ok({ refresh: false });
+        }
         if (id.startsWith('pod:')) return ok({ message: 'Sample episode: playback is not available in the preview.', refresh: false });
         if (id === 'action:podcasts-shows') return ok({ open: 'podcasts', view: 'shows', title: 'All podcasts', items: [
           { id: 'pods:f1', kind: 'podshow', name: 'Checkpoint Radio', subtitle: '12 episodes', icon: PODCASTS.items[0].icon },

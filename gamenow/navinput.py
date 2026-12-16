@@ -129,6 +129,15 @@ class PadPresence:
         return None
 
 
+def is_neutral(pad: win.Pad | None) -> bool:
+    """True when no buttons, sticks or triggers are pressed above thresholds."""
+    if pad is None:
+        return True
+    return (pad.buttons == 0
+            and max(abs(pad.lx), abs(pad.ly), abs(pad.rx), abs(pad.ry)) < STICK_THRESHOLD
+            and pad.lt < TRIGGER_OFF and pad.rt < TRIGGER_OFF)
+
+
 def swap_ab(buttons: int) -> int:
     """A and B exchanged (the Swap A and B accessibility setting)."""
     a, b = win.BUTTON["a"], win.BUTTON["b"]

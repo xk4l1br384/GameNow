@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
 
-from .. import audio, display, log, padmodes, preview_mode, system, telemetry
+from .. import audio, display, launcher, log, padmodes, preview_mode, system, telemetry
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
@@ -31,12 +32,32 @@ class QuickMenuMixin:
         except Exception:
             pass
 
+    def _menu_state_lock(self) -> threading.RLock:
+        lock = getattr(self, "_menu_lock", None)
+        if lock is None:
+            lock = self._menu_lock = threading.RLock()
+        return lock
+
+    def _is_shutting_down(self) -> bool:
+        ev = getattr(self, "_shutdown", None)
+        return bool(ev is not None and ev.is_set())
+
+    def _retire_menu_generation(self) -> None:
+        with self._menu_state_lock():
+            self._menu_gen = getattr(self, "_menu_gen", 0) + 1
+            self._menu_close_tokens = {}
+            self._menu_pending_close = None
+
     def _open_menu(self) -> None:
         if self._shutdown.is_set() or self.menu_open or self._menu_busy:
             return
         self._menu_busy = True
+        self._deferred_empty_since = None   # time spent in the menu never counts toward a blank
+        self._retire_menu_generation()
         # Remember what was in front: that is the app "Close" refers to.
-        self._menu_target = system.foreground()
+        target = system.foreground()
+        self._menu_target = target
+        self._menu_target_started = system.process_started_at(target[1]) if target[1] else None
         threading.Thread(target=self._show_menu, daemon=True).start()
 
     def _show_menu(self) -> None:
@@ -87,7 +108,7 @@ class QuickMenuMixin:
             system.force_foreground(hwnd)
             self.menu_open = True
             self._menu_js("window.ov && window.ov.open()")
-            log.write(f"menu: opened over '{self._menu_target[2]}'")
+            log.write(f"menu: opened over hwnd={self._menu_target[0]} pid={self._menu_target[1]}")
         except Exception as exc:
             log.write(f"menu: could not open: {exc}")
             self.menu_open = False
@@ -97,10 +118,17 @@ class QuickMenuMixin:
             self._menu_busy = False
 
     def _close_menu(self, refocus: bool = True) -> None:
-        if not self.menu_open:
+        with self._menu_state_lock():
+            was_open = getattr(self, "menu_open", False)
+            self.menu_open = False
+            self._retire_menu_generation()
+        if not was_open:
             return
-        self.menu_open = False
-        if self._inline_menu:
+        self._deferred_empty_since = None   # a fresh blank is required after the menu closes
+        self._finish_close_menu(refocus=refocus)
+
+    def _finish_close_menu(self, refocus: bool = True) -> None:
+        if getattr(self, "_inline_menu", False):
             self._menu_js("window.ov && window.ov.close()")
             self._inline_menu = False
             return
@@ -112,30 +140,88 @@ class QuickMenuMixin:
         system.set_taskbar_visible(True)
         if not refocus:
             return
+        if getattr(self, "_steam_ontop_deferred", False):
+            # GameNow is deliberately lowered (a prompt or the app is in front): dismissing the
+            # menu never raises it. Only Back to GameNow / recall, or the verified automatic
+            # return, bring it forward. Give the previous window its input back.
+            target = self._menu_target[0]
+            if target and target != self._hwnd(LAUNCHER_TITLE):
+                system.force_foreground(target)
+            return
         if not self.hidden and not self.web_mode:
             system.force_foreground(self._hwnd(LAUNCHER_TITLE))
         elif self._menu_target[0]:
             system.force_foreground(self._menu_target[0])   # give the app its input back
 
     def _on_menu_closed(self) -> None:
-        self.menu = None
-        if self._inline_menu:
-            return
-        self.menu_open = False
+        with self._menu_state_lock():
+            self.menu = None
+            if self._inline_menu:
+                return
+            self.menu_open = False
+            self._retire_menu_generation()
         system.set_taskbar_visible(True)
+
+    def _resolve_menu_close_target(self, gen: int | None = None) -> dict | None:
+        """Bind a verified, immutable close target snapshot for the current menu generation.
+        Returns None when identity cannot be positively established or target is protected."""
+        if gen is None:
+            gen = getattr(self, "_menu_gen", 0)
+        if getattr(self, "web_mode", False) and getattr(self, "_web", None) is not None:
+            return {
+                "gen": gen,
+                "kind": "web",
+                "web": self._web,
+                "label": getattr(self._web, "title", None) or "the website",
+            }
+        hwnd, pid, title = getattr(self, "_menu_target", (0, 0, ""))
+        started_at = getattr(self, "_menu_target_started", None)
+        if not hwnd or not pid or pid <= 4 or started_at is None:
+            return None
+        own = system.own_pids(include_unverified=True)
+        pname = system.process_name(pid)
+        if system.is_protected(pid, pname, own):
+            return None
+        if not system.pid_matches(pid, started_at):
+            return None
+        if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+            return None
+        label = title or pname or "this app"
+        tile = getattr(self, "active_tile", None)
+        cover = getattr(self, "_cover", None)
+        if tile is not None and tile.id != "desktop":
+            if (cover is not None and pid == cover.game_pid
+                    and cover.game_started_at is not None
+                    and started_at == cover.game_started_at):
+                label = tile.name
+            else:
+                try:
+                    if pid in launcher.running_pids(tile):
+                        label = tile.name
+                except Exception:
+                    pass
+        return {
+            "gen": gen,
+            "kind": "window",
+            "hwnd": hwnd,
+            "pid": pid,
+            "started_at": started_at,
+            "label": label,
+        }
 
     def _menu_app(self) -> str | None:
         """Name of the app the menu can close, or None when there is nothing safe to close."""
-        if self.web_mode and self._web is not None:
-            return getattr(self._web, "title", None) or "the website"
-        hwnd, pid, title = self._menu_target
-        if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
-            return None
-        if self.active_tile is not None and self.active_tile.id != "desktop":
-            return self.active_tile.name
-        return title or system.process_name(pid) or "this app"
+        target = self._resolve_menu_close_target()
+        return target["label"] if target is not None else None
 
     def menu_state(self) -> dict:
+        # Capture the generation first, before any blocking work, so a refresh that stalls
+        # (window listing, audio) can never mint into, or clear, a later generation.
+        with self._menu_state_lock():
+            gen_before = getattr(self, "_menu_gen", 0)
+            pending = getattr(self, "_menu_pending_close", None)
+            has_pending = pending is not None and pending[0] == gen_before
+            can_mint = getattr(self, "menu_open", False) and not self._is_shutting_down() and not has_pending
         items = []
         if self.hidden or self.web_mode or self._steam_ontop_deferred:
             items.append({"id": "home", "label": "Back to GameNow", "icon": "\u2302"})
@@ -156,7 +242,7 @@ class QuickMenuMixin:
                           {"id": "media", "arg": "next", "label": "Next", "icon": "\u23ED"},
                           {"id": "media", "arg": "prev", "label": "Previous", "icon": "\u23EE"},
                       ]})
-        if self.hidden and self.active_tile is not None:
+        if self.hidden and self.active_tile is not None and not self._is_vacuumtube_tile(self.active_tile):
             mode = self._pad_mode(self.active_tile)
             items.append({"id": "mode", "label": "Controller as", "icon": "\U0001F3AE",
                           "value": padmodes.MODE_LABELS[mode],
@@ -171,12 +257,37 @@ class QuickMenuMixin:
         if switch:
             items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
                           "hint": "Another open app or game", "children": switch})
-        app = self._menu_app()
-        if app:
-            items.append({"id": "close", "label": f"Close {app}", "icon": "\u2715",
+        close_target = self._resolve_menu_close_target(gen=gen_before) if can_mint else None
+        close_token = kill_token = ""
+        with self._menu_state_lock():
+            tokens = getattr(self, "_menu_close_tokens", None)
+            if tokens is None:
+                tokens = {}
+                self._menu_close_tokens = tokens
+            if getattr(self, "_menu_gen", 0) != gen_before:
+                # A stale refresh (menu retired/reopened meanwhile) must not touch the
+                # current generation's tokens.
+                close_target = None
+            else:
+                tokens.clear()
+                pending = getattr(self, "_menu_pending_close", None)
+                has_pending = pending is not None and pending[0] == gen_before
+                if (close_target is not None
+                        and getattr(self, "menu_open", False)
+                        and not self._is_shutting_down()
+                        and not has_pending):
+                    close_token = secrets.token_urlsafe(12)
+                    kill_token = secrets.token_urlsafe(12)
+                    tokens[close_token] = ("close", close_target)
+                    tokens[kill_token] = ("kill", close_target)
+                else:
+                    close_target = None
+        if close_target is not None:
+            app = close_target["label"]
+            items.append({"id": "close", "arg": close_token, "label": f"Close {app}", "icon": "\u2715",
                           "hint": "Asks it to close; ends it if it has not after 4 seconds",
                           "confirm": f"Close {app}? Unsaved progress may be lost."})
-            items.append({"id": "kill", "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
+            items.append({"id": "kill", "arg": kill_token, "label": f"Force close {app}", "icon": "\u26A0", "danger": True,
                           "hint": "For a frozen app: ends it right away",
                           "confirm": f"End {app} now? Unsaved progress will be lost."})
         items.append({"id": "captures", "label": "Captures", "hint": "Open capture gallery"})
@@ -341,7 +452,7 @@ class QuickMenuMixin:
             return {}
         if action == "mode":
             tile = self.active_tile
-            if tile is not None:
+            if tile is not None and not self._is_vacuumtube_tile(tile):
                 self.item_state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
                 self._save()
             return {"refresh": True}
@@ -374,7 +485,32 @@ class QuickMenuMixin:
         if action == "switch":
             threading.Timer(0.05, self._switch_to, args=(arg,)).start()
             return {}
-        if action in ("dismiss", "home", "hdr", "desktop", "exit", "close", "kill", "sleep", "restart", "shutdown",
+        if action in ("close", "kill"):
+            if not arg:
+                # Bare call without a confirmation token (never executes a close/kill).
+                threading.Timer(0.05, self._menu_do, args=(action,)).start()
+                return {}
+            with self._menu_state_lock():
+                if not getattr(self, "menu_open", False) or self._is_shutting_down():
+                    log.write("menu: close ignored; menu is closed or shutting down")
+                    return {}
+                gen = getattr(self, "_menu_gen", 0)
+                pending = getattr(self, "_menu_pending_close", None)
+                if pending is not None and pending[0] == gen:
+                    log.write("menu: close ignored; close action already pending")
+                    return {"message": "Menu updated. Confirm again to close."}
+                tokens = getattr(self, "_menu_close_tokens", None)
+                entry = tokens.get(arg) if isinstance(tokens, dict) else None
+                if entry is None or entry[0] != action or entry[1].get("gen") != gen:
+                    log.write("menu: close ignored; confirmation token missing, mismatched or stale")
+                    return {"message": "Menu updated. Confirm again to close."}
+                # Atomically consume all close/force-close alternatives and record one pending action.
+                tokens.clear()
+                snapshot = entry[1]
+                self._menu_pending_close = (gen, action, snapshot)
+            threading.Timer(0.05, self._menu_do, args=(action, snapshot)).start()
+            return {}
+        if action in ("dismiss", "home", "hdr", "desktop", "exit", "sleep", "restart", "shutdown",
                       "lock", "osk"):
             # Hiding windows from inside the menu's own call into Python is asking for trouble;
             # answer the page first.
@@ -382,7 +518,7 @@ class QuickMenuMixin:
             return {}
         return {"message": "Unknown action."}
 
-    def _menu_do(self, action: str) -> None:
+    def _menu_do(self, action: str, target: dict | None = None) -> None:
         if action == "dismiss":
             self._close_menu()
             return
@@ -391,9 +527,13 @@ class QuickMenuMixin:
             if self.web_mode:
                 self._close_web()
             elif self.hidden:
-                self._restore()
+                # Through the input loop, like Close and Ctrl+Alt+G: this timer thread
+                # restoring GameNow raced the loop's own return (the build 39 freeze).
+                self.recall.request()
             elif self._steam_ontop_deferred:
-                self._steam_ontop_step(time.monotonic(), recall=True)
+                # Route through the input loop (same signal as Ctrl+Alt+G) so the return is
+                # serialized with exit detection and automatic returns.
+                self.recall.request()
             return
         if action == "hdr":
             self._close_menu()
@@ -417,8 +557,27 @@ class QuickMenuMixin:
                 system.start_explorer()
             return
         if action in ("close", "kill"):
-            self._close_menu(refocus=False)
-            threading.Thread(target=self._close_app, args=(action == "kill",), daemon=True).start()
+            with self._menu_state_lock():
+                gen = getattr(self, "_menu_gen", 0)
+                pending = getattr(self, "_menu_pending_close", None)
+                if (not getattr(self, "menu_open", False)
+                        or self._is_shutting_down()
+                        or target is None
+                        or pending is None
+                        or pending[0] != gen
+                        or pending[1] != action
+                        or pending[2] is not target
+                        or target.get("gen") != gen):
+                    log.write("menu: close ignored for closed, stale, shutting-down or unverified menu generation")
+                    return
+                # Atomically claim the single pending action, mark closed, and retire this generation.
+                self._menu_pending_close = None
+                self.menu_open = False
+                self._retire_menu_generation()
+            self._finish_close_menu(refocus=False)
+            if self._is_shutting_down():
+                return
+            threading.Thread(target=self._close_app, args=(action == "kill", target), daemon=True).start()
             return
         if action == "osk":
             self._close_menu()   # the app gets focus back, then the keyboard types into it
@@ -478,35 +637,100 @@ class QuickMenuMixin:
         if not self.hidden:
             self.active_tile = None
             self._hide()
-        log.write(f"menu: switching to '{system.window_title(hwnd)}'")
+        log.write(f"menu: switching to hwnd={hwnd}")
         system.force_foreground(hwnd)
 
-    def _close_app(self, force: bool = False) -> None:
-        """Close the app that was in front: politely first, then by force (or by force
-        straight away for a frozen app)."""
-        if self.web_mode:
-            self._close_web()
+    def _close_app(self, force: bool = False, target: dict | tuple | None = None) -> None:
+        """Close the confirmed menu target: politely first, then by force (or by force
+        straight away for a frozen app). Re-verifies positive identity before every action."""
+        if self._is_shutting_down():
             return
-        hwnd, pid, title = self._menu_target
-        if not hwnd or system.is_protected(pid, system.process_name(pid), self._pids()):
+        if target is None:
+            snapshot = self._resolve_menu_close_target()
+            if snapshot is None:
+                log.write("menu: close ignored; target identity could not be confirmed")
+                return
+        elif isinstance(target, dict):
+            snapshot = target
+        else:
+            hwnd, pid, _title, started_at = target
+            snapshot = {"kind": "window", "hwnd": hwnd, "pid": pid, "started_at": started_at}
+
+        if snapshot.get("kind") == "web":
+            if self.web_mode and self._web is snapshot.get("web"):
+                self._close_web()
+            else:
+                log.write("menu: close ignored; website session already changed")
+            return
+
+        hwnd = int(snapshot.get("hwnd") or 0)
+        pid = int(snapshot.get("pid") or 0)
+        started_at = snapshot.get("started_at")
+
+        def _still_safe_target() -> bool:
+            if not hwnd or not pid or pid <= 4 or started_at is None:
+                return False
+            own = system.own_pids(include_unverified=True)
+            if system.is_protected(pid, system.process_name(pid), own):
+                return False
+            if not system.pid_matches(pid, started_at):
+                return False
+            if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+                return False
+            return True
+
+        if not _still_safe_target():
+            log.write(f"menu: close ignored for stale, unverified or protected pid={pid}")
             return
         if force:
-            log.write(f"menu: force closing '{title}' (pid {pid})")
-            system.kill_tree(pid)
-            if self.hidden:
-                self._restore()
+            log.write(f"menu: force closing app (pid {pid})")
+            # Shutdown may begin during blocking validation or logging: re-check immediately before acting.
+            if self._is_shutting_down():
+                return
+            system.kill_tree(pid, started_at=started_at)
+            self._request_return_after_close()
+            return
+        if self._is_shutting_down():
             return
         system.close_window(hwnd)
         deadline = time.monotonic() + 4
-        while time.monotonic() < deadline and system.pid_alive(pid):
+
+        def _window_still_open() -> bool:
+            if not system.pid_matches(pid, started_at):
+                return False
+            if system.IS_WINDOWS and system.window_pid(hwnd) != pid:
+                return False
+            return True
+
+        lost = False
+        while time.monotonic() < deadline:
+            if self._is_shutting_down():
+                log.write("menu: close wait cancelled; GameNow is exiting")
+                return
+            if not _window_still_open():
+                lost = True
+                break
             time.sleep(0.2)
-        if system.pid_alive(pid):
-            log.write(f"menu: '{title}' (pid {pid}) did not close; ending it")
-            system.kill_tree(pid)
+        if self._is_shutting_down():
+            return
+        if not lost and time.monotonic() >= deadline and _still_safe_target():
+            log.write(f"menu: app (pid {pid}) did not close; ending it")
+            if self._is_shutting_down():
+                return
+            system.kill_tree(pid, started_at=started_at)
         else:
-            log.write(f"menu: '{title}' closed")
-        if self.hidden:
-            self._restore()
+            log.write(f"menu: app window (pid {pid}) closed or target no longer verified")
+        self._request_return_after_close()
+
+    def _request_return_after_close(self) -> None:
+        """Bring GameNow back after the menu closed an app, from the controller loop only.
+
+        The close runs on its own thread. Restoring from here raced the controller loop,
+        which also returns when it sees the app end (the covered VacuumTube case): two
+        threads then moved, raised and scripted the same window at once. Recall is the
+        loop's own signal (as Home uses), so the return happens once, in order."""
+        if self.hidden and not self._is_shutting_down():
+            self.recall.request()
 
     def _wifi(self) -> dict:
         """Network name and signal, checked less often than the rest (it runs netsh)."""

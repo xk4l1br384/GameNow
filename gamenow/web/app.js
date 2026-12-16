@@ -2,8 +2,10 @@
 (function () {
   const NAV = window.GN_NAV;
   const OSK = window.GN_OSK;
+  const TREE = window.GN_TREE;
   const SEARCH = window.GN_SEARCH;
   const PICK = window.GN_PICK;
+  const YOUTUBE = window.GN_YOUTUBE;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -277,6 +279,7 @@
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
     if (coveredName) return;   // behind a game: nothing on this page may act
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput();
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     handle(name);
   }
@@ -504,6 +507,7 @@
     return true;
   }
   setInterval(refreshStatus, 30000);
+  const cursorGuard = window.GN_CURSOR ? window.GN_CURSOR.attach(document) : null;
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 
   // A deliberate click on the screensaver or the dark screen wakes GameNow and does nothing
@@ -579,16 +583,23 @@
     if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
+  let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
+      if (activateInFlight) return;
+      activateInFlight = true;
       bridge().activate(e.id).then((r) => {
+        activateInFlight = false;
+        if (!r) return;
         if (r.splash) return splash(r.splash);
         if (r.podcast) return podLoad(r.podcast, e.id);
         if (r.open === 'podcasts') return openPodList(r);
         if (r.open === 'podsetup') return openPodSetup(r);
         if (r.failed) return launchFailed(r.failed);
+        if (r.youtubeSetup) return openYoutubeSetup(r.youtubeSetup);
+        if (r.open === 'youtubeplayer') return openYoutubePlayer(r);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
@@ -611,7 +622,7 @@
         }
         if (r.message) toast(r.message);
         if (r.refresh !== false) return load();
-      });
+      }).catch(() => { activateInFlight = false; });
     } else if (e.type === 'remove') {
       openConfirm({ title: 'Remove shortcut', yes: 'Remove',
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
@@ -654,7 +665,7 @@
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
-      else if (ev.key === 'Enter' && modal && form()) { ev.preventDefault(); modal.osk = null; submitForm(); }
+      else if (ev.key === 'Enter' && modal && form() && !modal.tree) { ev.preventDefault(); modal.osk = null; submitForm(); }
       else if (ev.key === 'Enter' && modal) { ev.preventDefault(); handleModal('a'); }
       return;
     }
@@ -1488,7 +1499,7 @@
   // launchFailed(null) closes that prompt (a Steam game that started late, issue #33).
   function launchFailed(f) {
     if (!f) {
-      if (modal && modal.launchFailed) closeModal();
+      if (modal && (modal.launchFailed || modal.kind === 'youtubesetup')) closeModal();
       return;
     }
     splash(null);
@@ -1497,8 +1508,138 @@
     modal.launchFailed = true;
   }
 
+  function closeYoutubeReturn(origin) {
+    closeModal();
+    if (origin && data) {
+      st = focusItem(origin);
+      render();
+    }
+  }
+
+  function openYoutubeSetup(info) {
+    splash(null);
+    const origin = (info && info.id) || 'stock-youtube';
+    const attempt = info && info.attempt != null ? info.attempt : null;
+    modal = { kind: 'youtubesetup', info: info || {}, origin, attempt, choice: 0, busy: false, seq: 0 };
+    renderModal();
+  }
+
+  function renderYoutubeSetup() {
+    const reason = modal.info && modal.info.reason;
+    const choices = YOUTUBE.setupChoices();
+    const rows = choices.map((c, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(c.label)}</span></button>`
+    ).join('');
+    return `<h3>${esc(YOUTUBE.failureTitle(reason))}</h3><p>${esc(YOUTUBE.failureMessage(reason))}</p>` +
+      `<div class="options">${rows}</div>`;
+  }
+
+  function handleYoutubeSetup(name) {
+    const choices = YOUTUBE.setupChoices();
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(choices.length - 1, modal.choice + 1);
+    else if (name === 'b') return closeYoutubeReturn(modal.origin);
+    else if (name === 'a') {
+      if (modal.busy) return;
+      const picked = choices[modal.choice];
+      if (!picked || picked.id === 'back') return closeYoutubeReturn(modal.origin);
+      const origin = modal.origin;
+      if (picked.id === 'setup') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        return bridge().activate('action:youtubetv').then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
+          if (r && r.open === 'youtubeplayer') return openYoutubePlayer(r, origin);
+          closeYoutubeReturn(origin);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      if (picked.id === 'browser') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        const action = cur.attempt != null ? `action:youtube-open-browser:${cur.attempt}` : 'action:youtube-open-browser';
+        return bridge().activate(action).then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
+          closeModal();
+          if (r && r.message) toast(r.message);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      return;
+    } else return;
+    renderModal();
+  }
+
+  function openYoutubePlayer(info, returnTo) {
+    modal = {
+      kind: 'youtubeplayer', info: info || {}, choice: 0, error: (info && info.error) || '',
+      returnTo: returnTo || null, busy: false, seq: 0,
+    };
+    renderModal();
+  }
+
+  function renderYoutubePlayer() {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    const rows = entries.map((en, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`
+    ).join('');
+    const note = modal.error
+      ? `<p class="combo-note">${esc(modal.error)}</p>`
+      : `<p class="combo-note">${esc(YOUTUBE.playerNote(modal.info))}</p>`;
+    return `<h3>YouTube player</h3><p>Choose how YouTube opens from Media &amp; Apps.</p>` +
+      `<div class="options">${rows}</div>${note}`;
+  }
+
+  function handleYoutubePlayer(name) {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(entries.length - 1, modal.choice + 1);
+    else if (name === 'b') {
+      const backTo = modal.returnTo;
+      return backTo ? closeYoutubeReturn(backTo) : closeModal();
+    } else if (name === 'a') {
+      if (modal.busy) return;
+      const en = entries[modal.choice];
+      if (!en || !en.id) {
+        const backTo = modal.returnTo;
+        return backTo ? closeYoutubeReturn(backTo) : closeModal();
+      }
+      modal.busy = true;
+      const cur = modal;
+      const seq = ++modal.seq;
+      return bridge().activate(en.id).then((r) => {
+        if (modal !== cur || modal.seq !== seq) return;
+        modal.busy = false;
+        if (r && r.open === 'youtubeplayer') {
+          const count = YOUTUBE.playerEntries(r).length;
+          modal.info = r;
+          modal.choice = Math.min(modal.choice, Math.max(0, count - 1));
+          modal.error = r.error || '';
+          renderModal();
+          if (r.message) toast(r.message);
+          load();
+        } else {
+          const backTo = modal.returnTo;
+          if (backTo) closeYoutubeReturn(backTo); else closeModal();
+          if (r && r.message) toast(r.message);
+          load();
+        }
+      }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+    } else return;
+    renderModal();
+  }
+
   // Back from an app: reload, then select the tile it was started from.
   function restored(id) {
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onRestore();
+    if (modal && modal.kind === 'youtubesetup') {
+      modal = null;
+      $('modal').classList.add('hidden');
+    }
     return load().then(() => {
       if (!data || modal) return;
       st = focusItem(id);
@@ -1535,7 +1676,9 @@
         entries.push({ act: 'artwork', label: 'Change artwork', value: customCount ? 'Custom' : 'SteamGridDB' });
       }
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
-      entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      if (!it.padModeLocked) {
+        entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      }
       if (it.category === 'game') {
         const coop = it.coopChoice === 'on' ? 'Yes' : it.coopChoice === 'off' ? 'No' : `Auto (${it.coop ? 'Yes' : 'No'})`;
         entries.push({ act: 'coop', label: 'Couch co-op', value: coop });
@@ -1807,6 +1950,12 @@
   function closeModal() {
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
+    if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
+      const dismiss = modal.attempt != null
+        ? `action:youtube-recovery-dismiss:${modal.attempt}`
+        : 'action:youtube-recovery-dismiss';
+      bridge().activate(dismiss);
+    }
     modal = null;
     $('modal').classList.add('hidden');
     render();
@@ -1827,7 +1976,7 @@
     localfolder: {
       title: 'Find a non-Steam game', submit: 'Scan',
       text: 'Choose a local game folder. You will review one executable before adding it.',
-      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     nonsteam: {
       title: 'Add non-Steam game', submit: 'Add game',
@@ -1837,8 +1986,8 @@
     },
     scanfolder: {
       title: 'Scan game folder', submit: 'Scan',
-      text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
-      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      text: 'Choose a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
+      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     web: {
       title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
@@ -1939,11 +2088,96 @@
     else if (name === 'down') modal.row = Math.min(count, modal.row + 1);
     else if ((name === 'left' || name === 'right') && modal.row === count) modal.choice = name === 'left' ? 0 : 1;
     else if (name === 'b') return backFromForm();
-    else if (name === 'a') {
-      if (modal.row < count) return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    else if (name === 'x' && modal.row < count && form().fields[modal.row].folder) {
+      return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    } else if (name === 'a') {
+      const field = form().fields[modal.row];
+      if (field && field.folder) return openTree(field.id);
+      if (field) return openOsk(field.id, field);
       return modal.choice === 0 ? backFromForm() : submitForm();
     } else return;
     renderModal();
+  }
+
+  // --- folder tree: pick a folder with the controller instead of typing its path --------
+  // Python lists and numbers the folders (services/folderpick.py); the page sends back only
+  // those numbers (D-37, D-81). The tree logic is in foldertree.js.
+
+  function treeField(id) { return form().fields.find((f) => f.id === id); }
+
+  function openTree(field) {
+    const current = modal;
+    if (current.treeOpening) return;
+    current.treeOpening = true;
+    bridge().activate('action:folders-open').then((r) => {
+      if (modal !== current || !form()) return;
+      if (!r || !r.folders) { toast((r && r.error) || 'Could not list the drives.'); return; }
+      current.tree = { field, st: TREE.create(r.folders), busy: false };
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not list the drives.'); })
+      .finally(() => { current.treeOpening = false; });
+  }
+
+  function handleTree(name) {
+    const tree = modal.tree;
+    const r = TREE.reduce(tree.st, name);
+    tree.st = r.state;
+    const e = r.effect;
+    if (e && e.type === 'load') loadTreeFolder(e.id);
+    else if (e && e.type === 'pick') return pickTreeFolder(e.id);
+    else if (e && e.type === 'type') { modal.tree = null; return openOsk(tree.field, treeField(tree.field)); }
+    else if (e && e.type === 'back') modal.tree = null;
+    renderModal();
+  }
+
+  function loadTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    bridge().activate(`action:folders-list:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (r && r.folders) tree.st = TREE.loaded(tree.st, id, r.folders.nodes, r.folders.more);
+      else {
+        tree.st = TREE.failed(tree.st, id);
+        toast((r && r.error) || "This folder can't be opened.");
+      }
+      renderModal();
+    }).catch(() => {
+      if (modal !== current || current.tree !== tree) return;
+      tree.st = TREE.failed(tree.st, id);
+      renderModal();
+    });
+  }
+
+  function pickTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    if (tree.busy) return;
+    tree.busy = true;
+    bridge().activate(`action:folders-pick:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (!r || !r.path) { toast((r && r.error) || 'Could not use this folder.'); return; }
+      current.fields[tree.field] = r.path;
+      current.tree = null;
+      current.row = form().fields.length;   // on to the Scan button
+      current.choice = 1;
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not use this folder.'); })
+      .finally(() => { tree.busy = false; });
+  }
+
+  function renderTree() {
+    const st = modal.tree.st;
+    const notes = { loading: 'Opening…', empty: 'No folders inside', more: 'More folders not shown. Press Y to type the path.' };
+    const list = TREE.rows(st).map((row) => {
+      const indent = ` style="--depth:${row.depth}"`;
+      if (row.kind !== 'folder') return `<div class="tree-note"${indent}>${esc(notes[row.kind])}</div>`;
+      const twist = row.leaf ? '' : row.open ? '\u25BE' : '\u25B8';
+      return `<button type="button" class="picker-item tree-row${row.id === st.focus ? ' focus' : ''}" data-node="${row.id}"${indent}>` +
+        `<span class="tree-twist" aria-hidden="true">${twist}</span><span class="picker-name">${esc(row.name)}</span></button>`;
+    }).join('');
+    const trail = TREE.trail(st, st.focus).join(' \u203A ');
+    return `<h3>Choose a folder</h3><p class="form-text tree-trail">${esc(trail)}</p>` +
+      `<div class="picker-list tree">${list}</div>`;
   }
 
   function backFromForm() {
@@ -2109,7 +2343,7 @@
   function choosePrograms(entry) {
     if (!entry || (modal.programs === null && !modal.nonsteam)) return;
     if (entry.folderScan) {
-      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || '';
+      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || driveRoot();
       return startForm('localfolder');
     }
     if (entry.manual) {
@@ -2590,7 +2824,10 @@
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
 
-  function openFolderScan(path = data.gameScanFolder || '') {
+  // The Game drive setting's root ("G:\\"), so a scan form isn't empty on first use.
+  function driveRoot() { return data && data.gameDrive ? data.gameDrive + '\\' : ''; }
+
+  function openFolderScan(path = data.gameScanFolder || driveRoot()) {
     modal = { kind: 'add', fields: { path } };
     startForm('scanfolder');
   }
@@ -2787,9 +3024,11 @@
     }
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
     if (modal.step === 'type') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.tree) return [['updown', 'Choose'], ['leftright', 'Close / Open'], ['a', 'Use folder'], ['y', 'Type path'], ['b', 'Back']];
     if (form()) {
-      const onBox = modal.row < form().fields.length;
-      return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
+      const field = form().fields[modal.row];
+      if (field && field.folder) return [['updown', 'Move'], ['a', 'Browse'], ['x', 'Type'], ['b', 'Cancel']];
+      return [['updown', 'Move'], ['a', field ? 'Type' : 'Select'], ['b', 'Cancel']];
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'artpicker') {
@@ -2813,6 +3052,7 @@
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
+    if (modal.kind === 'youtubesetup' || modal.kind === 'youtubeplayer') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Back']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
       const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
@@ -2863,6 +3103,10 @@
         `only the essentials. Choose what to do. Details are in gamenow.log.</p><div class="options">` +
         safeEntries().map((en, i) => `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
           `<span>${esc(en.label)}</span></button>`).join('') + `</div>`;
+    } else if (modal.kind === 'youtubesetup') {
+      body = renderYoutubeSetup();
+    } else if (modal.kind === 'youtubeplayer') {
+      body = renderYoutubePlayer();
     } else if (modal.kind === 'stats') {
       body = renderStats();
     } else if (modal.kind === 'storage') {
@@ -2890,6 +3134,8 @@
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
         `<p class="combo-note"><span class="spin"></span> Waiting for the code…</p>` +
         `<div class="modal-actions">${button('Cancel', 0)}</div>`;
+    } else if (modal.tree && form()) {
+      body = renderTree();
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -2901,7 +3147,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'artpicker');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'artpicker');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-art-slot]').forEach((btn) => {
@@ -2938,6 +3184,8 @@
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
+        if (modal.kind === 'youtubesetup') return handleYoutubeSetup('a');
+        if (modal.kind === 'youtubeplayer') return handleYoutubePlayer('a');
         if (modal.kind === 'podcasts' || modal.kind === 'podsetup') {
           modal.index = modal.choice;
           return modal.kind === 'podcasts' ? handlePodList('a') : handlePodSetup('a');
@@ -2952,6 +3200,12 @@
         handleOsk('a');
       });
     });
+    card.querySelectorAll('button[data-node]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modal.tree.st = { ...modal.tree.st, focus: Number(btn.dataset.node) };
+        handleTree('a');
+      });
+    });
     card.querySelectorAll('button[data-index]').forEach((btn) => {
       btn.addEventListener('click', () => {
         modal.index = Number(btn.dataset.index);
@@ -2962,9 +3216,12 @@
 
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
+    if (modal.tree) return handleTree(name);
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
+    if (modal.kind === 'youtubesetup') return handleYoutubeSetup(name);
+    if (modal.kind === 'youtubeplayer') return handleYoutubePlayer(name);
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
@@ -3256,13 +3513,14 @@
     isCovered: () => Boolean(coveredName),
     captured,
     launchFailed,
+    youtubeSetup: openYoutubeSetup,
     restored,
     plexLinked,
     remoteText,
     remoteLaunch,
     padPresence,
     podcast: (cmd, arg) => podCommand(cmd, arg),
-    menuActivity: () => { wake(); },
+    menuActivity: () => { wake(); if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
       if (!['wifi','bluetooth','captures'].includes(name)) return;

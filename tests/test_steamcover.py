@@ -124,6 +124,7 @@ class CoverSessionTests(unittest.TestCase):
         self.api._run_js = self.js.append
         self.api.window = mock.Mock(on_top=True)
         self.api._pids = lambda: {500}
+        self.api._own_identities = lambda **_kw: {500: 123.0}
         self.api._hwnd = lambda title: 555
         self.fg = [(0, 0, "")]
         self.classes = {STEAM_LIBRARY: "SDL_app", PROMPT: "SDL_app", GAME_HWND: "SDL_app"}
@@ -135,6 +136,7 @@ class CoverSessionTests(unittest.TestCase):
             mock.patch.object(web_app.system, "window_state", return_value="visible"),
             mock.patch.object(web_app.system, "top_of_screen", return_value=None),
             mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "pid_matches", side_effect=lambda p, t: p == 500 and t == 123.0),
             mock.patch.object(web_app.system, "process_started_at", return_value=123.0),
             mock.patch.object(web_app.system, "force_foreground"),
             mock.patch.object(web_app.system, "allow_any_foreground"),
@@ -716,6 +718,20 @@ class CoverSessionTests(unittest.TestCase):
         for now in (130.0, 134.25):
             clock[0] = now
             self.api._steam_ontop_step(now)
+            if self.api._steam_ontop_deferred:
+                self.api._deferred_observe(now)   # the input loop's per-frame observation
+        # Pre-exit blank never pre-charges BLANK_SETTLE; GameNow waits 1.0s after the exit.
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertFalse(self.api.window.on_top)
+        # The exit-detection tick (134.25) never starts the interval; the per-frame observation
+        # after it does (134.25 here), so the return needs a full second from that blank.
+        self.assertEqual(self.api._deferred_empty_since, 134.25)
+        clock[0] = 135.0
+        self.api._steam_ontop_step(135.0)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        clock[0] = 135.30
+        self.api._steam_ontop_step(135.30)
         self.api.window.hide.assert_not_called()
         self.assertFalse(self.api._steam_ontop_deferred)
         self.assertTrue(self.api.window.on_top)
@@ -1027,6 +1043,1026 @@ class FastReturnSessionTests(unittest.TestCase):
             self.api._cover_step(t)
         self.assertIsNotNone(self.api._cover)
         self.assertFalse(self.api._cover.ended)
+
+
+class RealOwnershipFlowTests(unittest.TestCase):
+    """End-to-end session & input-loop tests using real `_pids()` over `own_pids_from`."""
+
+    ME_EXE = r"C:\Program Files\GameNow\GameNow.exe"
+    CHILD_PID = 600
+    CHILD_HWND = 6001
+    STEAM_PID = 700
+    STEAM_GAME_PID = 701
+    STEAM_GAME_HWND = 7011
+    EDGE_PID = 800
+    EDGE_HWND = 8001
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.api = Api(config_path=Path(self._tmp.name) / "config.json", start_threads=False)
+        self.js = []
+        self.api._run_js = self.js.append
+        self.api.window = mock.Mock(on_top=True)
+        self.me_pid = web_app.os.getpid() if hasattr(web_app, "os") else __import__("os").getpid()
+        self.fg = (10, self.me_pid, "GameNow")
+        self.tops = [(self.CHILD_HWND, self.CHILD_PID, "VacuumTube")]
+        self.procs = [
+            {"pid": 510, "ppid": self.me_pid, "name": "msedgewebview2.exe", "exe": "msedgewebview2.exe", "create_time": 102.0},
+            {"pid": self.CHILD_PID, "ppid": self.me_pid, "name": "VacuumTube.exe", "exe": r"C:\Apps\VacuumTube\VacuumTube.exe", "create_time": 110.0},
+            {"pid": self.STEAM_PID, "ppid": self.me_pid, "name": "steam.exe", "exe": r"C:\Steam\steam.exe", "create_time": 110.0},
+            {"pid": self.STEAM_GAME_PID, "ppid": self.STEAM_PID, "name": "Hades.exe", "exe": r"C:\Steam\Hades.exe", "create_time": 112.0},
+            {"pid": self.EDGE_PID, "ppid": self.me_pid, "name": "msedge.exe", "exe": r"C:\Edge\msedge.exe", "create_time": 110.0},
+        ]
+        self.api._hwnd = lambda _title: 10
+        patches = [
+            mock.patch.object(web_app.system, "own_pid_identities",
+                              side_effect=lambda **_kw: web_app.system.own_pid_identities_from(
+                                  self.me_pid, self.ME_EXE, 101.0, None, self.procs)),
+            mock.patch.object(web_app.system, "own_pids",
+                              side_effect=lambda **_kw: web_app.system.own_pids_from(
+                                  self.me_pid, self.ME_EXE, 101.0, None, self.procs)),
+            mock.patch.object(web_app.system, "foreground", side_effect=lambda: self.fg),
+            mock.patch.object(web_app.system, "top_windows", side_effect=lambda: list(self.tops)),
+            mock.patch.object(web_app.system, "window_state", return_value="visible"),
+            mock.patch.object(web_app.system, "window_class", return_value="Chrome_WidgetWin_1"),
+            mock.patch.object(web_app.system, "top_of_screen", return_value=None),
+            mock.patch.object(web_app.system, "process_started_at", return_value=110.0),
+            mock.patch.object(web_app.system, "pid_state", return_value=True),
+            mock.patch.object(web_app.system, "force_foreground"),
+            mock.patch.object(web_app.system, "allow_any_foreground"),
+            mock.patch.object(session.threading, "Thread"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _run_loop(self, frames):
+        from gamenow import win
+        from gamenow.services import inputloop
+        emitted = []
+        seq = iter(frames)
+
+        def read():
+            frame = next(seq, None)
+            if frame is None:
+                self.api._shutdown.set()
+                return win.Pad(0, 0, 0)
+            if callable(frame):
+                frame = frame()
+            return frame if isinstance(frame, win.Pad) else win.Pad(frame, 0, 0)
+
+        ctrl = mock.Mock(read=read, connected=1, guide=False)
+        self.api._emit = emitted.append
+        ticks = [0.0]
+
+        def mono():
+            ticks[0] += 0.016
+            return ticks[0]
+
+        with mock.patch.object(inputloop.gamepads.Controllers, "open", return_value=ctrl), \
+                mock.patch.object(inputloop.time, "sleep"), \
+                mock.patch.object(inputloop.time, "monotonic", side_effect=mono):
+            self.api._input_loop()
+        return emitted
+
+    def test_spawned_program_child_is_not_gamenow_and_blocks_dual_input(self):
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(yt.id)["splash"], "VacuumTube")
+        self.api.watch = mock.Mock(seen=True, running=True, age=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+        self.assertFalse(self.api._gamenow_in_front())
+        with mock.patch.object(launcher, "handoff_pids", return_value=[self.CHILD_PID]):
+            # Back pressed while VacuumTube is in front does not dismiss the splash.
+            self.api._launch_step(1.0, cancel=True)
+            self.assertIsNotNone(self.api.launching)
+            self.api._launch_step(1.0, cancel=False)
+            self.assertEqual(self.api._front_reason, "game window in front")
+            self.assertIsNone(self.api._cover)
+            self.api._launch_step(1.3, cancel=False)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api.hidden)
+        self.assertIsNotNone(self.api._cover)
+        from gamenow import win
+        emitted = self._run_loop([0, win.BUTTON["a"], 0, win.BUTTON["down"], 0])
+        self.assertEqual(emitted, [])
+
+    def test_deferred_25s_timeout_with_child_in_front_blocks_input_between_polls(self):
+        from gamenow import win
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate(yt.id)
+        self.api._local_underneath(yt)
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+        # Even when deferred started while GameNow was briefly in front and fg flips
+        # between watch polls (dt=0.016 < WATCH_EVERY=0.25), A and Start are blocked.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_covered = False
+
+        def flip_to_child():
+            self.fg = (self.CHILD_HWND, self.CHILD_PID, "VacuumTube")
+            return win.BUTTON["a"]
+
+        emitted = self._run_loop([0, flip_to_child, 0, win.BUTTON["start"], 0])
+        self.assertEqual(emitted, [])
+        self.assertTrue(self.api._steam_covered)
+
+    def test_late_transition_in_steam_ontop_step_blocks_same_tick_input(self):
+        from gamenow import win
+        self.api.add_tile("program", r"C:\Apps\VacuumTube\VacuumTube.exe", "VacuumTube")
+        yt = next(t for t in self.api.tiles if t.name == "VacuumTube")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate(yt.id)
+        self.api._local_underneath(yt)
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_covered = False
+        self.api.watch = mock.Mock()
+        self.api.watch.poll.return_value = False
+
+        def late_cover(_now, recall=False):
+            self.api._cover_game(yt, self.CHILD_HWND, self.CHILD_PID, 1.0)
+
+        with mock.patch.object(self.api, "_steam_ontop_step", side_effect=late_cover):
+            emitted = self._run_loop([win.BUTTON["a"], 0])
+        self.assertTrue(self.api.hidden)
+        self.assertEqual(emitted, [])
+
+    def test_held_stick_or_trigger_across_return_is_consumed_until_neutral(self):
+        from gamenow import win
+        self.api.hidden = True
+        self.api.watch = mock.Mock()
+        self.api.watch.poll.return_value = False
+        held_stick = win.Pad(0, 0.9, 0.0)
+        held_trigger = win.Pad(0, 0.0, 0.0, lt=0.9)
+
+        def return_to_gamenow():
+            self.api.hidden = False
+            return held_stick
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            return_to_gamenow,
+            held_stick,
+            held_trigger,
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+    def test_steam_cold_start_grandchild_is_covered_not_treated_as_gamenow(self):
+        tile = config.Tile(config.STEAM, "Hades", "1145360", id="steam-1145360")
+        self.api.tiles.append(tile)
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 120.0)):
+            self.api.activate(tile.id)
+        self.api.watch = mock.Mock(seen=True, age=2.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "Hades")
+        self.tops = [(self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "Hades")]
+        with mock.patch.object(launcher, "running_pids", return_value=[self.STEAM_GAME_PID]):
+            self.api._launch_step(1.0, cancel=False)
+            self.api._launch_step(1.3, cancel=False)
+        self.assertTrue(self.api.hidden)
+        self.assertEqual(self.api._cover.game_pid, self.STEAM_GAME_PID)
+        ok, reason = steamcover.focus_decision(
+            self.STEAM_GAME_HWND, self.STEAM_GAME_PID, "SDL_app", self.api._pids(), self.api._cover, 5.0
+        )
+        self.assertFalse(ok)
+        self.assertNotEqual(reason, "GameNow in front")
+
+    def test_edge_tv_child_triggers_other_in_front_splash_hide(self):
+        with mock.patch.object(launcher, "edge_path", return_value=r"C:\Edge\msedge.exe"), \
+                mock.patch.object(launcher, "launch", return_value=(lambda: True, 30.0)), \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.api.activate("stock-youtube")
+        self.fg = (self.EDGE_HWND, self.EDGE_PID, "YouTube")
+        self.api._launch_step(0.5, cancel=False)
+        self.assertTrue(self.api.hidden)
+
+    def test_return_from_hidden_consumes_first_frame_combo_releases_and_right_stick(self):
+        from gamenow import win
+        # Release LB/RB/View on the very first visible frame -> must NOT emit lb/rb/view.
+        for btn_name in ("lb", "rb", "back"):
+            with self.subTest(button=btn_name):
+                self.api._shutdown.clear()
+                self.api.hidden = True
+                self.fg = (10, self.me_pid, "GameNow")
+                held = win.Pad(win.BUTTON[btn_name], 0, 0)
+
+                def release_on_visible():
+                    self.api.hidden = False
+                    return win.Pad(0, 0, 0)
+
+                emitted = self._run_loop([
+                    held,
+                    release_on_visible,
+                    win.Pad(0, 0, 0),
+                    win.Pad(win.BUTTON["a"], 0, 0),
+                    win.Pad(0, 0, 0),
+                ])
+                self.assertEqual(emitted, ["a"])
+
+        # Right stick deflection also counts as non-neutral and keeps input held until neutral.
+        self.api._shutdown.clear()
+        self.api.hidden = True
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def return_with_right_stick():
+            self.api.hidden = False
+            return win.Pad(0, 0, 0, rx=0.9, ry=0.0)
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0, rx=0.9),
+            return_with_right_stick,
+            win.Pad(win.BUTTON["a"], 0, 0, rx=0.9),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["b"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["b"])
+
+    def test_deferred_program_keys_mode_releases_mapper_without_forwarding_on_focus_return(self):
+        from gamenow import padmodes, win
+        tile = config.Tile(config.PROGRAM, "Custom", r"C:\Apps\Custom.exe", id="local-custom")
+        self.api.tiles.append(tile)
+        self.api.item_state.set_pad_mode(tile.id, padmodes.KEYS)
+        self.api.active_tile = tile
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "Custom")
+        applied = []
+        self.api._apply_pad_actions = applied.extend
+
+        def focus_back_with_a():
+            self.fg = (10, self.me_pid, "GameNow")
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            focus_back_with_a,
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, [])
+        self.assertNotIn(("tap", "enter"), applied)
+
+    def test_restore_inside_hidden_loop_releases_mapper_without_stepping_it(self):
+        from gamenow import padmodes, win
+        tile = config.Tile(config.PROGRAM, "Custom", r"C:\Apps\Custom.exe", id="local-custom")
+        self.api.tiles.append(tile)
+        self.api.item_state.set_pad_mode(tile.id, padmodes.KEYS)
+        self.api.active_tile = tile
+        self.api.hidden = True
+        self.fg = (self.CHILD_HWND, self.CHILD_PID, "Custom")
+        applied = []
+        self.api._apply_pad_actions = applied.extend
+
+        def trigger_recall_with_a():
+            self.api.recall.consume = lambda: True
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        self.api.recall.consume = lambda: False
+        emitted = self._run_loop([
+            win.Pad(0, 0, 0),
+            trigger_recall_with_a,
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, [])
+        self.assertNotIn(("tap", "enter"), applied)
+
+    def test_deferred_local_exit_with_foreign_prompt_stays_underneath(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=12.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (999, 8888, "Foreign Prompt")
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertIsNone(self.api.watch)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+        # Once GameNow comes back in front, always-on-top restores and origin is focused.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_ontop_step(6.0)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api.window.on_top)
+
+    def test_deferred_local_exit_blank_settle_interrupt_shell_and_play_recorded_once(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=42.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (0, 0, "")
+        with mock.patch.object(self.api, "_record_play") as rec:
+            # Exit tick at t=10.0: records play once, starts post-exit blank timer, stays underneath.
+            self._step(10.0)
+            self.assertEqual(rec.call_count, 1)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            self.assertTrue(self.api._steam_covered)
+            self.assertTrue(self.api._deferred_return_pending)
+            self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+            web_app.system.force_foreground.assert_not_called()
+            # Before BLANK_SETTLE (1.0s): stays underneath with input blocked.
+            self._step(10.25)
+            self._step(10.95)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            self.assertTrue(self.api._steam_covered)
+            web_app.system.force_foreground.assert_not_called()
+            # Prompt interrupts the blank window and resets blank settling.
+            self.fg = (999, 8888, "Foreign Prompt")
+            with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+                self._step(11.05)
+            self.assertIsNone(self.api._deferred_empty_since)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            # Unreadable foreground also resets blank settling.
+            self.fg = (0, 0, "")
+            self._step(11.2)
+            with mock.patch.object(web_app.system, "foreground", side_effect=OSError("no desktop")):
+                self._step(11.5)
+            self.assertIsNone(self.api._deferred_empty_since)
+            # Continuous blank from 12.0 -> 12.9 stays underneath, 13.05 (>= 1.0s) restores once.
+            self.fg = (0, 0, "")
+            self._step(12.0)
+            self._step(12.9)
+            self.assertTrue(self.api._steam_ontop_deferred)
+            web_app.system.force_foreground.assert_not_called()
+            self._step(13.05)
+            self.assertFalse(self.api._steam_ontop_deferred)
+            self.assertFalse(self.api._steam_covered)
+            self.assertFalse(self.api._deferred_return_pending)
+            self.assertTrue(self.api.window.on_top)
+            web_app.system.force_foreground.assert_called_once_with(10)
+            self.assertEqual(rec.call_count, 1)
+            self.assertTrue(any('restored("recent:stock-youtube")' in call for call in self.js))
+
+        # Desktop shell window after blank exit tick also completes pending return cleanly.
+        web_app.system.force_foreground.reset_mock()
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=15.0)
+        self.api.watch.poll.return_value = True
+        self.fg = (0, 0, "")
+        self.api._steam_ontop_step(20.0)
+        self.assertTrue(self.api._deferred_return_pending)
+        self.fg = (444, 1234, "Program Manager")
+        with mock.patch.object(web_app.system, "window_class", return_value="Progman"):
+            self.api._steam_ontop_step(20.3)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api.window.on_top)
+        web_app.system.force_foreground.assert_called_once_with(10)
+
+    def _step(self, now):
+        """One input-loop frame: the watch step, then the per-frame deferred observation."""
+        self.api._steam_ontop_step(now)
+        if self.api._steam_ontop_deferred:
+            self.api._deferred_observe(now)
+
+    def _seen_local_exit(self, played=42.0):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.api.watch = mock.Mock(seen=True, running=False, played=played)
+        self.api.watch.poll.return_value = True
+        return tile
+
+    def test_slow_exit_poll_never_precharges_the_blank_interval(self):
+        self._seen_local_exit()
+        self.fg = (0, 0, "")
+        with mock.patch.object(self.api, "_record_play"):
+            # The tick began at 10.0 but its slow poll only finished around 11.25.
+            self.api._steam_ontop_step(10.0)
+            self.assertTrue(self.api._deferred_return_pending)
+            self.assertIsNone(self.api._deferred_empty_since)
+            # The first blank observed AFTER exit detection starts the interval, not 10.0.
+            self.api._deferred_observe(11.26)
+            self.assertEqual(self.api._deferred_empty_since, 11.26)
+            self.api._steam_ontop_step(11.27)
+            web_app.system.force_foreground.assert_not_called()
+            self.api._steam_ontop_step(12.2)
+            web_app.system.force_foreground.assert_not_called()
+            self.api._steam_ontop_step(12.27)
+        web_app.system.force_foreground.assert_called_once_with(10)
+        self.assertFalse(self.api._deferred_return_pending)
+
+    def test_between_poll_observations_reset_the_blank_interval(self):
+        self.api._deferred_return_pending = True
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (0, 0, "")
+        self.assertFalse(self.api._deferred_observe(1.0))
+        self.assertEqual(self.api._deferred_empty_since, 1.0)
+        # A foreign prompt seen between watch polls clears the interval.
+        self.fg = (999, 8888, "Foreign Prompt")
+        self.assertFalse(self.api._deferred_observe(1.5))
+        self.assertIsNone(self.api._deferred_empty_since)
+        # So does an unreadable foreground.
+        self.fg = (0, 0, "")
+        self.api._deferred_observe(2.0)
+        self.assertEqual(self.api._deferred_empty_since, 2.0)
+        with mock.patch.object(web_app.system, "foreground", side_effect=OSError("no desktop")):
+            self.assertFalse(self.api._deferred_observe(2.5))
+        self.assertIsNone(self.api._deferred_empty_since)
+        # Only a continuous blank counts: 3.0 -> 4.0 returns once, 3.99 does not.
+        self.api._deferred_observe(3.0)
+        self.api._steam_ontop_step(3.99)
+        web_app.system.force_foreground.assert_not_called()
+        self.api._steam_ontop_step(4.0)
+        web_app.system.force_foreground.assert_called_once_with(10)
+
+    def test_controller_loop_between_polls_clears_blank_interval_on_foreign_prompt(self):
+        from gamenow import win
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.fg = (0, 0, "")
+        seen = {}
+
+        def prompt_appears():
+            seen["before"] = self.api._deferred_empty_since
+            self.fg = (999, 8888, "Foreign Prompt")
+            return win.Pad(0, 0, 0)
+
+        self._run_loop([win.Pad(0, 0, 0), win.Pad(0, 0, 0), win.Pad(0, 0, 0), prompt_appears,
+                        win.Pad(0, 0, 0)])
+        self.assertIsNotNone(seen["before"])
+        self.assertIsNone(self.api._deferred_empty_since)
+        web_app.system.force_foreground.assert_not_called()
+
+    def test_deferred_return_logs_only_after_the_transition(self):
+        order = []
+        web_app.system.force_foreground.side_effect = lambda _h: order.append("force")
+        self.api._run_js = lambda js: order.append("restored" if "restored(" in js else "js")
+
+        def log_write(msg):
+            if "returning to GameNow" in msg or "settled" in msg or "in front again" in msg:
+                order.append("log")
+        with mock.patch.object(session.log, "write", side_effect=log_write), \
+                mock.patch.object(self.api, "_record_play"):
+            # Seen exit with GameNow already in front.
+            self._seen_local_exit()
+            self.fg = (10, self.me_pid, "GameNow")
+            self.api._steam_ontop_step(5.0)
+            self.assertEqual(order[-1], "log")
+            self.assertIn("force", order)
+            self.assertLess(order.index("force"), order.index("log"))
+            # Settled blank return.
+            order.clear()
+            self._seen_local_exit()
+            self.fg = (0, 0, "")
+            self._step(20.0)
+            self._step(20.1)
+            self._step(21.2)
+            self.assertLess(order.index("force"), order.index("log"))
+            # Never-seen exit: selection is announced before the log line.
+            order.clear()
+            self._seen_local_exit()
+            self.api.watch = None
+            self.api._deferred_return_pending = False
+            self.fg = (10, self.me_pid, "GameNow")
+            self.api._steam_ontop_step(30.0)
+            self.assertLess(order.index("restored"), order.index("log"))
+
+    def test_recall_after_a_pending_seen_exit_selects_the_origin_once_without_new_play(self):
+        self.api.watch = self.api.active_tile = None
+        self.api._steam_ontop_deferred = True
+        self.api._deferred_return_pending = True
+        self.api._focus_after = "recent:stock-youtube"
+        self.api.window = mock.Mock(on_top=False)
+        with mock.patch.object(self.api, "_record_play") as rec:
+            self.api._steam_ontop_step(5.0, recall=True)
+        rec.assert_not_called()
+        self.assertFalse(self.api._deferred_return_pending)
+        self.assertIsNone(self.api._focus_after)
+        web_app.system.force_foreground.assert_called_once_with(10)
+        self.assertEqual(sum('restored("recent:stock-youtube")' in call for call in self.js), 1)
+
+    def test_prompt_seen_by_the_only_read_blocks_the_press_even_if_later_reads_show_gamenow(self):
+        from gamenow import win
+        self._seen_local_exit()
+        # A deferred local watch is still running and GameNow is in front between watch polls.
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        script = []
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        def press_a_over_a_flickering_prompt():
+            script[:] = [(999, 8888, "Foreign Prompt")]   # the single read this frame sees a prompt
+            return win.Pad(win.BUTTON["a"], 0, 0)
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(0, 0, 0), win.Pad(0, 0, 0), win.Pad(0, 0, 0),
+                                      press_a_over_a_flickering_prompt,
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # still held after GameNow is back
+                                      win.Pad(0, 0, 0),
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # a fresh press is delivered
+                                      win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, ["a"])
+
+    def test_watch_tick_with_slow_lookup_never_backdates_the_blank_interval(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.fg = (999, 8888, "Foreign Prompt")
+        real_hwnd = self.api._hwnd
+
+        def slow_lookup(title):
+            self.fg = (0, 0, "")    # the prompt goes away while the lookup is slow
+            return real_hwnd(title)
+        self.api._hwnd = slow_lookup
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(0.256)
+        self.assertIsNone(self.api._deferred_empty_since)   # the tick did not start it
+        self.api._deferred_observe(1.5)                     # first blank actually observed
+        self.api._steam_ontop_step(1.52)
+        web_app.system.force_foreground.assert_not_called()
+        self.api._steam_ontop_step(2.5)
+        web_app.system.force_foreground.assert_called_once_with(10)
+
+    def test_dismissing_the_menu_while_deferred_does_not_raise_gamenow_over_a_prompt(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api.menu_open = True
+        self.api._inline_menu = False
+        self.api.menu = mock.Mock()
+        self.api._menu_target = (999, 8888, "Foreign Prompt", )
+        with mock.patch.object(self.api, "_menu_js"), \
+                mock.patch.object(web_app.system, "set_taskbar_visible"):
+            self.api._menu_do("dismiss")
+        web_app.system.force_foreground.assert_called_once_with(999)   # the prompt keeps its input
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertEqual([c for c in self.js if "restored(" in c], [])
+
+    def test_explicit_home_and_automatic_return_restore_once(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.fg = (0, 0, "")
+        self.api._deferred_empty_since = 1.0
+        real_check = self.api._check_deferred_return
+        restores = []
+
+        def check_then_home(now, **kw):
+            result = real_check(now, **kw)
+            # Back to GameNow lands while the automatic path is between its check and its restore.
+            self.api._steam_ontop_step(now, recall=True)
+            return result
+        with mock.patch.object(self.api, "_check_deferred_return", side_effect=check_then_home), \
+                mock.patch.object(self.api, "_restore", side_effect=lambda **_k: restores.append(1)):
+            self.api._steam_ontop_step(2.5)
+        self.assertEqual(len(restores), 1)
+        self.assertFalse(self.api._deferred_return_pending)
+
+    def test_watch_tick_that_rejects_a_prompt_keeps_input_blocked_for_the_whole_frame(self):
+        from gamenow import win
+        self._seen_local_exit()
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        script = [(999, 8888, "Foreign Prompt")]   # only the watch tick's first read sees the prompt
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(win.BUTTON["a"], 0, 0),   # poll frame: dismisses the prompt
+                                      win.Pad(win.BUTTON["a"], 0, 0),
+                                      win.Pad(0, 0, 0), win.Pad(0, 0, 0),
+                                      win.Pad(win.BUTTON["a"], 0, 0),   # fresh press
+                                      win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, ["a"])
+
+    def _local_game_in_keys_mode(self, mode=None):
+        """A deferred local watch whose controller mode maps to the keyboard (or `mode`)."""
+        from gamenow import padmodes
+        self._seen_local_exit()
+        self.api.watch = mock.Mock(seen=True, running=True, played=3.0)
+        self.api.watch.poll.return_value = False
+        patcher = mock.patch.object(self.api, "_pad_mode", return_value=mode or padmodes.KEYS)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        applied = []
+        self.api._apply_pad_actions = lambda actions: applied.extend(actions) if actions else None
+        return applied
+
+    def test_rejected_watch_frame_never_lets_the_mapper_drive_gamenow(self):
+        from gamenow import win
+        applied = self._local_game_in_keys_mode()
+        self.fg = (10, self.me_pid, "GameNow")
+        script = [(999, 8888, "Foreign Prompt")]   # the watch tick's first read sees the prompt
+
+        def foreground():
+            return script.pop(0) if script else self.fg
+
+        with mock.patch.object(web_app.system, "foreground", side_effect=foreground):
+            emitted = self._run_loop([win.Pad(win.BUTTON["a"], 0, 0), win.Pad(win.BUTTON["a"], 0, 0),
+                                      win.Pad(0, 0, 0), win.Pad(0, 0, 0)])
+        self.assertEqual(emitted, [])
+        self.assertEqual(applied, [])   # Enter/clicks must not reach GameNow, which is in front
+
+    def test_button_held_through_menu_dismissal_is_not_a_fresh_press_for_the_app(self):
+        from gamenow import win
+        applied = self._local_game_in_keys_mode()
+        self.fg = (999, 8888, "Foreign Prompt")     # focus went back to the prompt
+        self.api.menu_open = True
+
+        def menu_dismissed():
+            self.api.menu_open = False
+            return win.Pad(win.BUTTON["b"], 0, 0)
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([win.Pad(win.BUTTON["b"], 0, 0), win.Pad(win.BUTTON["b"], 0, 0),
+                            menu_dismissed, win.Pad(win.BUTTON["b"], 0, 0),
+                            win.Pad(win.BUTTON["b"], 0, 0), win.Pad(0, 0, 0)])
+        self.assertEqual(applied, [])   # no Escape to the prompt for the B that closed the menu
+        # A fresh B press after everything is neutral reaches the app as usual.
+        applied.clear()
+        self.api._shutdown.clear()
+        self.api.menu_open = False
+        self._run_loop([win.Pad(0, 0, 0), win.Pad(win.BUTTON["b"], 0, 0), win.Pad(0, 0, 0)])
+        self.assertTrue(applied)
+
+    def test_cover_wait_for_manual_return_ignores_the_closing_native_menu(self):
+        from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE
+        self.api.menu = mock.Mock()
+        self.api._hwnd = lambda title: {LAUNCHER_TITLE: 10, MENU_TITLE: 11}[title]
+        self.api._cover = mock.Mock(awaiting_manual_return=True, ended=True)
+        self.fg = (11, self.me_pid, "GameNow Quick Menu")
+        with mock.patch.object(self.api, "_restore") as restore:
+            self.api._cover_step(1.0)
+            restore.assert_not_called()
+            self.fg = (10, self.me_pid, "GameNow")
+            self.api._cover_step(2.0)
+            restore.assert_called_once()
+
+    def test_muted_mouse_mapper_sends_no_unmatched_button_up_when_replaced(self):
+        from gamenow import padmodes, win
+        applied = self._local_game_in_keys_mode(padmodes.MOUSE)
+        self.fg = (999, 8888, "Foreign Prompt")
+        a = win.Pad(win.BUTTON["a"], 0, 0)
+
+        def focus_returns_to_gamenow():
+            self.fg = (10, self.me_pid, "GameNow")   # the mapper is replaced while A is still held
+            return a
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([a, a, a, focus_returns_to_gamenow, a, a, win.Pad(0, 0, 0)])
+        self.assertEqual([x for x in applied if x[0] == "button"], [])
+
+    def test_mouse_mapper_that_forwarded_a_real_down_still_sends_exactly_one_up(self):
+        from gamenow import padmodes, win
+        applied = self._local_game_in_keys_mode(padmodes.MOUSE)
+        self.fg = (999, 8888, "Foreign Prompt")
+        a = win.Pad(win.BUTTON["a"], 0, 0)
+
+        def focus_returns_to_gamenow():
+            self.fg = (10, self.me_pid, "GameNow")   # mid-drag: the real down must be released
+            return a
+
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self._run_loop([win.Pad(0, 0, 0), win.Pad(0, 0, 0), a, a, focus_returns_to_gamenow, a,
+                            win.Pad(0, 0, 0)])
+        buttons = [x for x in applied if x[0] == "button"]
+        self.assertEqual([b[2] for b in buttons], [True, False])
+
+    def test_closing_native_menu_is_never_proof_that_gamenow_may_return(self):
+        from gamenow.services.session import LAUNCHER_TITLE, MENU_TITLE
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api.menu = mock.Mock()
+        self.api._hwnd = lambda title: {LAUNCHER_TITLE: 10, MENU_TITLE: 11}[title]
+        self.api._deferred_empty_since = 1.0
+        self.fg = (11, self.me_pid, "GameNow Quick Menu")   # the closing native menu still in front
+        self.assertFalse(self.api._deferred_observe(2.5))
+        self.api._steam_ontop_step(2.5)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._deferred_return_pending)
+        self.assertEqual([c for c in self.js if "restored(" in c], [])
+        # The launcher itself in front still completes the return.
+        self.fg = (10, self.me_pid, "GameNow")
+        self.api._steam_ontop_step(3.0)
+        self.assertFalse(self.api._steam_ontop_deferred)
+
+    def test_time_in_the_quick_menu_never_counts_toward_a_blank(self):
+        self._seen_local_exit()
+        self.api._deferred_return_pending = True
+        self.api.active_tile = self.api.watch = None
+        self.api._deferred_empty_since = 0.0
+        self.fg = (999, 8888, "Foreign Prompt")
+        self.api._open_menu()
+        self.assertIsNone(self.api._deferred_empty_since)
+        self.api._menu_busy = False
+        self.api._deferred_empty_since = 5.0
+        self.api.menu_open = True
+        with mock.patch.object(self.api, "_finish_close_menu"):
+            self.api._close_menu()
+        self.assertIsNone(self.api._deferred_empty_since)
+        # Blank after dismissal needs its own full second.
+        self.fg = (0, 0, "")
+        self.api._deferred_observe(10.0)
+        self.api._steam_ontop_step(10.016)
+        web_app.system.force_foreground.assert_not_called()
+
+    def test_home_requested_during_exit_detection_is_honoured_by_the_input_loop(self):
+        self._seen_local_exit()
+        self.fg = (999, 8888, "Foreign Prompt")
+        with mock.patch.object(self.api, "_close_menu"), \
+                mock.patch.object(self.api, "_record_play"), \
+                mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._menu_do("home")                      # only requests; nothing runs yet
+            self.api._steam_ontop_step(10.0)                # exit detected behind the prompt
+            self.assertTrue(self.api._deferred_return_pending)
+            self.assertTrue(self.api.recall.consume())      # the loop sees the request next frame
+            self.api._steam_ontop_step(10.1, recall=True)
+        self.assertFalse(self.api._deferred_return_pending)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertEqual(sum('restored("recent:stock-youtube")' in call for call in self.js), 1)
+
+    def test_deferred_exit_respects_prompt_appearing_inside_host_windows_of_lookup(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        orig_hwnd = self.api._hwnd
+        for seen in (True, False):
+            with self.subTest(seen=seen):
+                web_app.system.force_foreground.reset_mock()
+                self.api.active_tile = tile
+                self.api._focus_after = "recent:stock-youtube"
+                self.api._steam_ontop_deferred = True
+                self.api._steam_covered = False
+                self.api._deferred_return_pending = False
+                self.api._steam_splash_lowered = True
+                self.api.window = mock.Mock(on_top=False)
+                self.api.watch = mock.Mock(seen=seen, running=False, played=8.0 if seen else 0.0)
+                self.api.watch.poll.return_value = True
+                self.fg = (10, self.me_pid, "GameNow")
+                # Restore the real _hwnd so system.windows_of() runs on post-poll host lookup,
+                # and move foreground to a foreign prompt inside windows_of()!
+                self.api._hwnd = web_app.Api._hwnd.__get__(self.api, web_app.Api)
+                poll_done = [False]
+
+                def poll_then_mark():
+                    poll_done[0] = True
+                    return True
+
+                self.api.watch.poll.side_effect = poll_then_mark
+
+                def windows_of_moves_to_prompt(_pid):
+                    if poll_done[0]:
+                        self.fg = (999, 8888, "Late Prompt")
+                    return [10]
+
+                with mock.patch.object(web_app.system, "windows_of", side_effect=windows_of_moves_to_prompt), \
+                        mock.patch.object(web_app.system, "window_title", return_value="GameNow"), \
+                        mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+                    self.api._steam_ontop_step(5.0)
+                web_app.system.force_foreground.assert_not_called()
+                self.assertFalse(self.api.window.on_top)
+                self.assertTrue(self.api._steam_ontop_deferred)
+                self.assertTrue(self.api._steam_covered)
+                self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+        self.api._hwnd = orig_hwnd
+
+    def test_gamenow_in_front_rejects_native_picker_unknown_hwnd_and_unverified_refreshed_webview_pid(self):
+        # Native file picker owned by our own PID has a different HWND than LAUNCHER_TITLE (10).
+        self.fg = (9999, self.me_pid, "Choose VacuumTube.exe")
+        self.assertFalse(self.api._gamenow_in_front())
+        self.fg = (10, self.me_pid, "GameNow")
+        self.assertTrue(self.api._gamenow_in_front())
+
+        # Unknown host HWND (both launcher and menu handles 0) must NOT authorize host foreground.
+        orig_hwnd = self.api._hwnd
+        self.api._hwnd = lambda _title: 0
+        self.assertFalse(self.api._gamenow_in_front())
+        self.api._hwnd = orig_hwnd
+
+        # Reused/unreadable WebView2 PID fails pid_matches even when refresh returns same entry.
+        self.api._own_snapshot = (1e12, {self.me_pid: 101.0, 510: 102.0})
+        self.fg = (55, 510, "Reused App")
+        with mock.patch.object(web_app.system, "pid_matches", return_value=False):
+            self.assertFalse(self.api._gamenow_in_front())
+        # Missing timestamp (None) in coherent snapshot fails closed (never fail-open).
+        self.api._own_snapshot = (1e12, {self.me_pid: 101.0, 510: None})
+        with mock.patch.object(web_app.system, "own_pid_identities", return_value={self.me_pid: 101.0, 510: None}), \
+                mock.patch.object(web_app.system, "pid_matches", return_value=True):
+            self.assertFalse(self.api._gamenow_in_front())
+
+    def test_splash_cancels_on_any_tick_phase_and_polls_under_held_input(self):
+        from gamenow import win
+        tile = config.Tile(config.PROGRAM, "VT", r"C:\Apps\VacuumTube\VacuumTube.exe", id="local-vt")
+        # Pressing B or View after 0, 1, 2, or 3 idle ticks MUST cancel the splash every time,
+        # and releasing View afterward must NOT emit 'view' to the launcher.
+        for idle_ticks in (0, 1, 2, 3):
+            for btn in ("b", "back"):
+                with self.subTest(idle_ticks=idle_ticks, button=btn):
+                    self.api._shutdown.clear()
+                    self.api._steam_ontop_deferred = False
+                    self.api.launching = tile
+                    self.api.active_tile = tile
+                    self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+                    self.api.watch.poll.return_value = False
+                    self.fg = (10, self.me_pid, "GameNow")
+                    frames = [win.Pad(0, 0, 0)] * idle_ticks + [
+                        win.Pad(win.BUTTON[btn], 0, 0),
+                        win.Pad(0, 0, 0),
+                        win.Pad(win.BUTTON["a"], 0, 0),
+                        win.Pad(0, 0, 0),
+                    ]
+                    emitted = self._run_loop(frames)
+                    self.assertIsNone(self.api.launching)
+                    self.assertEqual(emitted, ["a"])
+
+        # Holding Right during splash must NOT stall scheduled watch polling.
+        self.api._shutdown.clear()
+        self.api._steam_ontop_deferred = False
+        self.api.launching = tile
+        self.api.active_tile = tile
+        polls = [0]
+        self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+        self.api.watch.poll.side_effect = lambda: (polls.__setitem__(0, polls[0] + 1), False)[1]
+        self.fg = (10, self.me_pid, "GameNow")
+        frames = [win.Pad(0, 0, 0)] + [win.Pad(win.BUTTON["right"], 0, 0)] * 40
+        self._run_loop(frames)
+        self.assertGreaterEqual(polls[0], 3)
+
+        # Preparation ticks (_activating) for 1, 2, 3, or 4 ticks behave consistently:
+        # first transition tick after prep is consumed, next fresh A is emitted.
+        for prep_ticks in (1, 2, 3, 4):
+            with self.subTest(prep_ticks=prep_ticks):
+                self.api._shutdown.clear()
+                self.api._steam_ontop_deferred = False
+                self.api.launching = None
+                self.api._activating = True
+
+                def end_prep():
+                    self.api._activating = False
+                    return win.Pad(0, 0, 0)
+
+                frames = ([win.Pad(0, 0, 0)] * (prep_ticks - 1) + [end_prep,
+                          win.Pad(win.BUTTON["a"], 0, 0), win.Pad(0, 0, 0)])
+                emitted = self._run_loop(frames)
+                self.assertEqual(emitted, ["a"])
+
+    def test_deferred_exits_blank_and_never_seen_recheck_post_poll_foreground(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        # 1. Seen exit with blank foreground (0, 0, "") stays underneath (does not force focus).
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def poll_to_blank():
+            self.fg = (0, 0, "")
+            return True
+
+        self.api.watch = mock.Mock(seen=True, running=False, played=4.0)
+        self.api.watch.poll.side_effect = poll_to_blank
+        self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+
+        # 2. Never-seen watch where prompt takes foreground DURING watch.poll() must NOT restore on-top.
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")
+
+        def never_seen_then_prompt():
+            self.fg = (999, 8888, "Foreign Prompt")
+            return True
+
+        self.api.watch = mock.Mock(seen=False, running=False, played=0.0)
+        self.api.watch.poll.side_effect = never_seen_then_prompt
+        self.api._steam_ontop_step(6.0)
+        self.assertFalse(self.api.window.on_top)
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+
+    def test_website_menu_splash_and_activating_returns_consume_releases_and_block_prep_nav(self):
+        from gamenow import win
+        # 1. Website View press closes website; releasing View on the next tick must NOT emit 'view'.
+        self.api.web_mode = True
+        self.api._focus_after = "recent:stock-youtube"
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["back"], 0, 0),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 2. Local splash cancelled with View; releasing View must NOT emit 'view'.
+        self.api._shutdown.clear()
+        tile = config.Tile(config.PROGRAM, "VT", r"C:\Apps\VacuumTube\VacuumTube.exe", id="local-vt")
+        self.api.launching = tile
+        self.api.active_tile = tile
+        self.api.watch = mock.Mock(seen=True, running=True, age=2.0)
+        self.api.watch.poll.return_value = False
+        self.fg = (10, self.me_pid, "GameNow")
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["back"], 0, 0),
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 3. Quick Menu closes while LB is held; releasing LB on first launcher tick must NOT emit 'lb'.
+        self.api._shutdown.clear()
+        self.api._steam_ontop_deferred = False
+        self.api.menu_open = True
+
+        def close_menu_and_release_lb():
+            self.api.menu_open = False
+            return win.Pad(0, 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["lb"], 0, 0),
+            close_menu_and_release_lb,
+            win.Pad(0, 0, 0),
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+        # 4. While _activating is True, ordinary navigation (Right, X) is blocked.
+        self.api._shutdown.clear()
+        self.api._activating = True
+
+        def finish_activating():
+            self.api._activating = False
+            return win.Pad(0, 0, 0)
+
+        emitted = self._run_loop([
+            win.Pad(win.BUTTON["right"], 0, 0),
+            win.Pad(win.BUTTON["x"], 0, 0),
+            finish_activating,
+            win.Pad(win.BUTTON["a"], 0, 0),
+            win.Pad(0, 0, 0),
+        ])
+        self.assertEqual(emitted, ["a"])
+
+    def test_deferred_exit_rechecks_foreground_after_watch_poll(self):
+        tile = config.Tile(config.PROGRAM, "VacuumTube", r"C:\Apps\VacuumTube\VacuumTube.exe", id="stock-youtube")
+        self.api.active_tile = tile
+        self.api._focus_after = "recent:stock-youtube"
+        self.api._steam_ontop_deferred = True
+        self.api._steam_covered = False
+        self.api._steam_splash_lowered = True
+        self.api.window = mock.Mock(on_top=False)
+        self.fg = (10, self.me_pid, "GameNow")   # starts in front before watch.poll()
+
+        def poll_then_prompt():
+            self.fg = (999, 8888, "Foreign Prompt")
+            return True
+
+        self.api.watch = mock.Mock(seen=True, running=False, played=8.0)
+        self.api.watch.poll.side_effect = poll_then_prompt
+        with mock.patch.object(web_app.system, "window_class", return_value="#32770"):
+            self.api._steam_ontop_step(5.0)
+        web_app.system.force_foreground.assert_not_called()
+        self.assertTrue(self.api._steam_ontop_deferred)
+        self.assertTrue(self.api._steam_covered)
+        self.assertEqual(self.api._focus_after, "recent:stock-youtube")
+
 
 if __name__ == "__main__":
     unittest.main()

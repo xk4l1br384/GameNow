@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import config, griddb, log, padmodes, stock, system, updater, win
+from .. import config, griddb, launcher, log, padmodes, stock, system, updater, win
 from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
@@ -38,6 +38,10 @@ class SettingsMixin:
             return {"message": "Refreshing installed games in the background.", "refresh": False}
         if action == "scanfolder":
             return {"open": "scanfolder", "refresh": False}
+        if action.startswith("folders-"):
+            return self._folder_action(action)
+        if action == "gamedrive":
+            return self._cycle_game_drive()
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
@@ -141,10 +145,117 @@ class SettingsMixin:
             self.settings["text_size"] = sizes[(i + 1) % len(sizes)]
             self._save()
             return {}
-        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab", "youtubetv",
+        if action == "youtubetv":
+            self._clear_youtube_recovery()
+            return self._youtube_player_status()
+        if action.startswith("youtube-player:"):
+            mode = action.split(":", 1)[1]
+            if mode not in config.YOUTUBE_PLAYERS:
+                return {"message": "Unknown setting.", "refresh": False}
+            self._clear_youtube_recovery()
+            with self._state_lock:
+                self.settings["youtube_player"] = mode
+                if mode == "edge_tv":
+                    self.settings["youtube_tv"] = True
+                elif mode == "website":
+                    self.settings["youtube_tv"] = False
+            self._save()
+            status = self._youtube_player_status()
+            status["refresh"] = True
+            if self.save_failed:
+                status["error"] = "Changed for this session, but settings could not be saved."
+            return status
+        if action == "youtube-vacuumtube-browse":
+            self._clear_youtube_recovery()
+            chosen = self.pick_exe()
+            if not chosen:
+                status = self._youtube_player_status()
+                status["cancelled"] = True
+                return status
+            ok, reason, valid_path = launcher.validate_vacuumtube_path(chosen)
+            if not ok:
+                log.write(f"youtube: VacuumTube path rejected ({reason})")
+                status = self._youtube_player_status()
+                status["error"] = _vacuumtube_validation_error(reason)
+                return status
+            with self._state_lock:
+                self.settings["youtube_vacuumtube_path"] = valid_path
+                self.settings["youtube_player"] = "vacuumtube"
+            self._save()
+            status = self._youtube_player_status()
+            status["refresh"] = True
+            if self.save_failed:
+                status["error"] = "Selected for this session, but settings could not be saved."
+            else:
+                status["message"] = "VacuumTube saved."
+            return status
+        if action == "youtube-vacuumtube-detect":
+            self._clear_youtube_recovery()
+            found = launcher.detect_vacuumtube_path()
+            if not found:
+                status = self._youtube_player_status()
+                status["error"] = "VacuumTube was not found in the default install folder. Use Choose VacuumTube.exe."
+                return status
+            with self._state_lock:
+                self.settings["youtube_vacuumtube_path"] = found
+                self.settings["youtube_player"] = "vacuumtube"
+            self._save()
+            status = self._youtube_player_status()
+            status["refresh"] = True
+            if self.save_failed:
+                status["error"] = "Found for this session, but settings could not be saved."
+            else:
+                status["message"] = "VacuumTube saved."
+            return status
+        if action.startswith("youtube-recovery-dismiss:"):
+            try:
+                attempt = int(action.split(":", 1)[1])
+            except ValueError:
+                return {"refresh": False}
+            self._clear_youtube_recovery(attempt)
+            return {"refresh": False}
+        if action == "youtube-recovery-dismiss":
+            return {"refresh": False}
+        if action.startswith("youtube-open-browser:"):
+            try:
+                expected_attempt = int(action.split(":", 1)[1])
+            except ValueError:
+                return {"refresh": False}
+            with self._activate_lock:
+                rec = self._youtube_recovery
+                if rec is None or rec[0] != expected_attempt:
+                    return {"refresh": False}
+                if (self._shutdown.is_set() or getattr(self, "_upd_phase", "idle") == "restarting"
+                        or self._activating or self.launching is not None or self.hidden or self.web_mode
+                        or self.watch is not None or self.active_tile is not None):
+                    self._youtube_recovery = None
+                    return {"message": "Another app is still active. Close it or return to GameNow first.",
+                            "refresh": False}
+                if (self.settings.get("youtube_player") != "vacuumtube"
+                        or not any(t.id == "stock-youtube" for t in self._visible_tiles())):
+                    self._youtube_recovery = None
+                    return {"refresh": False}
+                _, origin = rec
+                self._youtube_recovery = None
+                self._activating = True
+            try:
+                stock_yt = stock.BY_ID["stock-youtube"]
+                url = launcher.tv_fallback_url(stock_yt.target)
+                log.write("youtube: opening regular site on explicit user request")
+                return self._open_web(
+                    config.Tile(kind=config.WEB, name=stock_yt.name, target=url,
+                                color=stock_yt.color, id=stock_yt.id),
+                    focus_after=origin,
+                    mark_recent=stock.to_tile(stock_yt),
+                )
+            finally:
+                with self._activate_lock:
+                    self._activating = False
+        if action == "youtube-open-browser":
+            return {"refresh": False}
+        if action in ("sounds", "boot", "edgeweb", "systems", "contrast", "motion", "swapab",
                       "dynamicbg", "autoimport"):
             key = {"sounds": "sounds", "boot": "boot_animation", "edgeweb": "web_in_edge", "dynamicbg": "dynamic_bg",
-                   "youtubetv": "youtube_tv",
                    "systems": "system_shelves", "contrast": "high_contrast",
                    "motion": "reduce_motion", "swapab": "swap_ab", "autoimport": "auto_import_games"}[action]
             with self._state_lock:
@@ -316,3 +427,14 @@ class SettingsMixin:
             self.exit_code = supervision.restart_code()   # the supervisor starts the new version
         if self.window is not None:
             self.window.destroy()
+
+
+def _vacuumtube_validation_error(reason: str) -> str:
+    """User-facing validation error without embedding local paths."""
+    return {
+        "wrong_exe": "Choose VacuumTube.exe (other executables are not allowed here).",
+        "remote": "Choose a local VacuumTube.exe on this PC (network paths are not allowed).",
+        "missing": "VacuumTube.exe was not found at that location.",
+        "not_file": "VacuumTube.exe was not found at that location.",
+        "unset": "Choose VacuumTube.exe first.",
+    }.get(reason, "That VacuumTube path could not be used.")

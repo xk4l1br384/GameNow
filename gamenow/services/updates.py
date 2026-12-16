@@ -54,7 +54,7 @@ class UpdatesMixin:
         self._upd_trial = update_install.trial_token(sys.argv) if self._upd_enabled else None
         self._upd_acked = False
         self._upd_announced: set[int] = set()
-        self._upd_games: dict[str, _Tracked] = {}
+        self._upd_games: dict[tuple[str, str, str], _Tracked] = {}
 
     # --- what Settings shows ---------------------------------------------------------------
 
@@ -328,8 +328,9 @@ class UpdatesMixin:
     def _upd_track_game(self, tile: config.Tile, seen: bool = False) -> None:
         """Called whenever GameNow starts an item (or switches to one already running: seen)."""
         if getattr(self, "_upd_enabled", False):
+            key = (tile.id, tile.kind, tile.target.lower())
             with self._upd_lock:
-                self._upd_games[tile.id] = _Tracked(tile, time.monotonic(), seen=seen)
+                self._upd_games[key] = _Tracked(tile, time.monotonic(), seen=seen)
 
     def _upd_busy(self) -> str:
         """Why the update must not restart GameNow yet ("" when nothing is in the way): GameNow

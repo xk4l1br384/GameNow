@@ -56,6 +56,7 @@ class LibraryMixin:
             "podcasts": self._podcast_shelf(),
             "tileSize": self.settings["tile_size"],
             "gameScanFolder": self.settings["game_scan_folder"],
+            "gameDrive": self.settings["game_drive"],
             "theme": self.settings["theme"],
             "preview": preview_mode.ENABLED,
             "build": buildmeta.describe(),
@@ -157,9 +158,22 @@ class LibraryMixin:
         elif tile.kind == config.STORE:
             subtitle, description, kicker = "App", f"Opens the {tile.name} app.", "App"
         elif tile.kind == config.TV:
-            subtitle, description, kicker = ("TV app", "The TV version, in Microsoft Edge. Your "
-                                             "controller works as a remote; the quick menu closes it.",
-                                             "TV app")
+            if tile.id == "stock-youtube" and self.settings.get("youtube_player") == "vacuumtube":
+                subtitle, description, kicker = (
+                    "VacuumTube",
+                    "YouTube in VacuumTube (fullscreen, native controller).",
+                    "App",
+                )
+            elif tile.id == "stock-youtube" and self.settings.get("youtube_player") == "website":
+                subtitle, description, kicker = (
+                    "Website",
+                    "The regular YouTube website inside GameNow.",
+                    "Website",
+                )
+            else:
+                subtitle, description, kicker = ("TV app", "The TV version, in Microsoft Edge. Your "
+                                                 "controller works as a remote; the quick menu closes it.",
+                                                 "TV app")
         elif tile.kind == config.URI:
             subtitle, description, kicker = "Epic Games", "Starts through the Epic Games Launcher.", "Epic Games"
         elif tile.id.startswith("gog-"):
@@ -227,15 +241,18 @@ class LibraryMixin:
         pair = discovery.identity(tile)
         # Only Steam history can create an unsaved tile; all store entries use Hide.
         can_remove = not (pair and pair[0] in discovery.STORE_SOURCES)
-        return {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
-                "canRemove": can_remove,
-                "controllerSupport": item.controller_support, "favorite": item.is_favorite,
-                "playCount": item.play_count, "padMode": self._pad_mode(tile),
-                "playSeconds": self._total_seconds(tile),
-                "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
-                                  if tile.kind == config.STEAM else 0),
-                "avgSession": self._average_sessions().get(tile.id, 0),
-                "coop": self._is_coop(tile), "coopChoice": self.item_state.get(tile.id).coop}
+        fields = {"category": item.category, "provider": item.provider, "launchMethod": item.launch_method,
+                  "canRemove": can_remove,
+                  "controllerSupport": item.controller_support, "favorite": item.is_favorite,
+                  "playCount": item.play_count, "padMode": self._pad_mode(tile),
+                  "playSeconds": self._total_seconds(tile),
+                  "lastPlayed": max(item.last_played, int(self._steam_played.get(tile.target, 0))
+                                    if tile.kind == config.STEAM else 0),
+                  "avgSession": self._average_sessions().get(tile.id, 0),
+                  "coop": self._is_coop(tile), "coopChoice": self.item_state.get(tile.id).coop}
+        if self._is_vacuumtube_tile(tile):
+            fields["padModeLocked"] = True
+        return fields
 
     # --- couch co-op ------------------------------------------------------------------------
 
@@ -273,6 +290,8 @@ class LibraryMixin:
             state.set_category(tile.id, "" if nxt == default else nxt)
             message = ""
         elif action == "padmode":
+            if self._is_vacuumtube_tile(tile):
+                return {"ok": True, "message": "VacuumTube uses the controller directly.", "refresh": False}
             state.set_pad_mode(tile.id, padmodes.next_mode(self._pad_mode(tile)))
             message = ""
         elif action == "coop":
@@ -362,6 +381,8 @@ class LibraryMixin:
 
 
     def _hide_library_item(self, tile: config.Tile) -> dict:
+        if tile.id == "stock-youtube":
+            self._clear_youtube_recovery()
         key = discovery.hidden_key(tile)
         with self._state_lock:
             if key not in self.settings["hidden_games"]:
@@ -375,6 +396,8 @@ class LibraryMixin:
         tile = self._tile(tile_id)
         if tile is None:
             return {"ok": False, "message": "That item is not a saved shortcut."}
+        if tile.id == "stock-youtube":
+            self._clear_youtube_recovery()
         pair = discovery.identity(tile)
         if pair and pair[0] in discovery.STORE_SOURCES and pair[0] in self._installed_sources:
             return self._hide_library_item(tile)

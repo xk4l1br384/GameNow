@@ -56,3 +56,30 @@ def install_crash_logging() -> None:
         faulthandler.enable(file=_fault_file)
     except (OSError, RuntimeError, ValueError):
         pass
+
+
+HANG_DUMP_SECONDS = 30.0
+
+
+def arm_hang_dump(seconds: float = HANG_DUMP_SECONDS) -> None:
+    """Restart the freeze timer. If it is not restarted within `seconds`, faulthandler's own
+    native thread writes every Python thread's stack to the log, even when the interpreter
+    itself is stuck. The controller loop calls this about once a second, so a frozen
+    GameNow leaves a record of where each thread stopped."""
+    if _fault_file is None:
+        return
+    import faulthandler
+    try:
+        faulthandler.dump_traceback_later(seconds, repeat=False, file=_fault_file, exit=False)
+    except (OSError, RuntimeError, ValueError):
+        pass
+
+
+def disarm_hang_dump() -> None:
+    if _fault_file is None:
+        return
+    import faulthandler
+    try:
+        faulthandler.cancel_dump_traceback_later()
+    except (OSError, RuntimeError, ValueError):
+        pass
