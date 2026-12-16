@@ -1,0 +1,632 @@
+/* Obsidian "Spines" layout: tokens and components.
+   A Home layout (D-85, layouts.js): app.js sets body[data-layout="spines"] while Spines is on
+   screen, and spinesview.js draws into #layoutHost. Loaded after style.css and prism.css;
+   everything here is scoped to that attribute or to #spines, so other layouts are untouched.
+
+   Same rules as style.css: every size is a multiple of --px (1920x1080 reference), type
+   includes var(--ts) and has a floor, components use the tokens only. The body attributes
+   are the ones app.js already sets: data-theme (obsidian | light), data-text
+   (normal | large | larger), data-contrast (high), data-motion (reduce), plus the existing
+   Light on resources settings, which arrive as data-bgmode="static" and data-glow="off".
+
+   Class and id names all start with sp- so nothing collides with the classic layout.
+   The Control Centre is the existing one (menu.js, #prism-hud); Spines only moves it to the
+   top of the screen and slides the shelf down behind it. */
+
+/* ---------- Tokens ---------- */
+
+body[data-layout="spines"] {
+  /* Colour (Obsidian). No fixed accent: the selected game's art lights the room, and "on"
+     uses the ink colour. Contrast (WCAG): ink/wall 17.7, ink2/wall 8.3, ink2/raised2 5.8,
+     danger/raised 7.4, focus/wall 18.2. */
+  --sp-wall: #08080a;
+  --sp-wall-2: #141518;
+  --sp-raised: #1c1d21;
+  --sp-raised-2: #2a2c31;
+  --sp-line: #34363c;
+  --sp-ink: #f4f1ea;
+  --sp-ink-2: #aba79e;
+  --sp-focus: #f7f4ec;
+  --sp-gap: #030304;          /* the thin dark band between an item and its ring */
+  --sp-danger: #ff8a7a;
+  --sp-on: var(--sp-ink);     /* switch "on" fill */
+  --sp-on-ink: var(--sp-wall);
+  --sp-shade: rgba(0, 0, 0, .3);        /* darkens closed spines */
+  --sp-room: rgba(8, 8, 10, .55);       /* room light top/bottom wash, start colour */
+  --sp-room-mid: rgba(8, 8, 10, .15);
+  --sp-room-end: rgba(8, 8, 10, .85);
+  --sp-halo-shadow: rgba(0, 0, 0, .6);
+  --sp-logo-glow: rgba(255, 255, 255, .55);  /* behind a dark logo or name */
+  --sp-run: #7cf29a;                    /* the green "running" dot */
+  --sp-run-ring: rgba(124, 242, 154, .25);
+  --sp-pill: rgba(0, 0, 0, .72);
+  --sp-set-tick: #6b6e76;               /* map colour for a Settings spine */
+  --sp-room-filter: blur(calc(70 * var(--px))) saturate(1.25) brightness(.42);
+
+  /* Shelf geometry */
+  --sp-mx: calc(96 * var(--px));              /* side margin */
+  --sp-top: calc(40 * var(--px));             /* top of the map band */
+  --sp-band-h: calc(96 * var(--px));
+  --sp-status-w: calc(440 * var(--px));       /* room kept for the status at the top right */
+  --sp-wall-top: calc(176 * var(--px));       /* top of the shelf */
+  --sp-spine: calc(112 * var(--px));          /* closed spine width */
+  --sp-open: calc(1040 * var(--px));          /* open spine width */
+  --sp-div: calc(76 * var(--px));             /* letter marker width */
+  --sp-spine-gap: calc(14 * var(--px));
+  --sp-section-gap: calc(56 * var(--px));     /* extra space before a new section */
+  --sp-anchor: calc(348 * var(--px));         /* where the open spine sits once you're past item 2 */
+  /* Larger text shortens the spines to make room for the label: 720 at 1, 672 at 1.2, 624 at 1.4 */
+  --sp-wall-h: calc((720 - 240 * (var(--ts) - 1)) * var(--px));
+  --sp-label-gap: calc(34 * var(--px));
+
+  /* Map */
+  --sp-tick-w: calc(14 * var(--px));
+  --sp-tick-h: calc(26 * var(--px));
+  --sp-tick-h-cur: calc(44 * var(--px));
+  --sp-tick-gap: calc(5 * var(--px));
+  --sp-map-gap: calc(30 * var(--px));
+
+  /* Control Centre: drops from the top and pushes the shelf down */
+  --sp-cc-push: calc(420 * var(--px));
+  --sp-cc-scale: .9;
+  --sp-cc-dim: .42;
+
+  /* Corners */
+  --sp-r-tick: calc(4 * var(--px));
+  --sp-r-spine: calc(14 * var(--px));
+  --sp-r-panel: calc(22 * var(--px));
+  --sp-r-world: calc(28 * var(--px));
+
+  /* Focus: a light ring with a dark gap and a soft dark halo, so it reads on bright art too */
+  --sp-ring: calc(5 * var(--px));
+  --sp-ring-gap: calc(4 * var(--px));
+  --sp-halo:
+    0 0 0 var(--sp-ring-gap) var(--sp-gap),
+    0 0 0 calc(var(--sp-ring-gap) + var(--sp-ring)) var(--sp-focus),
+    0 0 0 calc(var(--sp-ring-gap) * 2.5 + var(--sp-ring)) var(--sp-halo-shadow);
+  --sp-tick-halo:
+    0 0 0 calc(3 * var(--px)) var(--sp-gap),
+    0 0 0 calc(6 * var(--px)) var(--sp-focus);
+
+  /* Type: nothing under 22 px at 1080p except badge letters (20); floors keep 720p readable */
+  --sp-fs-label: max(28px, calc(50 * var(--px) * var(--ts)));
+  --sp-fs-open-title: max(34px, calc(64 * var(--px) * var(--ts)));
+  --sp-fs-brand: max(20px, calc(32 * var(--px) * var(--ts)));
+  --sp-fs-body: max(16px, calc(28 * var(--px) * var(--ts)));
+  --sp-fs-meta: max(16px, calc(26 * var(--px) * var(--ts)));
+  --sp-fs-hint: max(15px, calc(24 * var(--px) * var(--ts)));
+  --sp-fs-small: max(14px, calc(22 * var(--px) * var(--ts)));
+  --sp-fs-letter: max(36px, calc(64 * var(--px)));
+  --sp-fs-az: max(20px, calc(34 * var(--px) * var(--ts)));
+
+  /* Motion. Reduce motion sets all three to 0 (below), as does the global rule in style.css. */
+  --sp-t: 160ms;     /* focus ring, map tick */
+  --sp-tm: 360ms;    /* shelf slide, spine opening, Control Centre */
+  --sp-tf: 520ms;    /* room light cross-fade, launch zoom */
+  --sp-ease: var(--ease);
+}
+
+/* Light: warm paper. Contrast: ink/wall 14.5, ink2/wall 7.2, ink2/raised2 5.9, danger/raised 6.5. */
+body[data-layout="spines"][data-theme="light"] {
+  --sp-wall: #ece8df;
+  --sp-wall-2: #e2ddd2;
+  --sp-raised: #ffffff;
+  --sp-raised-2: #d9d3c7;
+  --sp-line: #bdb6a8;
+  --sp-ink: #17181b;
+  --sp-ink-2: #4d4a43;
+  --sp-focus: #17181b;
+  --sp-gap: #ffffff;
+  --sp-danger: #b3261e;
+  --sp-shade: rgba(236, 232, 223, .28);
+  --sp-room: rgba(236, 232, 223, .7);
+  --sp-room-mid: rgba(236, 232, 223, .45);
+  --sp-room-end: rgba(236, 232, 223, .92);
+  --sp-halo-shadow: rgba(23, 24, 27, .18);
+  --sp-pill: rgba(255, 255, 255, .86);
+  --sp-room-filter: blur(calc(70 * var(--px))) saturate(1.1) brightness(1.15);
+}
+
+/* High contrast: black, white and a yellow focus. No room light. */
+body[data-layout="spines"][data-contrast="high"] {
+  --sp-wall: #000000;
+  --sp-wall-2: #000000;
+  --sp-raised: #000000;
+  --sp-raised-2: #1a1a1a;
+  --sp-line: #ffffff;
+  --sp-ink: #ffffff;
+  --sp-ink-2: #ffffff;
+  --sp-focus: #ffd400;
+  --sp-gap: #000000;
+  --sp-danger: #ff8a7a;
+  --sp-on: #ffd400;
+  --sp-on-ink: #000000;
+  --sp-shade: rgba(0, 0, 0, .45);
+  --sp-pill: #000000;
+  --sp-set-tick: #ffffff;
+  --sp-ring: calc(7 * var(--px));
+}
+
+body[data-layout="spines"][data-motion="reduce"] {
+  --sp-t: 0ms;
+  --sp-tm: 0ms;
+  --sp-tf: 0ms;
+}
+
+/* ---------- Classic's parts while Spines shows ---------- */
+/* style.css (D-85) already hides Classic's stage, top bar, hint bar and backdrop under the
+   layout layer (#layoutHost). Spines keeps one part of the top bar: the status (now playing,
+   controllers, network, clock), drawn over the layer at the right of the section map. The
+   modal, toast, splash, play cover, dim, screensaver, boot and padLost overlays already sit
+   above the layer and work the same in every layout. */
+body[data-layout="spines"] .brand-block,
+body[data-layout="spines"] #rail { display: none; }
+body[data-layout="spines"] .topbar {
+  visibility: visible;
+  z-index: 7;               /* over #layoutHost (6), under the modal and everything above it */
+  left: auto;
+  height: auto;
+  display: flex;
+  padding: calc(76 * var(--px)) var(--sp-mx) 0 0;
+}
+
+/* ---------- The world: everything except the Control Centre ---------- */
+
+#spines {
+  position: absolute;       /* fills #layoutHost, the layout layer (D-85) */
+  inset: 0;
+  overflow: hidden;
+  background: var(--sp-wall);
+  color: var(--sp-ink);
+  font-family: var(--font);
+  font-size: var(--sp-fs-meta);
+  line-height: 1.25;
+}
+.sp-world {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: 50% 0;
+  transition: transform var(--sp-tm) var(--sp-ease), filter var(--sp-tm), border-radius var(--sp-tm);
+}
+body.prism-open #spines .sp-world {
+  transform: translateY(var(--sp-cc-push)) scale(var(--sp-cc-scale));
+  border-radius: var(--sp-r-world);
+  filter: brightness(var(--sp-cc-dim));
+}
+/* Light on resources (data-bgmode static): no filter, a flat dim instead */
+body[data-bgmode="static"].prism-open #spines .sp-world { filter: none; }
+body[data-bgmode="static"].prism-open #spines .sp-world::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--scrim);
+}
+
+/* Room light: two layers that cross-fade, a blurred copy of the selected art */
+.sp-room { position: absolute; inset: calc(-80 * var(--px)); pointer-events: none; }
+.sp-room > div {
+  position: absolute;
+  inset: 0;
+  background: center / cover no-repeat;
+  filter: var(--sp-room-filter);
+  opacity: 0;
+  transition: opacity var(--sp-tf);
+}
+.sp-room > div.on { opacity: 1; }
+.sp-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--sp-room), var(--sp-room-mid) 40%, var(--sp-room-end));
+}
+body[data-bgmode="static"] .sp-room,
+body[data-contrast="high"] .sp-room { display: none; }
+
+/* ---------- Top band: name, map, status ---------- */
+
+.sp-top {
+  position: absolute;
+  left: var(--sp-mx);
+  right: var(--sp-mx);
+  top: var(--sp-top);
+  height: var(--sp-band-h);
+  display: flex;
+  align-items: flex-end;
+  right: calc(var(--sp-mx) + var(--sp-status-w));
+  gap: calc(64 * var(--px));
+  z-index: 5;
+}
+.sp-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--px));
+  padding-bottom: calc(4 * var(--px));
+  font-size: var(--sp-fs-brand);
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sp-brand svg { width: calc(40 * var(--px)); height: calc(40 * var(--px)); }
+
+.sp-map { display: flex; gap: var(--sp-map-gap); align-items: flex-end; min-width: 0; overflow: hidden; }
+.sp-mk { display: flex; align-items: center; padding-bottom: calc(2 * var(--px)); opacity: .85; }
+.sp-map-group { display: flex; flex-direction: column; gap: calc(10 * var(--px)); }
+.sp-map-group b {
+  font-size: var(--sp-fs-small);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--sp-ink-2);
+  opacity: .7;
+  white-space: nowrap;
+  transition: opacity var(--sp-t), color var(--sp-t);
+}
+.sp-map-group.cur b { color: var(--sp-ink); opacity: 1; }
+.sp-ticks { display: flex; gap: var(--sp-tick-gap); align-items: flex-end; height: var(--sp-tick-h-cur); }
+.sp-tick {
+  width: var(--sp-tick-w);
+  height: var(--sp-tick-h);
+  border-radius: var(--sp-r-tick);
+  background: var(--c, var(--sp-set-tick));
+  opacity: .72;
+  transition: height var(--sp-t) var(--sp-ease), opacity var(--sp-t), box-shadow var(--sp-t);
+}
+.sp-tick.cur { height: var(--sp-tick-h-cur); opacity: 1; box-shadow: var(--sp-tick-halo); }
+/* A big section (over about 40 games) shows blocks of ten instead of one bar each */
+.sp-tick.block { width: calc(var(--sp-tick-w) * 2); }
+body[data-contrast="high"] .sp-tick { background: #ffffff; opacity: .6; }
+body[data-contrast="high"] .sp-tick.cur { background: var(--sp-focus); opacity: 1; }
+
+/* ---------- The shelf ---------- */
+
+.sp-wall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--sp-wall-top);
+  height: var(--sp-wall-h);
+  z-index: 2;
+}
+/* app.js sets left and width (in px from the measured --px) on each item */
+.sp-it {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: var(--sp-r-spine);
+  overflow: hidden;
+  background: var(--sp-raised) center / cover no-repeat;
+  transition: left var(--sp-tm) var(--sp-ease), width var(--sp-tm) var(--sp-ease), box-shadow var(--sp-t);
+  will-change: left, width;
+}
+.sp-it::after {           /* closed spines sit back a little */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--sp-shade);
+  pointer-events: none;
+  transition: opacity var(--sp-tm);
+}
+.sp-it.open::after { opacity: 0; }
+.sp-it.f { box-shadow: var(--sp-halo); }
+/* Focus never relies on the ring alone: the focused item is also the only open one */
+
+.sp-it .sp-hero {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--sp-tm);
+}
+.sp-it.open .sp-hero { opacity: 1; }
+.sp-it .sp-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, .45));
+  opacity: 0;
+  transition: opacity var(--sp-tm);
+}
+.sp-it.open .sp-shade { opacity: 1; }
+
+/* Closed spine: the cover, cropped to the strip. The wide art fades in when it opens. */
+.sp-it .sp-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The game's name on the open art: a logo image when there is one, otherwise the typed name */
+.sp-it .sp-logo,
+.sp-it .sp-name {
+  position: absolute;
+  left: calc(52 * var(--px));
+  bottom: calc(48 * var(--px));
+  max-width: calc(620 * var(--px));
+  opacity: 0;
+  transition: opacity var(--sp-tm);
+  filter: drop-shadow(0 calc(4 * var(--px)) calc(18 * var(--px)) rgba(0, 0, 0, .55));
+}
+.sp-it .sp-logo { max-height: calc(190 * var(--px)); object-fit: contain; object-position: left bottom; }
+.sp-it .sp-name {
+  color: #ffffff;
+  font-size: var(--sp-fs-open-title);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -.02em;
+}
+.sp-it.open .sp-logo,
+.sp-it.open .sp-name { opacity: 1; }
+.sp-it.dark .sp-logo {    /* a dark logo gets a light glow so it doesn't vanish */
+  filter: drop-shadow(0 0 calc(2 * var(--px)) rgba(255, 255, 255, .9)) drop-shadow(0 0 calc(14 * var(--px)) var(--sp-logo-glow));
+}
+
+/* Running badge: a dot on a closed spine, "Running" on the open one */
+.sp-it .sp-run {
+  position: absolute;
+  left: 50%;
+  top: calc(22 * var(--px));
+  z-index: 2;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--px));
+  padding: calc(8 * var(--px)) calc(14 * var(--px));
+  border-radius: var(--r-pill);
+  background: var(--sp-pill);
+  color: var(--sp-ink);
+  font-size: var(--sp-fs-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sp-it .sp-run i {
+  width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  border-radius: 50%;
+  background: var(--sp-run);
+  box-shadow: 0 0 0 calc(4 * var(--px)) var(--sp-run-ring);
+}
+.sp-it .sp-run span { display: none; }
+.sp-it.open .sp-run { left: calc(40 * var(--px)); transform: none; }
+.sp-it.open .sp-run span { display: inline; }
+
+/* App spines: the app's own colour with its icon */
+.sp-it.app { background: var(--c, var(--sp-raised)); }
+.sp-it .sp-ico {
+  position: absolute;
+  left: 50%;
+  top: calc(30 * var(--px));
+  width: calc(52 * var(--px));
+  height: calc(52 * var(--px));
+  transform: translateX(-50%);
+  object-fit: contain;
+  color: #ffffff;
+  transition: left var(--sp-tm) var(--sp-ease), top var(--sp-tm) var(--sp-ease),
+              width var(--sp-tm) var(--sp-ease), height var(--sp-tm) var(--sp-ease), transform var(--sp-tm) var(--sp-ease);
+}
+.sp-it.open.app .sp-ico {
+  top: 44%;
+  width: calc(150 * var(--px));
+  height: calc(150 * var(--px));
+  transform: translate(-50%, -50%);
+}
+
+/* Setting spines: a dark slab with an icon and an on/off dot */
+.sp-it.set { background: var(--sp-wall-2); border: calc(2 * var(--px)) solid var(--sp-line); }
+.sp-it.set .sp-ico { color: var(--sp-ink-2); }
+.sp-it.open.set .sp-ico,
+.sp-it.open.bare .sp-ico {
+  left: calc(56 * var(--px));
+  top: calc(56 * var(--px));
+  width: calc(88 * var(--px));
+  height: calc(88 * var(--px));
+  transform: none;
+  color: var(--sp-ink);
+}
+.sp-it.set .sp-dot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(30 * var(--px));
+  width: calc(22 * var(--px));
+  height: calc(22 * var(--px));
+  margin-left: calc(-11 * var(--px));
+  border-radius: 50%;
+  border: calc(3 * var(--px)) solid var(--sp-ink-2);
+}
+.sp-it.set.on .sp-dot { background: var(--sp-on); border-color: var(--sp-on); }
+
+/* The open setting, app or bare game: big title and a line of text */
+.sp-it .sp-big {
+  position: absolute;
+  left: calc(56 * var(--px));
+  right: calc(56 * var(--px));
+  bottom: calc(56 * var(--px));
+  opacity: 0;
+  transition: opacity var(--sp-tm);
+}
+.sp-it.open .sp-big { opacity: 1; }
+.sp-it .sp-big h3 {
+  margin: 0 0 calc(14 * var(--px));
+  color: var(--sp-ink);
+  font-size: var(--sp-fs-open-title);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -.02em;
+}
+.sp-it.app .sp-big h3 { color: #ffffff; }
+.sp-it .sp-big p {
+  margin: 0;
+  max-width: calc(820 * var(--px));
+  color: var(--sp-ink-2);
+  font-size: var(--sp-fs-body);
+  line-height: 1.35;
+}
+/* A big switch for on/off settings; the word On or Off sits beside it, so it isn't colour alone */
+.sp-it .sp-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(16 * var(--px));
+  margin-top: calc(30 * var(--px));
+  font-size: var(--sp-fs-body);
+  font-weight: 700;
+}
+.sp-it .sp-switch i {
+  position: relative;
+  width: calc(92 * var(--px));
+  height: calc(50 * var(--px));
+  border-radius: calc(25 * var(--px));
+  border: calc(3 * var(--px)) solid var(--sp-ink-2);
+}
+.sp-it .sp-switch i::after {
+  content: "";
+  position: absolute;
+  left: calc(6 * var(--px));
+  top: calc(6 * var(--px));
+  width: calc(32 * var(--px));
+  height: calc(32 * var(--px));
+  border-radius: 50%;
+  background: var(--sp-ink-2);
+  transition: left var(--sp-t);
+}
+.sp-it.on .sp-switch i { background: var(--sp-on); border-color: var(--sp-on); }
+.sp-it.on .sp-switch i::after { left: calc(46 * var(--px)); background: var(--sp-on-ink); }
+
+/* A game with no art yet: a typed slab */
+.sp-it.bare { background: linear-gradient(160deg, var(--sp-raised-2), var(--sp-wall-2)); }
+.sp-it.bare .sp-ico { color: var(--sp-ink-2); }
+
+/* Letter markers in A to Z (not focusable) */
+.sp-it.div { background: none; border-radius: 0; transition: left var(--sp-tm) var(--sp-ease); }
+.sp-it.div::after { display: none; }
+.sp-it.div b {
+  display: block;
+  padding-top: calc(10 * var(--px));
+  color: var(--sp-ink-2);
+  opacity: .75;
+  font-size: var(--sp-fs-letter);
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+}
+.sp-it.div i {
+  position: absolute;
+  left: 50%;
+  top: calc(96 * var(--px));
+  bottom: 0;
+  width: calc(2 * var(--px));
+  background: var(--sp-line);
+}
+
+/* High contrast: outline every spine so the edges show on black */
+body[data-contrast="high"] .sp-it:not(.div) { border: calc(2 * var(--px)) solid #ffffff; }
+body[data-contrast="high"] .sp-it::after { background: rgba(0, 0, 0, .45); }
+
+/* ---------- Label under the open spine ---------- */
+
+.sp-label {
+  position: absolute;
+  right: var(--sp-mx);
+  top: calc(var(--sp-wall-top) + var(--sp-wall-h) + var(--sp-label-gap));
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: calc(40 * var(--px));
+  transition: left var(--sp-tm) var(--sp-ease);
+  /* left is set by app.js to the open spine's left edge */
+}
+.sp-label .sp-tx { flex: 1; min-width: 0; }
+.sp-label h2 {
+  margin: 0;
+  font-size: var(--sp-fs-label);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-label .sp-meta {
+  margin-top: calc(10 * var(--px));
+  color: var(--sp-ink-2);
+  font-size: var(--sp-fs-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sp-label .sp-meta b { color: var(--sp-ink); font-weight: 700; }
+
+/* Button hints use the classic layout's badges (.pad), which follow the controller in use */
+.sp-hints .pad { margin-right: calc(12 * var(--px)); }
+
+/* ---------- Letter jump (Y) ---------- */
+
+.sp-az {
+  position: absolute;
+  left: var(--sp-mx);
+  right: var(--sp-mx);
+  bottom: calc(40 * var(--px));
+  z-index: 20;
+  height: calc(120 * var(--px) * var(--ts));
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--px));
+  padding: 0 calc(24 * var(--px));
+  border-radius: var(--sp-r-panel);
+  background: var(--sp-raised);
+  box-shadow: 0 calc(30 * var(--px)) calc(80 * var(--px)) var(--sp-halo-shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(calc(20 * var(--px)));
+  transition: opacity var(--sp-t), visibility var(--sp-t), transform var(--sp-t) var(--sp-ease);
+}
+.sp-az.on { opacity: 1; visibility: visible; transform: none; }
+.sp-az .sp-q {
+  margin-right: calc(20 * var(--px));
+  color: var(--sp-ink-2);
+  font-size: var(--sp-fs-hint);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sp-az .sp-ltr {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  height: calc(76 * var(--px) * var(--ts));
+  border-radius: var(--sp-r-spine);
+  font-size: var(--sp-fs-az);
+  font-weight: 800;
+  line-height: 1;
+}
+.sp-az .sp-ltr.none { color: var(--sp-ink-2); opacity: .35; }   /* no games start with it; skipped */
+.sp-az .sp-ltr.f { background: var(--sp-ink); color: var(--sp-wall); box-shadow: var(--sp-halo); }
+
+/* ---------- Control Centre: drops from the top ---------- */
+/* The same Control Centre (#prism-hud, menu.js) with the same tiles and actions: in Spines
+   its dock and panel hang from the top edge, and the shelf slides down and dims behind it. */
+body[data-layout="spines"] #prism-hud[data-inline="yes"] { background: transparent; }
+body[data-layout="spines"] #prism-hud[data-inline="yes"] .prism-stack {
+  inset: max(12px, calc(42 * var(--px))) 0 auto;
+  flex-direction: column-reverse;
+  animation: sp-drop var(--sp-tm) var(--sp-ease);
+}
+body[data-layout="spines"] #prism-hud[data-inline="yes"] .prism-panel::after {   /* caret points up */
+  top: -6px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(-135deg);
+}
+@keyframes sp-drop {
+  from { transform: translateY(-100%); }
+  to { transform: none; }
+}
+
+/* A Settings or Utilities card's own text glyph, where the item has one */
+.sp-it .sp-glyph {
+  display: grid;
+  place-items: center;
+  font-size: max(16px, calc(40 * var(--px) * var(--ts)));
+  font-weight: 700;
+  line-height: 1;
+}

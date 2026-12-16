@@ -2,6 +2,19 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Spines layout (D-86)
+
+- Settings → Layout: A cycles Classic → Orbit → Spines → Classic, and the choice is kept after a restart. With Classic, Home looks exactly as before.
+- On Spines with the controller only: left and right move one spine at a time; LB and RB (and up and down) jump to the next or previous section and the colour-bar map at the top follows; B goes back to the start of the shelf.
+- The selected spine opens wide with its art and the game's logo (or its name when there is no logo). Games with no art show the name, not a blank spine. Check a light logo, a dark logo and a game with no artwork.
+- Start a game, press the Guide or menu combo to come back: it is first on the shelf under Playing, marked Running, and A goes back to it. Quit the game: Playing goes away and the game is selected again.
+- Y opens the letter jump; left and right pick a letter (letters with no games are dimmed), A jumps there, B closes it.
+- X on a game opens the usual options dialog (favourite, hide, rename, artwork). A on an Apps, Utilities or Settings spine does what the same card does in Classic; a switch shows On or Off and changes.
+- View jumps to Settings and View or B comes back to where you were.
+- Start opens the Control Centre, dropping from the top while the shelf slides down and dims; B closes it.
+- The clock, controller and network icons stay at the top right and don't overlap the map, at 720p, 1080p and 4K.
+- Repeat a quick pass with Light, High contrast, Larger text and Reduce motion (no sliding, nothing cut off).
+
 ## Clock options (D-84)
 
 - With the controller only, open Settings → Clock. Up and down move between the rows, left and right change the value, A on Close or B closes. The Settings row shows the new choice.

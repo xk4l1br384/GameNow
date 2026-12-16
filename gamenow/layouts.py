@@ -13,16 +13,19 @@ Adding a layout:
 """
 from __future__ import annotations
 
-LAYOUTS = ("classic", "orbit")
+LAYOUTS = ("classic", "orbit", "spines")
 DEFAULT = "classic"
 LABELS = {
     "classic": "Classic",
     "orbit": "Orbit",
+    "spines": "Spines",
 }
 DESCRIPTIONS = {
     "classic": "Home as rows of tiles, with the section tabs across the top.",
     "orbit": "Home as one round field of your games: the middle is what you played last. "
              "The left stick sweeps a lens across it, LB and RB rearrange it, Start opens the dial.",
+    "spines": "Home as one shelf of spines: Playing, Recent, A to Z, Apps, Utilities and Settings. "
+              "Left and right move along it, LB and RB jump a section, Y jumps to a letter.",
 }
 
 
