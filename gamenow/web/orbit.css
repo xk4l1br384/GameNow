@@ -10,6 +10,7 @@
   --o-raised: #1C1D21;      /* the clock disc, details, wedges */
   --o-raised2: #2A2C31;     /* the current arrangement, a pointed wedge */
   --o-line: #3A3C43;        /* hairlines and ring guides */
+  --o-hi: var(--o-line);    /* the outline of the current arrangement */
   --o-table: rgba(8, 8, 10, .8);
   /* Text */
   --o-ink: #F4F1EA;
@@ -54,6 +55,15 @@ body[data-theme="light"] .orbit {
   --o-danger: #B3261E; --o-live: #1E7B3A; --o-shade0: #EEEAE2; --o-shade1: #EEEAE2; --o-shade2: #EEEAE2;
   background: var(--o-wall);
 }
+/* Night Shift and Signal Run (Settings > Theme): Orbit takes the theme's own colours from the
+ * launcher's palette tokens in style.css, with the theme's accent on the current arrangement.
+ * Before High contrast, so High contrast still wins. */
+body[data-theme="night-shift"] .orbit, body[data-theme="signal-run"] .orbit {
+  --o-wall: var(--bg); --o-wall2: var(--bg-2); --o-raised: var(--surface); --o-raised2: var(--raised);
+  --o-line: var(--line-strong); --o-hi: var(--accent); --o-table: var(--scrim);
+  --o-ink: var(--text); --o-ink2: var(--muted); --o-onink: var(--bg); --o-focus: var(--focus);
+  --o-shade0: var(--bg); --o-shade1: var(--scrim); --o-shade2: color-mix(in srgb, var(--bg) 62%, transparent);
+}
 /* High contrast: plain black, white text, a thicker yellow ring */
 body[data-contrast="high"] .orbit {
   --o-wall: #000; --o-wall2: #000; --o-raised: #000; --o-raised2: #1A1A1A; --o-line: #FFF; --o-table: #000;
@@ -97,7 +107,7 @@ body[data-theme="light"] .o-amb, body[data-contrast="high"] .o-amb, .orbit.lite 
 .o-arr .o-gl:last-child { margin: 0 0 0 6px; }
 .o-pill { padding: 10px 22px; border-radius: 999px; font-size: calc(24px * var(--ts, 1)); font-weight: 700; color: var(--o-ink2);
   white-space: nowrap; transition: background var(--o-t), color var(--o-t); }
-.o-pill.cur { background: var(--o-raised2); color: var(--o-ink); box-shadow: inset 0 0 0 2px var(--o-line); }
+.o-pill.cur { background: var(--o-raised2); color: var(--o-ink); box-shadow: inset 0 0 0 2px var(--o-hi); }
 .o-info { margin-top: calc(96px - 120px * (var(--ts, 1) - 1)); }
 .o-info.swap { animation: o-swap var(--o-tm) var(--o-ease); }
 @keyframes o-swap { from { opacity: .25; transform: translateY(10px); } to { opacity: 1; transform: none; } }

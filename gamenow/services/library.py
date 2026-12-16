@@ -467,12 +467,15 @@ class LibraryMixin:
     def _tile(self, tile_id: str) -> config.Tile | None:
         return next((t for t in self.tiles if t.id == tile_id), None)
 
-    def _next_color(self) -> str:
-        return config.PALETTE[len(self.tiles) % len(config.PALETTE)]
+    def _next_color(self, offset: int = 0) -> str:
+        return config.PALETTE[(len(self.tiles) + offset) % len(config.PALETTE)]
 
-    def _save(self) -> None:
+    def _save(self, *, tiles: list[config.Tile] | None = None,
+              hidden_games: list[str] | None = None) -> bool:
         """Write config.json from a consistent snapshot. Safe from any thread: snapshots are
-        numbered and written in order, so an older one never overwrites a newer one."""
+        numbered and written in order, so an older one never overwrites a newer one.
+        Imports can supply proposed tiles and hidden keys while holding _state_lock,
+        then publish them in memory only after a successful write."""
         text = None
         for _ in range(3):
             with self._state_lock:
@@ -480,8 +483,11 @@ class LibraryMixin:
                     # Keep the legacy mirrors current in memory too.
                     self.settings["recent"] = self.item_state.legacy_recent()
                     self.settings["pad_modes"] = self.item_state.legacy_pad_modes()
-                    payload = config.build_payload(list(self.tiles), dict(self.settings), self.item_state,
-                                                   list(self.playlog))
+                    settings = dict(self.settings)
+                    if hidden_games is not None:
+                        settings["hidden_games"] = hidden_games
+                    payload = config.build_payload(list(self.tiles if tiles is None else tiles), settings,
+                                                   self.item_state, list(self.playlog))
                     text = json.dumps(payload, indent=2)
                 except RuntimeError:   # something changed it mid-copy: take the snapshot again
                     continue
@@ -491,17 +497,19 @@ class LibraryMixin:
         if text is None:
             log.write("config: could not take a consistent snapshot; not saved")
             self.save_failed = True
-            return
+            return False
         with self._write_lock:
             if seq <= self._saved_seq:
-                return   # a newer snapshot is already on disk
+                return True   # a newer snapshot is already on disk
             try:
                 config.backup_before_upgrade(self.path)
                 safeio.write_text(self.path, text)
                 self._saved_seq = seq
                 self.save_failed = False
+                return True
             except OSError as exc:
                 self.save_failed = True
                 log.write(f"config: could not save: {exc}")   # the page keeps working
+                return False
 
     # --- SteamGridDB artwork ----------------------------------------------------------------

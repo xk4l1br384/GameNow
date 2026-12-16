@@ -2377,26 +2377,21 @@
         if (r.ok) { closeModal(); load(); }
       });
     }
-    if (modal.step === 'nonsteam') {
-      const current = modal;
-      if (current.saving) return;
-      current.saving = true;
-      // A user-edited path must not carry arguments from a different shortcut.
-      const args = f.path === current.pickedPath ? f.args || '' : '';
-      return bridge().add_tile('nonsteam', f.path, f.name, args).then(r => {
-        if (modal !== current) return;
-        toast(r.message);
-        if (r.ok) { closeModal(); return load(); }
-      }).catch(() => { if (modal === current) toast('Could not add this game. Try again.'); })
-        .finally(() => { current.saving = false; });
-    }
-    const submit = modal.step === 'steam' ? bridge().add_tile('steam', f.appid, f.name)
-      : modal.step === 'web' ? bridge().add_tile('web', f.url, f.name)
+    const current = modal;
+    if (current.saving) return;
+    current.saving = true;
+    // A user-edited path must not carry arguments from a different shortcut.
+    const submit = current.step === 'nonsteam'
+      ? bridge().add_tile('nonsteam', f.path, f.name, f.path === current.pickedPath ? f.args || '' : '')
+      : current.step === 'steam' ? bridge().add_tile('steam', f.appid, f.name)
+      : current.step === 'web' ? bridge().add_tile('web', f.url, f.name)
         : bridge().add_tile('program', f.path, f.name, f.args || '');
-    return submit.then((r) => {
+    return submit.then(r => {
+      if (modal !== current) return;
       toast(r.message);
-      if (r.ok) { closeModal(); load(); }
-    });
+      if (r.ok) { closeModal(); return load(); }
+    }).catch(() => { if (modal === current) toast('Could not save this shortcut. Try again.'); })
+      .finally(() => { current.saving = false; });
   }
 
   function renderForm() {
@@ -3032,7 +3027,7 @@
     const games = modal.games || [];
     const fresh = games.filter((g) => !g.added);
     if (name === 'b') return closeModal();
-    if (modal.games === null) return;
+    if (modal.games === null || modal.busy) return;
     if (modal.onButtons) {
       if (name === 'left' || name === 'right') modal.choice = name === 'left' ? 0 : 1;
       else if (name === 'up' && games.length) { modal.onButtons = false; modal.index = games.length - 1; }
@@ -3062,16 +3057,22 @@
   }
 
   function runImport() {
-    const keys = Array.from(modal.picked);
-    modal.busy = true;
-    renderModal();
     const pending = modal;
-    const result = modal.local ? bridge().import_folder_games(keys, modal.token) : bridge().import_games(keys);
-    result.then((r) => {
+    const keys = Array.from(pending.picked);
+    pending.busy = true;
+    renderModal();
+    const result = pending.local ? bridge().import_folder_games(keys, pending.token) : bridge().import_games(keys);
+    return result.then(r => {
       if (modal !== pending) return;
-      closeModal();
       if (r && r.message) toast(r.message);
-      load();
+      if (r && !r.retry) { closeModal(); return load(); }
+      if (!r) toast('Could not add these games. Try again.');
+    }).catch(() => {
+      if (modal === pending) toast('Could not add these games. Try again.');
+    }).finally(() => {
+      if (modal !== pending) return;
+      pending.busy = false;
+      renderModal();
     });
   }
 

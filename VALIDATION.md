@@ -2,6 +2,11 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Launch and update restart race
+
+- Run `python -m unittest discover -s tests -p test_in_app_updater.py`. Two deterministic cases use a temporary feed and mock process starts and exit. One holds the launch before process tracking and verifies waiting and cancellation. The other resumes tile resolution after restart is reserved and verifies that the launch is refused.
+- For a separately authorized Windows update lab, use the disposable packages in the checklist below. Confirm that a launch already under way holds the update, including after coming Home with the game still running. After the update commits to restarting, a new launch must not start. Record the candidate SHA and actual Windows results.
+
 ## Spines layout (D-86)
 
 - Settings → Layout: A cycles Classic → Orbit → Spines → Classic, and the choice is kept after a restart. With Classic, Home looks exactly as before.
@@ -27,6 +32,7 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - From Games, Media & Apps, Utilities or Settings (opened from the dial), B on the top tabs comes back to Orbit. LB and RB still switch tabs there.
 - With a game running, go back to GameNow: the game is in the middle with Playing now, Back to game is on the dial and works. The Control Centre still opens from the Xbox button and the quick menu as before.
 - Settings → Theme Light, High contrast on, Text size Larger, Reduce motion on, Light on resources on: Orbit follows each (no glide with Reduce motion or Light on resources; a yellow ring with High contrast). The focus ring shows on bright and dark covers.
+- Settings → Theme Night Shift, then Signal Run: Orbit's background, panel text, rings, dial and focus ring take the theme's colours, and the current arrangement pill (LB/RB) has the theme's accent outline. With High contrast on, it's black and yellow whatever the theme.
 - With Orbit on, watch GameNow's CPU in Task Manager while moving the stick, and compare with Classic.
 - In `gamenow.log`, the switch shows `layout: orbit`; no errors from the page.
 
@@ -76,6 +82,11 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - **Local-program dual-input fix (D-79):** Launch VacuumTube (both as a Program shortcut and via Settings → YouTube) and Castlevania Belmont's Curse with the Xbox Elite Series 2 controller on the 65" 4K TV. Confirm GameNow stops receiving D-pad/A/B/LB/RB/View presses while the app is in front, no 1 s nudge loop appears in `gamenow.log`, B inside the app never dismisses GameNow's splash, returning from the app (including first-frame LB/RB/View releases and held sticks/triggers) ignores residual input until neutral, an intervening prompt during launch or deferred exit is never covered or stolen from, a deferred local game exiting into a brief blank foreground or desktop shell restores GameNow cleanly after `BLANK_SETTLE` (1 s) without staying stuck underneath (while an intervening prompt keeps GameNow underneath until the prompt closes or you recall), Quick Menu shows **Switch to** and **Close app** and performs controller-only exit safely without escalating after the window closes, and Steam cold-start plus Edge TV/Web tiles and native file pickers have no regressions.
 - **VacuumTube YouTube player (D-80):** First verify VacuumTube works in a trusted desktop run (guest playback and private sign-in persistence — keep credentials/private details out of logs and screenshots, and confirm it opens a single top-level window since multi-window skips automatic nudge). Configure `VacuumTube.exe` under Settings → YouTube (confirm **Choose VacuumTube.exe** / **Find installed VacuumTube** work without displaying raw local paths, and check UI readability at 720p/1080p/4K with normal, Larger text, and High contrast). Launch YouTube from Media & Apps and from Home → Jump Back In (`recent:stock-youtube`): verify cold launch starts fullscreen with native controller input even if an earlier Edge TV controller override existed (and X-menu hides the inert Controller works as cycle), warm activation when already open fullscreen or minimized leaves it fullscreen without desktop flash on quit, and record the warm-windowed limitation (**known limitation until accepted or resolved**: turn on VacuumTube's own persistent Fullscreen setting and verify warm launch stays fullscreen). Measure elapsed return time and confirm lingering Electron helper processes do not hold the cover after quitting, and exact focus returns to `stock-youtube` or `recent:stock-youtube`. Test missing/moved `VacuumTube.exe`, early exit, and never-seen timeout to verify the 3-choice prompt (**Set up VacuumTube** default, **Open in browser**, **Back**) appears with no silent browser fallback (D-75's 25 s timeout stays Retry/Back while an ordinary local process is still running), verify **Open in browser** opens regular YouTube and returns focus to the originating tile, verify View+LB+RB quick-menu chord does not leak unwanted actions into VacuumTube, and test the Steam Controller via Valve Puck separately (recording Steam Input Desktop configuration behavior honestly).
 
+## Library import save and retry
+
+- Run `python -m unittest discover -s tests -p test_import_saves.py` to exercise write failures with a temporary profile. Check manual shortcuts, folder selection and token reuse, restoring a hidden store entry, automatic import on the next scan, and a cold reload preserving offline shortcuts, aliases, favourites and history.
+- Run `python tests/browser/nonsteam_add.py` with Chromium and Playwright. The mock first rejects the save. Confirm the error appears, the form retains its values and retry adds the game once. For the physical Windows playtest, check the same workflow for the non-Steam form and the folder and store checklists in a disposable profile using a simulated write failure.
+
 ## Home and Games tweaks after build 35
 
 - Home: cards are larger and a bit taller than in build 35; Surprise me and All Games icons are bigger. Nothing is clipped with Larger text and the next-shelf line still shows.
@@ -120,6 +131,11 @@ On the implementation PR, check **Obsidian Windows Validation** in the Checks ta
 A check name and app source identify the result but do not secure the workflow definition. A contributor who can change workflows, manifests, test discovery or tests could weaken what runs or report the same check name from another GitHub Actions job. Require trusted review of those paths and keep automated workers away from delivery writes, merge privileges and workflow administration. GitHub's separately managed required-workflow rules may provide stronger isolation where supported. PR enforcement and a required check alone do not establish owner-only merge authority. Verify repository roles and independent review gates before granting unattended write access.
 
 The validation workflow requests `contents: read`, disables checkout credential persistence and supplies no secrets to the tests. It uses the `pull_request` event and GitHub-hosted runners. Retain those limits for untrusted PR code.
+
+## In-app update confirmation
+
+- The updater suite covers an offer changing to a newer build, a replacement file for the same build, withdrawal, channel changes, an identical refresh and accepting the same confirmation twice. Downloads and process starts are mocked in the confirmation cases.
+- In the separately authorized disposable Windows lab below, open the confirmation, let a scheduled check pick up a new offer, and then accept the old dialog. Expect a prompt to check again and no download. Open the dialog again, verify its build and channel, then accept the fresh offer. Check Back before accepting to verify it still cancels the dialog.
 
 ## Live owner approval validation
 
