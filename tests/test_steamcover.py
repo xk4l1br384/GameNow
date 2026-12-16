@@ -760,6 +760,127 @@ class CoverSessionTests(unittest.TestCase):
         self.assertIsNotNone(self.api._cover)
         self.api.window.hide.assert_not_called()
 
+    # --- Retry after the time limit never starts a second copy (#42 follow-up, D-82) --------
+
+    def retry_prompt(self):
+        """A local game seen running whose window never came forward: the 25 s prompt."""
+        game, state, clock = self.start_local_clocked()
+        self.fg[0] = (555, 500, "GameNow")
+        for now in (1.0, 25.0):
+            self.tick(clock, now)
+        failed = self.js_calls("launchFailed")[-1]
+        self.assertEqual(failed["title"], "Castlevania isn't showing")
+        return game, state, clock, failed
+
+    def test_local_retry_watches_the_running_copy_instead_of_starting_a_second(self):
+        game, state, clock, failed = self.retry_prompt()
+        watch = self.api.watch
+        self.front.reset_mock()
+        with mock.patch.object(launcher, "launch") as launch:
+            self.assertEqual(self.api.activate(failed["id"]), {"splash": "Castlevania", "refresh": False})
+        launch.assert_not_called()                  # no second copy
+        self.assertIs(self.api.watch, watch)        # the same copy, still watched
+        self.assertIs(self.api.launching, game)
+        self.assertFalse(self.api._steam_ontop_deferred)
+        self.assertEqual(self.api._launch_wall, 0.0)   # processes the first launch started still count
+        self.assertEqual(watch.age, 0.0)            # a fresh time limit
+        self.front.assert_not_called()              # never raised from inside the page's call
+        # Next tick: its window is behind GameNow, so it is brought forward straight away.
+        self.tick(clock, 25.25)
+        self.front.assert_called_once_with(GAME_HWND)
+        # It comes forward: GameNow stays behind it. The native hide is never used.
+        self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+        for now in (25.5, 25.75):
+            self.tick(clock, now)
+        self.assertIsNotNone(self.api._cover)
+        self.assertIsNone(self.api.launching)
+        self.api.window.hide.assert_not_called()
+        self.assertEqual(self.js_calls("covered")[-1], "Castlevania")
+
+    def test_local_retry_that_still_finds_no_window_asks_again_after_a_new_limit(self):
+        _, state, clock, failed = self.retry_prompt()
+        with mock.patch.object(launcher, "launch") as launch:
+            self.api.activate(failed["id"])
+            for now in (26.0, 40.0, 49.75):
+                self.tick(clock, now)
+            self.assertEqual(len(self.js_calls("launchFailed")), 1)   # no early second prompt
+            self.tick(clock, 50.0)
+            self.assertEqual(len(self.js_calls("launchFailed")), 2)
+            self.assertEqual(self.js_calls("launchFailed")[-1]["title"], "Castlevania isn't showing")
+            # Retry again: still the same copy.
+            self.api.activate(failed["id"])
+        launch.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertTrue(state["calls"] > 0)
+
+    def test_local_retry_while_the_game_is_closing_waits_for_the_normal_return(self):
+        game, state, clock, failed = self.retry_prompt()
+        state["running"] = False                    # quit just after the prompt showed
+        with mock.patch.object(launcher, "launch") as launch:
+            self.api.activate(failed["id"])
+            for now in (25.25, 27.0, 29.5):
+                self.tick(clock, now)
+        launch.assert_not_called()
+        self.api.window.hide.assert_not_called()
+        self.assertIsNone(self.api.launching)
+        self.assertFalse(self.api.hidden)
+        self.assertEqual(self.js_calls("restored")[-1], game.id)
+
+    def test_same_tile_after_back_watches_the_running_copy(self):
+        game, state, clock = self.start_local_clocked()
+        self.fg[0] = (555, 500, "GameNow")
+        self.tick(clock, 4.0, cancel=True)          # Back: GameNow stays, still watching
+        self.assertTrue(self.api._steam_ontop_deferred)
+        with mock.patch.object(launcher, "launch") as launch:
+            self.assertEqual(self.api.activate(game.id)["splash"], "Castlevania")
+        launch.assert_not_called()
+        self.assertIs(self.api.launching, game)
+
+    def test_retry_after_nothing_was_ever_seen_starts_it_again(self):
+        game, state, clock = self.start_local_clocked()
+        state["running"] = False                    # it never started
+        self.fg[0] = (555, 500, "GameNow")
+        for now in (1.0, 20.0):
+            self.tick(clock, now)
+        failed = self.js_calls("launchFailed")[-1]
+        self.assertIn("did not start", failed["message"])
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch, \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(failed["id"])["splash"], "Castlevania")
+        launch.assert_called_once()
+        self.api.window.hide.assert_not_called()
+
+    def test_another_tile_while_underneath_starts_normally(self):
+        self.retry_prompt()
+        self.api.add_tile("program", r"C:\Games\Other\Other.exe", "Other")
+        other = next(t for t in self.api.tiles if t.name == "Other")
+        with mock.patch.object(launcher, "launch", return_value=(lambda: True, 20.0)) as launch, \
+                mock.patch.object(launcher, "running_pids", return_value=[]):
+            self.assertEqual(self.api.activate(other.id)["splash"], "Other")
+        launch.assert_called_once()
+        self.assertIs(self.api.active_tile, other)
+
+    def test_already_running_local_game_is_covered_not_hidden(self):
+        self.api.add_tile("program", r"C:\Games\Castlevania\Castlevania.exe", "Castlevania")
+        game = next(t for t in self.api.tiles if t.name == "Castlevania")
+        timers = []
+        with mock.patch.object(web_app.system, "main_window", return_value=GAME_HWND), \
+                mock.patch.object(web_app.system, "pid_alive", return_value=True), \
+                mock.patch.object(launcher, "handoff_pids", return_value=[GAME_PID]), \
+                mock.patch.object(session.threading, "Timer",
+                                  side_effect=lambda _, fn, args: timers.append((fn, args)) or mock.Mock()), \
+                mock.patch.object(launcher, "launch") as launch:
+            self.assertEqual(self.api.activate(game.id)["splash"], "Castlevania")
+            launch.assert_not_called()
+            for fn, args in timers:
+                fn(*args)
+            self.front.assert_called_once_with(GAME_HWND)
+            self.fg[0] = (GAME_HWND, GAME_PID, "Castlevania")
+            self.api._launch_step(1.0, cancel=False)
+            self.api._launch_step(1.3, cancel=False)
+        self.assertIsNotNone(self.api._cover)
+        self.api.window.hide.assert_not_called()
+
     def test_local_new_prompt_at_the_time_limit_stays_on_top(self):
         _, state, clock = self.start_local_clocked()
         self.fg[0] = (PROMPT, 700, "Launcher sign-in")  # not the game: an unknown prompt

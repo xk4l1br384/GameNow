@@ -94,9 +94,12 @@ class SessionMixin:
                     focus_after=item_id,
                     mark_recent=tile,
                 )
+        if self._resume_unconfirmed(tile):
+            self._focus_after = item_id
+            return {"splash": tile.name, "refresh": False}
         if self._switch_to_running(tile):
             self._focus_after = item_id
-            return {"splash": tile.name, "refresh": False} if tile.kind == config.STEAM else {"refresh": False}
+            return {"splash": tile.name, "refresh": False} if self.launching is tile else {"refresh": False}
         # Saved direct-executable shortcuts can outlive a disconnected drive.
         # Check the actual path here rather than trusting a possibly stale scan.
         if tile.id.startswith(("local-", "gog-")) and not discovery.is_file(tile.target):
@@ -349,16 +352,48 @@ class SessionMixin:
         self._mark_recent(tile)
         system.allow_any_foreground()
         # Never hide windows from inside a call the page is waiting on; do it just after.
-        if tile.kind == config.STEAM:
+        if tile.kind == config.STEAM or self._covers_local(tile):
+            # Steam games and games outside Steam that GameNow can recognise get the launch
+            # screen and then the cover, as a fresh launch does: no native hide, so the
+            # desktop never shows when the game closes (#42, D-82).
             self._start_splash(tile)
-            threading.Timer(0.05, self._focus_running_steam, args=(tile, hwnd)).start()
+            threading.Timer(0.05, self._focus_running, args=(tile, hwnd)).start()
         else:
             threading.Timer(0.05, self._enter_running, args=(hwnd,)).start()
         return True
 
-    def _focus_running_steam(self, tile: config.Tile, hwnd: int) -> None:
+    def _focus_running(self, tile: config.Tile, hwnd: int) -> None:
         if self.launching is tile and not self._shutdown.is_set():
             system.force_foreground(hwnd)
+
+    def _resume_unconfirmed(self, tile: config.Tile) -> bool:
+        """Retry on the "isn't showing" prompt, or the same tile chosen again after Back (#42).
+
+        GameNow is underneath an unconfirmed launch of this same game outside Steam and is
+        still watching it, and the game has been seen running. Starting it again would make a
+        second copy, so instead put the launch screen back with a fresh time limit and keep
+        watching the copy that is already running: its window coming forward hands over to the
+        cover, and it is brought forward on the next tick if it is behind GameNow. GameNow never
+        hides natively here. Returns True when it did."""
+        watch, active = self.watch, self.active_tile
+        if (not self._steam_ontop_deferred or watch is None or active is None
+                or self._cover is not None or self.hidden
+                or not _same_item(active, tile) or not self._covers_local(active)):
+            return False
+        if not watch.seen:
+            # Nothing from the first try was ever seen running: a real retry starts it again.
+            return False
+        log.write(f"launch: '{active.name}' from the first try is still "
+                  f"{'running' if watch.running else 'closing'}; watching it again "
+                  "instead of starting a second copy")
+        wall = self._launch_wall   # keep recognising processes the first launch started
+        watch.restart()
+        self._start_splash(active)
+        self._launch_wall = wall
+        # The game has run for longer than SPLASH_AFTER_SEEN already: if its window is behind
+        # GameNow, bring it forward on the next tick rather than waiting again.
+        self._launch_seen_at = float("-inf")
+        return True
 
     def _start_splash(self, tile: config.Tile) -> None:
         self._launch_seen_at = None
@@ -1498,6 +1533,11 @@ class SessionMixin:
 
 
 _UNSET = object()
+
+
+def _same_item(a: config.Tile, b: config.Tile) -> bool:
+    """The same library item, started the same way."""
+    return (a.id, a.kind, a.target, a.args) == (b.id, b.kind, b.target, b.args)
 
 
 def _yn(value) -> str:

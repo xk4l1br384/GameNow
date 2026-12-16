@@ -162,6 +162,8 @@ closes the game.
 from any program running in the game's install folder. If you pick something that is already running
 (after returning with *Back to GameNow*, for example), GameNow switches to it instead of starting a
 second copy. If something does not start, a prompt offers **Retry** (A) or **Back** (B).
+If the game is running but its window hasn't shown, Retry watches that copy again and brings its
+window forward; it never starts a second copy.
 
 **Websites in Edge** (Settings, off by default) opens website tiles in Microsoft Edge as full-screen
 apps, each with its own profile and sign-in, with the controller as a mouse. When off, websites open
