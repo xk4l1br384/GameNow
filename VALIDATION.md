@@ -2,6 +2,11 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Launch and update restart race
+
+- Run `python -m unittest discover -s tests -p test_in_app_updater.py`. Two deterministic cases use a temporary feed and mock process starts and exit. One holds the launch before process tracking and verifies waiting and cancellation. The other resumes tile resolution after restart is reserved and verifies that the launch is refused.
+- For a separately authorized Windows update lab, use the disposable packages in the checklist below. Confirm that a launch already under way holds the update, including after coming Home with the game still running. After the update commits to restarting, a new launch must not start. Record the candidate SHA and actual Windows results.
+
 ## Spines layout (D-86)
 
 - Settings → Layout: A cycles Classic → Orbit → Spines → Classic, and the choice is kept after a restart. With Classic, Home looks exactly as before.
@@ -126,6 +131,11 @@ On the implementation PR, check **Obsidian Windows Validation** in the Checks ta
 A check name and app source identify the result but do not secure the workflow definition. A contributor who can change workflows, manifests, test discovery or tests could weaken what runs or report the same check name from another GitHub Actions job. Require trusted review of those paths and keep automated workers away from delivery writes, merge privileges and workflow administration. GitHub's separately managed required-workflow rules may provide stronger isolation where supported. PR enforcement and a required check alone do not establish owner-only merge authority. Verify repository roles and independent review gates before granting unattended write access.
 
 The validation workflow requests `contents: read`, disables checkout credential persistence and supplies no secrets to the tests. It uses the `pull_request` event and GitHub-hosted runners. Retain those limits for untrusted PR code.
+
+## In-app update confirmation
+
+- The updater suite covers an offer changing to a newer build, a replacement file for the same build, withdrawal, channel changes, an identical refresh and accepting the same confirmation twice. Downloads and process starts are mocked in the confirmation cases.
+- In the separately authorized disposable Windows lab below, open the confirmation, let a scheduled check pick up a new offer, and then accept the old dialog. Expect a prompt to check again and no download. Open the dialog again, verify its build and channel, then accept the fresh offer. Check Back before accepting to verify it still cancels the dialog.
 
 ## Live owner approval validation
 
