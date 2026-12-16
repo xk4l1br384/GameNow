@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamenow import config, items, padmodes, providers, steam_library
+from gamenow import config, items, padmodes, providers, sections, steam_library
 from gamenow.items import ItemState, ItemStore
 from gamenow.web_app import Api
 
@@ -289,7 +289,7 @@ class ItemOptionsTests(unittest.TestCase):
         self.assertNotIn(tile.id, [i["id"] for i in api.state()["items"]["apps"]])
         remote = next(i for i in api.remote_library()["items"] if i["id"] == tile.id)
         self.assertEqual(remote["section"], "games")
-        self.assertIn(tile.id, [i["id"] for s in api.expand_shelves(api.state()) if s["id"] == "game" for i in s["items"]])
+        self.assertIn(f"recent:{tile.id}", [i["id"] for s in api.expand_shelves(api.state()) if s["id"] == "jump" for i in s["items"]])
         reloaded = Api(config_path=self.path, start_threads=False)
         self.assertEqual(reloaded._tile(tile.id).target, target)
         self.assertEqual(reloaded._tile(tile.id).args, "--fullscreen")
@@ -390,10 +390,36 @@ class HomeStateTests(unittest.TestCase):
         self.api.item_state.mark_played("stock-ytmusic", 1_800_000_000)
         self.api.item_state.mark_played("stock-youtube", 1_700_000_000)
         shelves = self.shelves()
-        self.assertEqual(list(shelves)[:4], ["jump", "game", "music", "video"])
-        self.assertEqual(shelves["game"][0], elden.id)
+        # Jump Back In leads; Your Games, which only repeated it, is left out (All Games instead).
+        self.assertEqual(list(shelves)[:3], ["jump", "music", "video"])
+        self.assertNotIn("game", shelves)
         self.assertEqual(shelves["video"][0], "stock-youtube")
         self.assertEqual(shelves["jump"][:2], [f"recent:{elden.id}", "recent:stock-ytmusic"])
+        self.assertEqual(shelves["jump"][-2:], ["action:pick", "nav:games"])
+
+    def test_lead_row_ends_with_all_games_before_anything_is_played(self):
+        state = self.api.state()
+        shelves = self.api.expand_shelves(state)
+        lead = shelves[0]
+        self.assertEqual(lead["id"], "game")                   # no history: Your Games leads
+        self.assertEqual(lead["items"][-1]["id"], "nav:games")
+        self.assertEqual(lead["items"][-1]["name"], "All Games")
+        games = len(state["items"]["games"])
+        self.assertEqual("action:pick" in [i["id"] for i in lead["items"]], games >= 2)
+        self.assertEqual(sum(i["id"] == "nav:games" for s in shelves for i in s["items"]), 1)
+        # The Home-only card is never a library item, so the page can't send it to Python as one.
+        self.assertNotIn("nav:games", [i["id"] for items in state["items"].values() for i in items])
+
+    def test_emulator_only_library_gets_a_browse_games_row(self):
+        # Nothing played and every game sits on a per-system shelf: no Your Games to lead with.
+        cards = [({"id": "ra-snes-1", "kind": "tile", "name": "Comet", "category": "game", "system": "SNES"}, 0)]
+        shelves = sections.home_shelves([], cards)
+        self.assertIsNone(sections.lead_shelf(shelves))
+        with mock.patch("gamenow.sections.home_shelves", return_value=shelves):
+            got = self.api._home_shelves()
+        self.assertEqual(got[0]["id"], "browse")
+        self.assertEqual(got[0]["title"], "Browse Games")
+        self.assertEqual(got[0]["items"][-1]["id"], "nav:games")
 
     def test_favourite_and_shelf_choice_show_on_home(self):
         self.api.item_action("stock-plex", "favorite")

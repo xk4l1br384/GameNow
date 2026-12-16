@@ -2,10 +2,57 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Control Centre returns to GameNow without freezing (PR #61, build 39 freeze)
+
+- Open VacuumTube from the YouTube tile, in a window as on build 39. Open the Control Centre and choose **Back to GameNow**: GameNow comes forward on the YouTube tile and the controller moves around Home. Repeat five times, then the same with **Close VacuumTube** and **Force close**.
+- Do the same over a non-Steam game and a Steam game: one return each, no freeze.
+- Launch a Steam game and a non-Steam game: GameNow still sits behind the game during launch (not over it), and is on top again after the return (the taskbar doesn't cover it).
+- In `%APPDATA%\GameNow-Preview\gamenow.log` (Preview builds; `%APPDATA%\GameNow\` otherwise), each return shows one `launch:` timing line and no `Timeout` block. A `Timeout (0:00:30)!` block followed by thread stacks means the controller loop froze: save the log.
+
+## Mouse pointer hides in GameNow (PR #59)
+
+- Start GameNow with the mouse pointer parked in the middle of the TV: no pointer shows. Nudge the mouse a couple of pixels: it stays hidden. Move it properly: it shows, then hides about 2 s after it stops.
+- With the pointer showing, press any controller button without touching the mouse: the pointer disappears straight away. If it stays until the mouse moves, note that (WebView2 not repainting the cursor).
+- With the pointer hidden, click a tile and scroll a list: the pointer shows and the click and scroll work as before.
+- Quit a game back to GameNow: no pointer. Open the Quick Menu over a running game with the pointer over it: no pointer until the mouse moves; then it shows and hides again after 2 s.
+- Screensaver and dark screen: a click still wakes them as in #45, with nothing launched.
+- Outside GameNow (the desktop, a game, Netflix in mouse mode) the Windows pointer is unchanged.
+
+## Folder tree and Game drive (D-81)
+
+- On the TV with the controller, open Settings → Game drive and press A until it shows the drive your games are on (for example G:). It should list only local drives, not network or DVD drives. Unplug a USB drive you chose: the card says "(not connected)".
+- Utilities → Scan folder: press Up to the folder box, then A. The tree opens with that drive open (or open down to the folder you last scanned). Right opens a folder underneath, Left closes it or goes up, LT/RT page through a long list. A on a folder fills the box and moves to Scan; Scan finds the games as before. Y in the tree and X on the box open the keyboard instead.
+- Add game → Non-Steam game → Scan a folder: the same tree on the folder box. Back from the tree returns to the box without changing it.
+- Check that hidden folders, $Recycle.Bin, System Volume Information and junctions such as Documents and Settings aren't listed, and that a slow or sleeping USB drive doesn't freeze GameNow for more than a few seconds.
+- Read it from the couch at 1080p and 4K, with Larger text, Light and High contrast: indentation, the ▸/▾ markers and the focus ring are clear.
+
+## Local-program focus / dual-input fix (D-79) and VacuumTube YouTube player (D-80)
+
+- **Local-program dual-input fix (D-79):** Launch VacuumTube (both as a Program shortcut and via Settings → YouTube) and Castlevania Belmont's Curse with the Xbox Elite Series 2 controller on the 65" 4K TV. Confirm GameNow stops receiving D-pad/A/B/LB/RB/View presses while the app is in front, no 1 s nudge loop appears in `gamenow.log`, B inside the app never dismisses GameNow's splash, returning from the app (including first-frame LB/RB/View releases and held sticks/triggers) ignores residual input until neutral, an intervening prompt during launch or deferred exit is never covered or stolen from, a deferred local game exiting into a brief blank foreground or desktop shell restores GameNow cleanly after `BLANK_SETTLE` (1 s) without staying stuck underneath (while an intervening prompt keeps GameNow underneath until the prompt closes or you recall), Quick Menu shows **Switch to** and **Close app** and performs controller-only exit safely without escalating after the window closes, and Steam cold-start plus Edge TV/Web tiles and native file pickers have no regressions.
+- **VacuumTube YouTube player (D-80):** First verify VacuumTube works in a trusted desktop run (guest playback and private sign-in persistence — keep credentials/private details out of logs and screenshots, and confirm it opens a single top-level window since multi-window skips automatic nudge). Configure `VacuumTube.exe` under Settings → YouTube (confirm **Choose VacuumTube.exe** / **Find installed VacuumTube** work without displaying raw local paths, and check UI readability at 720p/1080p/4K with normal, Larger text, and High contrast). Launch YouTube from Media & Apps and from Home → Jump Back In (`recent:stock-youtube`): verify cold launch starts fullscreen with native controller input even if an earlier Edge TV controller override existed (and X-menu hides the inert Controller works as cycle), warm activation when already open fullscreen or minimized leaves it fullscreen without desktop flash on quit, and record the warm-windowed limitation (**known limitation until accepted or resolved**: turn on VacuumTube's own persistent Fullscreen setting and verify warm launch stays fullscreen). Measure elapsed return time and confirm lingering Electron helper processes do not hold the cover after quitting, and exact focus returns to `stock-youtube` or `recent:stock-youtube`. Test missing/moved `VacuumTube.exe`, early exit, and never-seen timeout to verify the 3-choice prompt (**Set up VacuumTube** default, **Open in browser**, **Back**) appears with no silent browser fallback (D-75's 25 s timeout stays Retry/Back while an ordinary local process is still running), verify **Open in browser** opens regular YouTube and returns focus to the originating tile, verify View+LB+RB quick-menu chord does not leak unwanted actions into VacuumTube, and test the Steam Controller via Valve Puck separately (recording Steam Input Desktop configuration behavior honestly).
+
+## Home and Games tweaks after build 35
+
+- Home: cards are larger and a bit taller than in build 35; Surprise me and All Games icons are bigger. Nothing is clipped with Larger text and the next-shelf line still shows.
+- Home and Media & Apps: the shelf counter (1/7 and dots) is on the left edge; scroll a long shelf left and right and check no card passes under it.
+- Games: move around the grid; the selected game's artwork appears behind the library after a short pause, and holding the D-pad stays smooth. With Dynamic background off or High contrast on, no artwork shows.
+
+## Home look (Home Option B, part 2)
+
+- On the TV from the couch, open Home: one shelf under a tall hero, with the title and buttons just above the shelf and a line under it naming the next shelf. Press Down through every shelf: the line always names the shelf that comes next, and it is gone on the last one. It never takes focus.
+- Check that nothing overlaps the button hints at the bottom, the focus ring is fully visible, and the top bar stays readable over bright artwork. Check Surprise me, All Games and an icon-only program card: dark tiles with a faint coloured glow, icons clear.
+- Repeat with Larger text, Light theme and High contrast, and at 720p if possible: nothing clipped, cards readable. Switch LB/RB to Media & Apps and back: Media looks as before, and Home returns without a jump.
+
+## Home main row (Home Option B, part 1)
+
+- On the TV with the controller, open Home with some play history. Confirm the top row is Jump Back In and there is no Your Games shelf under it; Couch Co-op (if any) and Plex/Watchlist come after it.
+- Move to the end of Jump Back In: Surprise me, then All Games. Press A on All Games: the Games tab opens at its first game. Press B: Home comes back with All Games selected. Also try LB/RB away and back to Home.
+- X on All Games shows no options. With a fresh profile (nothing played), confirm Your Games is the top row and ends with the same two cards. Media & Apps shelves are unchanged.
+
 ## Adding a non-Steam game (#41)
 
 - With a fresh disposable profile on Windows, open Utilities → Add game → Non-Steam game. Use only the normal controller. Pick a Start-menu shortcut, or scan a local folder and pick an executable. Check readable focus at 10 ft, the target path and editable name, and Back/Cancel before saving. Confirm save does not launch the game.
-- Verify the title in Games and Home → Your Games immediately and after restarting. Repeat with manual path. Confirm a missing file and alternate casing of the same executable do not add another item. If an existing Program uses that executable, its shelf should stay unchanged.
+- Verify the title in Games (and in Home → Your Games on a profile with nothing played yet) immediately and after restarting. Repeat with manual path. Confirm a missing file and alternate casing of the same executable do not add another item. If an existing Program uses that executable, its shelf should stay unchanged.
 - Open the new tile to check normal launch and return, without treating this as the separate #42 fix. Confirm Steam, Program and Website still add as before. Record exact Windows CI and packaged/controller results separately.
 
 ## Controller navigation and TV focus (PR #40)
@@ -54,6 +101,8 @@ For Games grid changes, run the optional Chromium regression with `python tests/
 
 ## Release acceptance
 
+- [ ] **Local-program dual-input fix and Quick Menu target check (D-79).** Launch VacuumTube and Castlevania Belmont's Curse with the Xbox Elite Series 2 controller on the 65" 4K TV: verify GameNow takes zero controller input while the app is in front, `gamenow.log` shows no 1 s nudge loop, B never dismisses the splash underneath the app, first-frame LB/RB/View releases and held sticks/triggers do not fire on return until neutral, intervening prompts during launch or deferred exit keep focus, a deferred local game exiting into a brief blank foreground or desktop shell restores GameNow once settled (1 s) without leaving input stuck (while a foreign prompt keeps GameNow underneath until dismissed or recalled), Quick Menu Switch/Close performs controller-only exit cleanly on VacuumTube without leaking into unrelated windows, native file pickers do not trigger launcher input underneath, and Steam cold-start + Edge TV/Web launches remain unaffected.
+- [ ] **VacuumTube YouTube player (D-80).** Confirm a first trusted desktop run (guest playback and private sign-in persistence, no credentials in logs). Under Settings → YouTube, configure `VacuumTube.exe` (no local paths exposed; check UI at 720p/1080p/4K with Larger text & High contrast), confirm cold launch starts fullscreen with native controller input regardless of any older per-tile Edge override (and X-menu hides the inert mode cycle), confirm warm activation when already fullscreen or minimized leaves it fullscreen without desktop flash on quit, record process cleanup and elapsed return time (no helper-held cover) plus exact focus return on `stock-youtube` and `recent:stock-youtube`, keep the warm-windowed limitation visible and verify persistent Fullscreen inside VacuumTube settings, trigger missing-exe and early-exit states to verify the 3-choice prompt (**Set up VacuumTube** default, **Open in browser**, **Back**) with **Open in browser** returning focus to the origin, check View+LB+RB chord behavior, and record Steam Controller via Valve Puck separately.
 - [ ] **Steam handoff.** Launch a Steam game from a cold Steam start on the target Windows PC. GameNow should remain behind any legitimate Steam prompt and should not hide on a transient Steam window. Confirm no desktop flash before a fullscreen/borderless game appears. Repeat with a slow or failed launch, Back, and switching to an already-running game. After the wait cap, GameNow should remain visible with Retry/Back; do not kill any process. On quit, confirm focus returns to the originating tile. Normal windowed game borders and intentional Windows prompts are not hidden by GameNow.
 - [ ] **Steam prompt at the time limit ([#33](https://github.com/xk4l1br384/GameNow/issues/33)).** Use a Steam game with a launch prompt (Hades shows a DirectX picker) and a controller only. (a) Leave the prompt for more than 25 seconds: it stays in front and usable, and GameNow's "Check Steam for a prompt" sits underneath. Pressing A must not choose Retry in GameNow, including the press that closes the prompt. (b) Answer the prompt: the game starts in front of GameNow (never under it), GameNow's Retry prompt is gone, and quitting the game returns to GameNow on the game's tile with the taskbar hidden. (c) Repeat and cancel the prompt: note whether GameNow comes to the front by itself, and whether Retry and Back work from the controller. If GameNow stays behind, open the quick menu and choose Back to GameNow. Note whether the taskbar shows before always-on-top returns (at most about 2 minutes after launch). (d) Repeat, leave the prompt up, and use the quick menu's Back to GameNow: GameNow comes forward over the prompt.
 

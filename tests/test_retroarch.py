@@ -95,8 +95,8 @@ class ShelfTests(unittest.TestCase):
 
     def test_system_shelves(self):
         shelves = sections.home_shelves([], self.cards())
-        self.assertEqual([s["title"] for s in shelves], ["SNES", "Your Games", "Movies & TV", "PlayStation"])
-        self.assertEqual([i["id"] for i in shelves[1]["items"]], ["g1"])
+        self.assertEqual([s["title"] for s in shelves], ["Your Games", "SNES", "Movies & TV", "PlayStation"])
+        self.assertEqual([i["id"] for i in shelves[0]["items"]], ["g1"])
 
     def test_off_keeps_them_on_your_games(self):
         shelves = sections.home_shelves([], self.cards(), systems=False)

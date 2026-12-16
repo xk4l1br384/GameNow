@@ -2,8 +2,10 @@
 (function () {
   const NAV = window.GN_NAV;
   const OSK = window.GN_OSK;
+  const TREE = window.GN_TREE;
   const SEARCH = window.GN_SEARCH;
   const PICK = window.GN_PICK;
+  const YOUTUBE = window.GN_YOUTUBE;
 
   const ICONS = {
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -21,6 +23,7 @@
     syncgames: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
     restorehidden: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
     scanfolder: '<path d="M3 7V5h6l2 2h10v12H3z"/><circle cx="11" cy="12" r="2.5"/><path d="m13 14 3 3"/>',
+    'nav:games': '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
     pick: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="15.5" cy="8.5" r="1.3"/><circle cx="8.5" cy="15.5" r="1.3"/>',
     art: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5.5-5.5L5 20"/>',
     size: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 13v3h3M16 11V8h-3M8 16l3.5-3.5M16 8l-3.5 3.5"/>',
@@ -226,6 +229,7 @@
         bootReady();
         refreshStatus();
       }
+      noteShelfLayout([data.tileSize || 'large', data.textSize || 'normal', data.highContrast ? 'high' : 'normal'].join('|'), $('shelves'));
       document.body.dataset.size = data.tileSize || 'large';
       document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
@@ -336,6 +340,7 @@
   // Called from Python for controller presses (see gamenow/web_app.py).
   function onInput(name) {
     if (coveredName) return;   // behind a game: nothing on this page may act
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput();
     if (window.ov && window.ov.isOpen()) return window.ov.onInput(name);
     if (traceCfg && traceCfg.active && traceEditableActive(null)) stopTraceForEditable();
     const before = TR && traceCfg && traceCfg.active ? traceSnap() : null;
@@ -572,6 +577,7 @@
     return true;
   }
   setInterval(refreshStatus, 30000);
+  const cursorGuard = window.GN_CURSOR ? window.GN_CURSOR.attach(document) : null;
   document.addEventListener('mousemove', () => { lastInput = Date.now(); }, { passive: true });
 
   // A deliberate click on the screensaver or the dark screen wakes GameNow and does nothing
@@ -647,16 +653,23 @@
     if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
+  let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
+      if (activateInFlight) return;
+      activateInFlight = true;
       bridge().activate(e.id).then((r) => {
+        activateInFlight = false;
+        if (!r) return;
         if (r.splash) return splash(r.splash);
         if (r.podcast) return podLoad(r.podcast, e.id);
         if (r.open === 'podcasts') return openPodList(r);
         if (r.open === 'podsetup') return openPodSetup(r);
         if (r.failed) return launchFailed(r.failed);
+        if (r.youtubeSetup) return openYoutubeSetup(r.youtubeSetup);
+        if (r.open === 'youtubeplayer') return openYoutubePlayer(r);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
@@ -679,7 +692,7 @@
         }
         if (r.message) toast(r.message);
         if (r.refresh !== false) return load();
-      });
+      }).catch(() => { activateInFlight = false; });
     } else if (e.type === 'remove') {
       openConfirm({ title: 'Remove shortcut', yes: 'Remove',
         text: `Remove "${e.name}" from GameNow? The game itself is not deleted.` },
@@ -705,6 +718,13 @@
       openSearch();
     } else if (e.type === 'library-tool') {
       activateLibraryTool(e.index);
+    } else if (e.type === 'browse') {
+      // Home's All Games card: the whole library, even if Favourites only was on (the sort stays).
+      rememberSection();
+      if (libraryFavourites) { libraryFavourites = false; syncLibrary(); }
+      st = NAV.browse(st, e.section);
+      if (st.section === 'games' && !libraryGames.length) st = { ...st, zone: 'tools', toolIndex: 0 };
+      render();
     }
   }
 
@@ -730,7 +750,7 @@
     const typing = ev.target && ev.target.tagName === 'INPUT';
     if (typing) {
       if (ev.key === 'Escape' && modal) { ev.preventDefault(); closeModal(); }
-      else if (ev.key === 'Enter' && modal && form()) { ev.preventDefault(); modal.osk = null; submitForm(); }
+      else if (ev.key === 'Enter' && modal && form() && !modal.tree) { ev.preventDefault(); modal.osk = null; submitForm(); }
       else if (ev.key === 'Enter' && modal) { ev.preventDefault(); handleModal('a'); }
       return;
     }
@@ -920,6 +940,9 @@
     $('stage').classList.toggle('games', st.section === 'games');
     $('stage').classList.toggle('home', NAV.isShelfSection(st.section));
     $('stage').classList.toggle('media', st.section === 'media');
+    // Home only (not Media): one main row above the fold, a taller hero and a next-shelf cue.
+    $('stage').classList.toggle('front', st.section === 'home');
+    document.body.classList.toggle('home-front', st.section === 'home');
   }
 
 
@@ -933,6 +956,8 @@
   }
 
   let heroKey = null;
+  const GAMES_BACKDROP_DELAY = 220;
+  let backdropTimer = null, bgSettled = null;
   function renderHero() {
     const items = currentItems();
     const cur = st.section === 'settings' ? null : items[st.index];
@@ -944,7 +969,16 @@
       restartEntrance($('hero'), st.section !== 'games' && !reducedMotion());
     }
     renderHeroIcon(cur);
-    setBackdrop(st.section === 'games' ? null : cur);
+    // Games shows the selected game's artwork behind the grid too, once the selection has
+    // rested for a moment, so holding the D-pad across the library doesn't load every picture.
+    clearTimeout(backdropTimer);
+    if (st.section === 'games' && cur && cur.id !== bgSettled) {
+      const id = cur.id;
+      backdropTimer = setTimeout(() => { bgSettled = id; setBackdrop(cur); }, GAMES_BACKDROP_DELAY);
+    } else {
+      bgSettled = st.section === 'games' && cur ? cur.id : null;
+      setBackdrop(cur);
+    }
     if (!cur) {
       $('kicker').textContent = sectionInfo(st.section).title;
       const filtered = st.section === 'games' && libraryFavourites;
@@ -961,12 +995,13 @@
     $('heroSub').textContent = cur.kind === 'tile' ? (cur.tagline || '') : (cur.description || '');
     play.hidden = false;
     play.innerHTML = `${buttonGlyph('a')}<span>${esc(primaryLabel(cur))}</span>`;
-    $('heroAlt').innerHTML = `${buttonGlyph('x')}<span>Options</span>`;
+    $('heroAlt').innerHTML = cur.id === NAV.ALL_GAMES ? '' : `${buttonGlyph('x')}<span>Options</span>`;
   }
 
   // The word on the main button for an item.
   function primaryLabel(cur) {
     if (!cur) return 'Select';
+    if (cur.id === NAV.ALL_GAMES) return 'Browse';
     if (cur.kind === 'tile') return cur.category === 'game' ? 'Play' : 'Launch';
     if (cur.kind === 'plex') return cur.progress > 0 ? 'Resume' : cur.local === false ? 'Open' : 'Play';
     if (cur.kind === 'podcast') {
@@ -1284,6 +1319,14 @@
   // viewport and the next one peeks in underneath. The DOM is rebuilt only when the shelves'
   // contents change, so each row keeps its horizontal scroll and moves animate smoothly.
   let shelvesKey = null, shelfData = null;
+  // Tile size, text size and high contrast set how tall a shelf is: Home measures again when one changes.
+  let frontShelfLayout = '';
+  function noteShelfLayout(layout, box) {
+    if (layout === frontShelfLayout) return false;
+    frontShelfLayout = layout;
+    box.style.removeProperty('--front-shelf-h');
+    return true;
+  }
   let shelfElements = [], activeShelf = null, focusedShelfCard = null;
   let shelfRail = null, shelfNodes = [], activeShelfNode = null;
   // Home and Media share this box. As with the Games row, leaving one parks its shelves and
@@ -1398,6 +1441,14 @@
       focused.classList.add('focus');
       focused.classList.toggle('moving', st.moving);
     }
+    // Home shows one shelf above the fold: its area is sized to the tallest shelf. Measured only
+    // when the shelves are rebuilt or the window changed size; a tab switch that puts the parked
+    // shelves back keeps the value, so it adds no layout read (#35).
+    if (st.section === 'home' && (fresh || !box.style.getPropertyValue('--front-shelf-h'))) {
+      const tallest = shelfElements.reduce((h, el) => Math.max(h, el.offsetHeight || 0), 0);
+      const value = tallest ? tallest + 'px' : '';
+      if (value && box.style.getPropertyValue('--front-shelf-h') !== value) box.style.setProperty('--front-shelf-h', value);
+    }
     const track = box.querySelector('.shelf-track');
     track.classList.toggle('instant', reducedMotion() || entered || (fresh && box.dataset.shown !== '1'));
     const transform = `translateY(${-(active ? active.offsetTop : 0)}px)`;
@@ -1443,7 +1494,7 @@
     if (st.zone === 'rail') return [['leftright', 'Sections'], ['a', 'Open'], ['menu', 'Control Centre']];
     if (st.zone === 'tools') return [['leftright', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['updown', 'Tabs / games'], ['b', 'Sections'], ['menu', 'Control Centre']];
     const cur = currentItems()[st.index];
-    const parts = cur ? [['a', primaryLabel(cur)], ['x', 'Options']] : [];
+    const parts = !cur ? [] : cur.id === NAV.ALL_GAMES ? [['a', primaryLabel(cur)]] : [['a', primaryLabel(cur)], ['x', 'Options']];
     if (st.section === 'settings') {
       parts.push(['updown', 'Choose']);
       parts.push(['b', (st.stack || []).length ? 'Back' : 'Sections']);
@@ -1553,6 +1604,7 @@
       // Parked tabs were laid out for the old size; let them rebuild when next shown.
       parkedRows.clear();
       parkedShelves.clear();
+      $('shelves').style.removeProperty('--front-shelf-h');
       if (NAV.isShelfSection(st.section)) {
         if (focusedShelfCard) focusedShelfCard.classList.remove('focus', 'moving');
         focusedShelfCard = null;
@@ -1592,7 +1644,7 @@
   // launchFailed(null) closes that prompt (a Steam game that started late, issue #33).
   function launchFailed(f) {
     if (!f) {
-      if (modal && modal.launchFailed) closeModal();
+      if (modal && (modal.launchFailed || modal.kind === 'youtubesetup')) closeModal();
       return;
     }
     splash(null);
@@ -1601,8 +1653,138 @@
     modal.launchFailed = true;
   }
 
+  function closeYoutubeReturn(origin) {
+    closeModal();
+    if (origin && data) {
+      st = focusItem(origin);
+      render();
+    }
+  }
+
+  function openYoutubeSetup(info) {
+    splash(null);
+    const origin = (info && info.id) || 'stock-youtube';
+    const attempt = info && info.attempt != null ? info.attempt : null;
+    modal = { kind: 'youtubesetup', info: info || {}, origin, attempt, choice: 0, busy: false, seq: 0 };
+    renderModal();
+  }
+
+  function renderYoutubeSetup() {
+    const reason = modal.info && modal.info.reason;
+    const choices = YOUTUBE.setupChoices();
+    const rows = choices.map((c, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(c.label)}</span></button>`
+    ).join('');
+    return `<h3>${esc(YOUTUBE.failureTitle(reason))}</h3><p>${esc(YOUTUBE.failureMessage(reason))}</p>` +
+      `<div class="options">${rows}</div>`;
+  }
+
+  function handleYoutubeSetup(name) {
+    const choices = YOUTUBE.setupChoices();
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(choices.length - 1, modal.choice + 1);
+    else if (name === 'b') return closeYoutubeReturn(modal.origin);
+    else if (name === 'a') {
+      if (modal.busy) return;
+      const picked = choices[modal.choice];
+      if (!picked || picked.id === 'back') return closeYoutubeReturn(modal.origin);
+      const origin = modal.origin;
+      if (picked.id === 'setup') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        return bridge().activate('action:youtubetv').then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
+          if (r && r.open === 'youtubeplayer') return openYoutubePlayer(r, origin);
+          closeYoutubeReturn(origin);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      if (picked.id === 'browser') {
+        modal.busy = true;
+        const cur = modal;
+        const seq = ++modal.seq;
+        const action = cur.attempt != null ? `action:youtube-open-browser:${cur.attempt}` : 'action:youtube-open-browser';
+        return bridge().activate(action).then((r) => {
+          if (modal !== cur || modal.seq !== seq) return;
+          cur.dismissed = true;
+          closeModal();
+          if (r && r.message) toast(r.message);
+        }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+      }
+      return;
+    } else return;
+    renderModal();
+  }
+
+  function openYoutubePlayer(info, returnTo) {
+    modal = {
+      kind: 'youtubeplayer', info: info || {}, choice: 0, error: (info && info.error) || '',
+      returnTo: returnTo || null, busy: false, seq: 0,
+    };
+    renderModal();
+  }
+
+  function renderYoutubePlayer() {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    const rows = entries.map((en, i) =>
+      `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+      `<span>${esc(en.label)}</span>${en.value ? `<em>${esc(en.value)}</em>` : ''}</button>`
+    ).join('');
+    const note = modal.error
+      ? `<p class="combo-note">${esc(modal.error)}</p>`
+      : `<p class="combo-note">${esc(YOUTUBE.playerNote(modal.info))}</p>`;
+    return `<h3>YouTube player</h3><p>Choose how YouTube opens from Media &amp; Apps.</p>` +
+      `<div class="options">${rows}</div>${note}`;
+  }
+
+  function handleYoutubePlayer(name) {
+    const entries = YOUTUBE.playerEntries(modal.info);
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(entries.length - 1, modal.choice + 1);
+    else if (name === 'b') {
+      const backTo = modal.returnTo;
+      return backTo ? closeYoutubeReturn(backTo) : closeModal();
+    } else if (name === 'a') {
+      if (modal.busy) return;
+      const en = entries[modal.choice];
+      if (!en || !en.id) {
+        const backTo = modal.returnTo;
+        return backTo ? closeYoutubeReturn(backTo) : closeModal();
+      }
+      modal.busy = true;
+      const cur = modal;
+      const seq = ++modal.seq;
+      return bridge().activate(en.id).then((r) => {
+        if (modal !== cur || modal.seq !== seq) return;
+        modal.busy = false;
+        if (r && r.open === 'youtubeplayer') {
+          const count = YOUTUBE.playerEntries(r).length;
+          modal.info = r;
+          modal.choice = Math.min(modal.choice, Math.max(0, count - 1));
+          modal.error = r.error || '';
+          renderModal();
+          if (r.message) toast(r.message);
+          load();
+        } else {
+          const backTo = modal.returnTo;
+          if (backTo) closeYoutubeReturn(backTo); else closeModal();
+          if (r && r.message) toast(r.message);
+          load();
+        }
+      }).catch(() => { if (modal === cur) { modal.busy = false; renderModal(); } });
+    } else return;
+    renderModal();
+  }
+
   // Back from an app: reload, then select the tile it was started from.
   function restored(id) {
+    if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onRestore();
+    if (modal && modal.kind === 'youtubesetup') {
+      modal = null;
+      $('modal').classList.add('hidden');
+    }
     return load().then(() => {
       if (!data || modal) return;
       st = focusItem(id);
@@ -1635,7 +1817,9 @@
       entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
       entries.push({ act: 'rename', label: 'Rename' });
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
-      entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      if (!it.padModeLocked) {
+        entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
+      }
       if (it.category === 'game') {
         const coop = it.coopChoice === 'on' ? 'Yes' : it.coopChoice === 'off' ? 'No' : `Auto (${it.coop ? 'Yes' : 'No'})`;
         entries.push({ act: 'coop', label: 'Couch co-op', value: coop });
@@ -1752,6 +1936,12 @@
   function closeModal() {
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
+    if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
+      const dismiss = modal.attempt != null
+        ? `action:youtube-recovery-dismiss:${modal.attempt}`
+        : 'action:youtube-recovery-dismiss';
+      bridge().activate(dismiss);
+    }
     modal = null;
     $('modal').classList.add('hidden');
     render();
@@ -1772,7 +1962,7 @@
     localfolder: {
       title: 'Find a non-Steam game', submit: 'Scan',
       text: 'Choose a local game folder. You will review one executable before adding it.',
-      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      fields: [{ id: 'folder', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     nonsteam: {
       title: 'Add non-Steam game', submit: 'Add game',
@@ -1782,8 +1972,8 @@
     },
     scanfolder: {
       title: 'Scan game folder', submit: 'Scan',
-      text: 'Enter a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
-      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'D:\\Games' }],
+      text: 'Choose a local drive or folder. Only the executables you approve will be added. A Games folder is faster than an entire drive.',
+      fields: [{ id: 'path', label: 'Drive or folder', placeholder: 'Press A to choose a folder', folder: true }],
     },
     web: {
       title: 'Add website', text: 'Opens full screen inside GameNow. Press Back on your controller to return.', submit: 'Add',
@@ -1885,11 +2075,96 @@
     else if (name === 'down') modal.row = Math.min(count, modal.row + 1);
     else if ((name === 'left' || name === 'right') && modal.row === count) modal.choice = name === 'left' ? 0 : 1;
     else if (name === 'b') return backFromForm();
-    else if (name === 'a') {
-      if (modal.row < count) return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    else if (name === 'x' && modal.row < count && form().fields[modal.row].folder) {
+      return openOsk(form().fields[modal.row].id, form().fields[modal.row]);
+    } else if (name === 'a') {
+      const field = form().fields[modal.row];
+      if (field && field.folder) return openTree(field.id);
+      if (field) return openOsk(field.id, field);
       return modal.choice === 0 ? backFromForm() : submitForm();
     } else return;
     renderModal();
+  }
+
+  // --- folder tree: pick a folder with the controller instead of typing its path --------
+  // Python lists and numbers the folders (services/folderpick.py); the page sends back only
+  // those numbers (D-37, D-81). The tree logic is in foldertree.js.
+
+  function treeField(id) { return form().fields.find((f) => f.id === id); }
+
+  function openTree(field) {
+    const current = modal;
+    if (current.treeOpening) return;
+    current.treeOpening = true;
+    bridge().activate('action:folders-open').then((r) => {
+      if (modal !== current || !form()) return;
+      if (!r || !r.folders) { toast((r && r.error) || 'Could not list the drives.'); return; }
+      current.tree = { field, st: TREE.create(r.folders), busy: false };
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not list the drives.'); })
+      .finally(() => { current.treeOpening = false; });
+  }
+
+  function handleTree(name) {
+    const tree = modal.tree;
+    const r = TREE.reduce(tree.st, name);
+    tree.st = r.state;
+    const e = r.effect;
+    if (e && e.type === 'load') loadTreeFolder(e.id);
+    else if (e && e.type === 'pick') return pickTreeFolder(e.id);
+    else if (e && e.type === 'type') { modal.tree = null; return openOsk(tree.field, treeField(tree.field)); }
+    else if (e && e.type === 'back') modal.tree = null;
+    renderModal();
+  }
+
+  function loadTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    bridge().activate(`action:folders-list:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (r && r.folders) tree.st = TREE.loaded(tree.st, id, r.folders.nodes, r.folders.more);
+      else {
+        tree.st = TREE.failed(tree.st, id);
+        toast((r && r.error) || "This folder can't be opened.");
+      }
+      renderModal();
+    }).catch(() => {
+      if (modal !== current || current.tree !== tree) return;
+      tree.st = TREE.failed(tree.st, id);
+      renderModal();
+    });
+  }
+
+  function pickTreeFolder(id) {
+    const current = modal;
+    const tree = modal.tree;
+    if (tree.busy) return;
+    tree.busy = true;
+    bridge().activate(`action:folders-pick:${tree.st.token}:${Number(id)}`).then((r) => {
+      if (modal !== current || current.tree !== tree) return;
+      if (!r || !r.path) { toast((r && r.error) || 'Could not use this folder.'); return; }
+      current.fields[tree.field] = r.path;
+      current.tree = null;
+      current.row = form().fields.length;   // on to the Scan button
+      current.choice = 1;
+      renderModal();
+    }).catch(() => { if (modal === current) toast('Could not use this folder.'); })
+      .finally(() => { tree.busy = false; });
+  }
+
+  function renderTree() {
+    const st = modal.tree.st;
+    const notes = { loading: 'Opening…', empty: 'No folders inside', more: 'More folders not shown. Press Y to type the path.' };
+    const list = TREE.rows(st).map((row) => {
+      const indent = ` style="--depth:${row.depth}"`;
+      if (row.kind !== 'folder') return `<div class="tree-note"${indent}>${esc(notes[row.kind])}</div>`;
+      const twist = row.leaf ? '' : row.open ? '\u25BE' : '\u25B8';
+      return `<button type="button" class="picker-item tree-row${row.id === st.focus ? ' focus' : ''}" data-node="${row.id}"${indent}>` +
+        `<span class="tree-twist" aria-hidden="true">${twist}</span><span class="picker-name">${esc(row.name)}</span></button>`;
+    }).join('');
+    const trail = TREE.trail(st, st.focus).join(' \u203A ');
+    return `<h3>Choose a folder</h3><p class="form-text tree-trail">${esc(trail)}</p>` +
+      `<div class="picker-list tree">${list}</div>`;
   }
 
   function backFromForm() {
@@ -2055,7 +2330,7 @@
   function choosePrograms(entry) {
     if (!entry || (modal.programs === null && !modal.nonsteam)) return;
     if (entry.folderScan) {
-      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || '';
+      if (!modal.fields.folder) modal.fields.folder = data.gameScanFolder || driveRoot();
       return startForm('localfolder');
     }
     if (entry.manual) {
@@ -2536,7 +2811,10 @@
   // Everything new starts ticked. A ticks or unticks, Y ticks all or none, down past the list
   // reaches the buttons.
 
-  function openFolderScan(path = data.gameScanFolder || '') {
+  // The Game drive setting's root ("G:\\"), so a scan form isn't empty on first use.
+  function driveRoot() { return data && data.gameDrive ? data.gameDrive + '\\' : ''; }
+
+  function openFolderScan(path = data.gameScanFolder || driveRoot()) {
     modal = { kind: 'add', fields: { path } };
     startForm('scanfolder');
   }
@@ -2733,9 +3011,11 @@
     }
     if (modal.step === 'programs') return [['updown', 'Choose'], ['a', 'Select'], ['y', 'Search'], ['ltrt', 'Page'], ['b', 'Back']];
     if (modal.step === 'type') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.tree) return [['updown', 'Choose'], ['leftright', 'Close / Open'], ['a', 'Use folder'], ['y', 'Type path'], ['b', 'Back']];
     if (form()) {
-      const onBox = modal.row < form().fields.length;
-      return [['updown', 'Move'], ['a', onBox ? 'Type' : 'Select'], ['b', 'Cancel']];
+      const field = form().fields[modal.row];
+      if (field && field.folder) return [['updown', 'Move'], ['a', 'Browse'], ['x', 'Type'], ['b', 'Cancel']];
+      return [['updown', 'Move'], ['a', field ? 'Type' : 'Select'], ['b', 'Cancel']];
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
@@ -2752,6 +3032,7 @@
     if (modal.kind === 'bluetooth') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'wifi') return modal.loading ? [['b', 'Close']] : [['updown', 'Choose'], ['a', 'Connect'], ['y', 'Look again'], ['b', 'Close']];
     if (modal.kind === 'safe') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Continue']];
+    if (modal.kind === 'youtubesetup' || modal.kind === 'youtubeplayer') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Back']];
     if (modal.kind === 'remote') return [['leftright', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'pick') {
       const parts = modal.chosen ? [['a', 'Play'], ['x', 'Spin again']] : [];
@@ -2802,6 +3083,10 @@
         `only the essentials. Choose what to do. Details are in gamenow.log.</p><div class="options">` +
         safeEntries().map((en, i) => `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
           `<span>${esc(en.label)}</span></button>`).join('') + `</div>`;
+    } else if (modal.kind === 'youtubesetup') {
+      body = renderYoutubeSetup();
+    } else if (modal.kind === 'youtubeplayer') {
+      body = renderYoutubePlayer();
     } else if (modal.kind === 'stats') {
       body = renderStats();
     } else if (modal.kind === 'storage') {
@@ -2827,6 +3112,8 @@
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
         `<p class="combo-note"><span class="spin"></span> Waiting for the code…</p>` +
         `<div class="modal-actions">${button('Cancel', 0)}</div>`;
+    } else if (modal.tree && form()) {
+      body = renderTree();
     } else if (modal.step === 'programs') {
       body = renderPrograms();
     } else if (form()) {
@@ -2838,7 +3125,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-game]').forEach((btn) => {
@@ -2866,6 +3153,8 @@
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
+        if (modal.kind === 'youtubesetup') return handleYoutubeSetup('a');
+        if (modal.kind === 'youtubeplayer') return handleYoutubePlayer('a');
         if (modal.kind === 'podcasts' || modal.kind === 'podsetup') {
           modal.index = modal.choice;
           return modal.kind === 'podcasts' ? handlePodList('a') : handlePodSetup('a');
@@ -2880,6 +3169,12 @@
         handleOsk('a');
       });
     });
+    card.querySelectorAll('button[data-node]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modal.tree.st = { ...modal.tree.st, focus: Number(btn.dataset.node) };
+        handleTree('a');
+      });
+    });
     card.querySelectorAll('button[data-index]').forEach((btn) => {
       btn.addEventListener('click', () => {
         modal.index = Number(btn.dataset.index);
@@ -2890,9 +3185,12 @@
 
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
+    if (modal.tree) return handleTree(name);
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
+    if (modal.kind === 'youtubesetup') return handleYoutubeSetup(name);
+    if (modal.kind === 'youtubeplayer') return handleYoutubePlayer(name);
     if (modal.kind === 'wifi') return handleWifi(name);
     if (modal.kind === 'bluetooth') return handleBluetooth(name);
     if (modal.kind === 'captures') return handleCaptures(name);
@@ -3183,6 +3481,7 @@
     isCovered: () => Boolean(coveredName),
     captured,
     launchFailed,
+    youtubeSetup: openYoutubeSetup,
     restored,
     plexLinked,
     remoteText,
@@ -3190,7 +3489,7 @@
     padPresence,
     inputTrace: applyInputTrace,
     podcast: (cmd, arg) => podCommand(cmd, arg),
-    menuActivity: () => { wake(); },
+    menuActivity: () => { wake(); if (typeof cursorGuard !== 'undefined' && cursorGuard) cursorGuard.onControllerInput(); },
     // The quick menu's Wi-Fi and Bluetooth shortcuts open those screens here.
     openScreen: (name) => {
       if (!['wifi','bluetooth','captures'].includes(name)) return;

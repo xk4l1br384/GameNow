@@ -1,7 +1,8 @@
 """Sections shown in the left rail. Pure logic, no UI imports.
 
-Home: the dashboard. Shelves (Jump Back In, Favorites, Your Games, Movies & TV, Music, Apps)
-built on the fly from the library and play history; nothing is stored for it.
+Home: the dashboard. Shelves (Jump Back In, Favorites, Movies & TV, Music, Apps; Your Games only
+before anything has been played) built on the fly from the library and play history; nothing is
+stored for it. The full game library is the Games tab, one All Games card away.
 Recent: the most recently played games and apps (Steam's own history plus launches from
 GameNow). No longer in the rail; it feeds Home's Jump Back In shelf.
 Games: Steam Big Picture and game-centric tiles (Steam games).
@@ -53,10 +54,21 @@ def next_section(current: str, delta: int) -> str:
 
 JUMP_BACK_IN, FAVORITES, CONTINUE_WATCHING, COUCH_COOP, WATCHLIST = "jump", "favorites", "plex", "coop", "watchlist"
 PLEX_RECENT = "plexnew"
+GAME_SHELF, BROWSE = "game", "browse"
+# Home's lead row, in order of preference: Jump Back In, else Your Games (nothing played yet),
+# else Browse Games (only emulator games, no history), which holds just Surprise me and All Games.
+LEAD_SHELVES = (JUMP_BACK_IN, GAME_SHELF, BROWSE)
+# The card at the end of the lead row. The page handles it itself (it opens the Games tab with
+# every game showing) and never sends its id to Python.
+ALL_GAMES = "nav:games"
+ALL_GAMES_CARD = {"id": ALL_GAMES, "kind": "action", "name": "All Games", "subtitle": "Browse full library",
+                  "kicker": "Games", "glyph": "\u25A6", "color": "#26a69a", "fixed": True,
+                  "description": "Every game in your library, on the Games tab."}
 # Category shelves, in their order when nothing has been played yet (items.CATEGORIES ids).
 CATEGORY_SHELVES = (("game", "Your Games"), ("video", "Movies & TV"), ("music", "Music"), ("app", "Apps"))
 SHELF_TITLES = {JUMP_BACK_IN: "Jump Back In", CONTINUE_WATCHING: "Continue Watching", FAVORITES: "Favorites",
                 COUCH_COOP: "Couch Co-op", WATCHLIST: "Watchlist", PLEX_RECENT: "Recently Added on Plex",
+                BROWSE: "Browse Games",
                 **dict(CATEGORY_SHELVES)}
 
 
@@ -69,22 +81,28 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
     order); the category shelves are ordered by their most recent play. Empty shelves are
     left out. Home cards are fixed: they launch and have options, but are not moved there.
 
+    The lead row comes first (Option B Home): Jump Back In once anything has been played. Your
+    Games is then left out, because it repeated the same recent games straight underneath; the
+    whole library is the Games tab. Before anything has been played there is no Jump Back In,
+    so Your Games is the lead row instead. See `lead_shelf`.
+
     With `systems`, cards carrying a "system" (emulator games) get a shelf per system, ranked
     with the category shelves, instead of joining Your Games. `watching` (Plex's Continue
-    Watching, in Plex's order) comes right after Jump Back In. With `coop` (two or more
-    controllers connected), couch co-op games get a shelf at the top."""
+    Watching, in Plex's order) comes after the lead row. With `coop` (two or more controllers
+    connected), couch co-op games get a shelf right under the lead row."""
     def shelf(shelf_id: str, entries: list[tuple[dict, int]], title: str | None = None) -> dict:
         ranked = sorted(enumerate(entries), key=lambda e: (-e[1][1], e[0]))
         return {"id": shelf_id, "title": title or SHELF_TITLES[shelf_id],
                 "items": [{**card, "fixed": True} for _, (card, _) in ranked]}
 
+    lead = None
+    if recent:
+        lead = {"id": JUMP_BACK_IN, "title": SHELF_TITLES[JUMP_BACK_IN],
+                "items": [{**card, "fixed": True} for card in recent]}
     shelves = []
     together = [(c, t) for c, t in cards if c.get("coop")] if coop else []
     if together:
         shelves.append(shelf(COUCH_COOP, together))
-    if recent:
-        shelves.append({"id": JUMP_BACK_IN, "title": SHELF_TITLES[JUMP_BACK_IN],
-                        "items": [{**card, "fixed": True} for card in recent]})
     if watching:
         shelves.append({"id": CONTINUE_WATCHING, "title": SHELF_TITLES[CONTINUE_WATCHING],
                         "items": [{**card, "fixed": True} for card in watching]})
@@ -101,13 +119,24 @@ def home_shelves(recent: list[dict], cards: list[tuple[dict, int]], systems: boo
     on_system = (lambda c: bool(c.get("system"))) if systems else (lambda c: False)
     for rank, (category, _) in enumerate(CATEGORY_SHELVES):
         entries = [(c, t) for c, t in cards if c.get("category") == category and not on_system(c)]
-        if entries:
-            latest = max(t for _, t in entries)
-            by_category.append((-latest, rank, shelf(category, entries)))
+        if not entries:
+            continue
+        if category == GAME_SHELF:
+            if lead is None:
+                lead = shelf(category, entries)
+            continue   # with Jump Back In, Your Games would only repeat it
+        latest = max(t for _, t in entries)
+        by_category.append((-latest, rank, shelf(category, entries)))
     names = sorted({c["system"] for c, _ in cards if on_system(c)}, key=str.lower)
     for rank, name in enumerate(names, start=len(CATEGORY_SHELVES)):
         entries = [(c, t) for c, t in cards if on_system(c) and c["system"] == name]
         latest = max(t for _, t in entries)
         by_category.append((-latest, rank, shelf(f"system:{name}", entries, name)))
     shelves.extend(entry[2] for entry in sorted(by_category, key=lambda e: (e[0], e[1])))
-    return shelves
+    return ([lead] if lead else []) + shelves
+
+
+def lead_shelf(shelves: list[dict]) -> dict | None:
+    """Home's lead row, found by its id (never by position): the one that ends with Surprise me
+    and All Games."""
+    return next((sh for sh in shelves if sh["id"] in LEAD_SHELVES), None)

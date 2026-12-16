@@ -402,3 +402,19 @@ test('moving an app names its visible neighbour and leaves media shelves fixed',
   ]);
   assert.equal(reduce({ ...s, moving: false, shelf: 1 }, 'startmove', c).state.moving, false);
 });
+
+test("Home's All Games card opens the Games tab and B comes back to it", () => {
+  const allGames = { id: nav.ALL_GAMES, kind: 'action', name: 'All Games', fixed: true };
+  const shelves = [{ id: 'jump', title: 'Jump Back In', items: [ctx.items.recent[0], allGames] }];
+  const home = { ...initial(), section: 'home', zone: 'row', shelf: 0, index: 1 };
+  const homeCtx = { ...ctx, shelves };
+  const pressed = reduce(home, 'a', homeCtx);
+  assert.deepEqual(pressed.effects, [{ type: 'browse', section: 'games' }]);   // never sent to Python
+  assert.deepEqual(reduce(home, 'x', homeCtx).effects, []);                    // no options to offer
+  const games = nav.browse(home, 'games');
+  assert.deepEqual([games.section, games.zone, games.index], ['games', 'row', 0]);
+  const back = reduce(games, 'b', ctx).state;
+  assert.deepEqual([back.section, back.shelf, back.index], ['home', 0, 1]);
+  // Any other Home card still asks Python to open it.
+  assert.equal(reduce({ ...home, index: 0 }, 'a', homeCtx).effects[0].type, 'activate');
+});
