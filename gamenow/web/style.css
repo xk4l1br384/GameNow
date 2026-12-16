@@ -109,6 +109,31 @@ body[data-theme="light"] {
   --button-text: #ffffff;
 }
 
+/* Built-in theme palettes share the existing layout and accessibility tokens. */
+body[data-theme="night-shift"] {
+  --bg:#101112; --bg-2:#16181b; --surface:#1b1d20; --raised:#25282d;
+  --accent:#ddf400; --on-accent:#101112; --text:#f5ecd8; --text-2:#ded6c4; --muted:#bbb5a6;
+  --line:rgba(245,236,216,.16); --line-strong:rgba(245,236,216,.34);
+  --focus:#f5ecd8; --focus-glow:rgba(221,244,0,.30); --scrim:rgba(16,17,18,.86);
+  --button-bg:#f5ecd8; --button-text:#101112;
+}
+body[data-theme="signal-run"] {
+  --bg:#14171a; --bg-2:#191e22; --surface:#202428; --raised:#2c3237;
+  --accent:#ffb525; --on-accent:#14171a; --text:#f4e8cd; --text-2:#e2d6bf; --muted:#c2b9a7;
+  --line:rgba(244,232,205,.16); --line-strong:rgba(244,232,205,.34);
+  --focus:#f4e8cd; --focus-glow:rgba(255,181,37,.30); --scrim:rgba(20,23,26,.86);
+  --button-bg:#f4e8cd; --button-text:#14171a;
+}
+
+/* Swatches stay the same while the picker previews another theme. */
+.theme-option-label { display:flex; align-items:center; gap:var(--s-2); }
+.theme-swatch { width:1.4em; height:.95em; flex:none; border:1px solid var(--text-2);
+  border-radius:.18em; background:linear-gradient(115deg,#151d2a 58%,#69aeff 58%); }
+.theme-swatch[data-palette="light"] { background:linear-gradient(115deg,#e9eef6 58%,#0a64b8 58%); }
+.theme-swatch[data-palette="night-shift"] { background:linear-gradient(115deg,#101112 58%,#ddf400 58%); }
+.theme-swatch[data-palette="signal-run"] { background:linear-gradient(115deg,#14171a 58%,#ffb525 58%); }
+body[data-contrast="high"] .theme-swatch { display:none; }
+
 /* Accessibility (Settings): text size, high contrast, reduced motion. */
 body[data-text="large"] { --ts: 1.2; }
 body[data-text="larger"] { --ts: 1.4; }

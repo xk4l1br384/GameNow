@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- **Settings → Appearance → Theme** now offers Obsidian, Light, Night Shift and Signal Run. Move to preview, A to keep, B to cancel. New themes change colour tokens, not layouts or brand assets. Existing settings and the selected theme are retained on upgrade.
+
 - Clock options in **Settings → Clock** (Appearance). Press A, then use up and down to pick a row and left or right to change it: **Time format** (Automatic, 12-hour or 24-hour), **Show the date** (Off, the day, or the day and date) and **Clock size** (Normal or Large). The choices apply to the clock at the top right, the dim screen and the screensaver. Nothing changes until you pick something: the defaults are the old clock. Decision D-84; `gamenow/clockprefs.py`, `gamenow/web/clockfmt.js`; tests in `tests/test_clock.py`, `tests/js/clockfmt.test.js` and `tests/js/preview.test.js`.
 
 - New **Settings → Light on resources** switch, first in Appearance, for a smaller PC like the mini PC (ConsolePC plan, Round 1). On turns off the heavier effects together: moving and zooming backgrounds (Reduce motion on), Dynamic background, the startup animation, the artwork screensaver (Idle screen becomes Dim) and the focus glow. Off puts each one back as it was, unless you changed it yourself while the switch was on. The five settings keep their own cards. Pure logic in `gamenow/lightres.py`, D-83, tests in `tests/test_lightres.py` and `tests/js/preview.test.js`.

@@ -152,13 +152,15 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.api.add_tile("web", "example.com", "x")["ok"])
         self.assertFalse(self.api.add_tile("web", "javascript:alert(1)", "x")["ok"])
 
-    def test_theme_toggle_persists_and_is_in_state(self):
+    def test_applied_theme_persists_and_is_in_state(self):
         self.assertEqual(self.api.state()["theme"], "obsidian")
-        self.api.activate("action:theme")
+        self.assertEqual(self.api.activate("action:theme")["open"], "theme")
+        self.assertEqual(self.api.state()["theme"], "obsidian")
+        self.assertTrue(self.api.activate("action:theme-apply:light")["ok"])
         self.assertEqual(self.api.state()["theme"], "light")
         self.assertIn("Light", [i["subtitle"] for i in self.api.state()["items"]["settings"]])
         self.assertEqual(config.load_settings(self.path)["theme"], "light")
-        self.api.activate("action:theme")
+        self.assertTrue(self.api.activate("action:theme-apply:obsidian")["ok"])
         self.assertEqual(self.api.state()["theme"], "obsidian")
 
 

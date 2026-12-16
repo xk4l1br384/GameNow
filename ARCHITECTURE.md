@@ -137,6 +137,7 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
   - otherwise initials are shown.
 - **Glyphs.** `GLYPHS` in `app.js` holds Xbox and PlayStation button sets, chosen by
   `data.padStyle`. The back end does not send `padStyle` yet, so Xbox is always used.
+- **Presentation themes.** The per-profile `theme` stores a built-in ID. The Settings picker previews in the page only; it commits one validated ID over the existing `activate` contract. The launcher and Prism share the selected palette through existing look state; accessibility and explicit Prism accents remain separate.
 - **Control Centre.** `ccgrid.js` projects backend capabilities into the Prism dock and panels. `menu.js` renders both hosts and handles focus and confirmations. The backend supplies appearance state.
 - **Utilities.** `nav.js` projects fixed groups and computes directional row movement. `app.js` renders at most five cards per row, or three at narrow aspect ratios. Surprise Me lives on Home.
 

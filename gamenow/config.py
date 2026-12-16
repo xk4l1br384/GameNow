@@ -194,8 +194,9 @@ YOUTUBE_PLAYERS = ("edge_tv", "website", "vacuumtube")
 YOUTUBE_PATH_MAX = 1024
 TILE_SIZES = ("small", "large")
 # Obsidian is the sole layout. Light is a palette; legacy dark falls back to Obsidian.
-THEMES = ("obsidian", "light")
-THEME_LABELS = {"obsidian": "Obsidian", "light": "Light"}
+THEME_LABELS = {"obsidian": "Obsidian", "light": "Light",
+                "night-shift": "Night Shift", "signal-run": "Signal Run"}
+THEMES = tuple(THEME_LABELS)
 TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
