@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import config, griddb, launcher, log, padmodes, stock, system, updater, win
+from .. import clockprefs, config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
 from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
@@ -42,6 +42,8 @@ class SettingsMixin:
             return self._folder_action(action)
         if action == "gamedrive":
             return self._cycle_game_drive()
+        if action == "layout" or action.startswith(("layout-", "cover-sample:")):
+            return self._layout_action(action)
         if action == "import":
             return {"open": "import", "refresh": False}
         if action == "add":
@@ -67,11 +69,25 @@ class SettingsMixin:
             self._save()
             return {}
         if action == "theme":
-            themes = config.THEMES
-            i = themes.index(self.settings["theme"]) if self.settings["theme"] in themes else 0
-            self.settings["theme"] = themes[(i + 1) % len(themes)]
+            return {"open": "theme", "themes": [{"id": key, "label": config.THEME_LABELS[key]}
+                                               for key in config.THEMES], "refresh": False}
+        if action.startswith("theme-apply:"):
+            theme = action.split(":", 1)[1]
+            if theme not in config.THEMES:
+                return {"ok": False, "message": "Unknown theme.", "refresh": False}
+            with self._state_lock:
+                previous = self.settings["theme"]
+                if theme == previous:
+                    return {"ok": True, "refresh": False}
+                self.settings["theme"] = theme
             self._save()
-            return {}
+            if self.save_failed:
+                with self._state_lock:
+                    if self.settings["theme"] == theme:
+                        self.settings["theme"] = previous
+                return {"ok": False, "message": "Could not save the theme. Your previous theme is still selected.",
+                        "refresh": False}
+            return {"ok": True, "refresh": False}
         if action == "startup":
             return {"message": self._toggle_startup()}
         if action == "home-ready" or action.startswith("update-"):
@@ -137,6 +153,17 @@ class SettingsMixin:
                 return {"message": "Unknown setting."}
             self.settings["mouse"] = padmodes.cycle_mouse(self.settings["mouse"], key,
                                                           -1 if direction == "back" else 1)
+            self._save()
+            return {}
+        if action == "clock":
+            return {"open": "clock", "refresh": False}
+        if action.startswith("clock-"):
+            key, _, direction = action[len("clock-"):].partition(":")
+            if key not in clockprefs.CLOCK_CHOICES or direction not in ("", "back"):
+                return {"message": "Unknown setting.", "refresh": False}
+            with self._state_lock:
+                self.settings["clock"] = clockprefs.cycle_clock(self.settings["clock"], key,
+                                                                -1 if direction == "back" else 1)
             self._save()
             return {}
         if action == "textsize":
@@ -262,6 +289,12 @@ class SettingsMixin:
                 self.settings[key] = not self.settings[key]
             self._save()
             return {}
+        if action == "lightres":
+            with self._state_lock:
+                message = lightres.toggle(self.settings)
+            self._save()
+            log.write(f"settings: light on resources {'on' if self.settings['light_resources'] else 'off'}")
+            return {"message": message}
         if action == "idle":
             self.settings["idle_screen"] = "dim" if self.settings["idle_screen"] == "screensaver" else "screensaver"
             self._save()

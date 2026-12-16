@@ -3,9 +3,11 @@ from __future__ import annotations
 
 
 from .. import (
+    clockprefs,
     config,
     griddb,
     launcher,
+    layouts,
     padmodes,
     sections,
 )
@@ -20,7 +22,8 @@ class CardsMixin:
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
-               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport"}
+               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport",
+               "action:lightres": "lightres"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -97,13 +100,30 @@ class CardsMixin:
                  "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
                  "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
                  "color": "#4caf50"}]),
+            {"id": "action:lightres", "kind": "action", "name": "Light on resources",
+             "subtitle": "On" if self.settings["light_resources"] else "Off", "kicker": "Setting",
+             "glyph": "\u2618",
+             "description": "Turns off the heavier effects together, for a smaller PC: moving "
+                            "backgrounds, the background that follows the selected game, the startup "
+                            "animation, the artwork screensaver (Dim is used instead) and the focus "
+                            "glow. Turn it off to put them back as they were.",
+             "color": "#43a047"},
+            {"id": "action:layout", "kind": "action", "name": "Layout",
+             "subtitle": layouts.label(self.settings.get("layout")), "kicker": "Setting",
+             "glyph": "\u25CE",
+             "description": "How Home looks. Classic is the tabs and rows you know. Orbit puts "
+                            "every game on one round field: move the lens with the left stick, "
+                            "and press Start for the menu dial. Spines puts everything on one "
+                            "shelf: LB and RB jump a section, Y jumps to a letter. Press A for "
+                            "the next layout.",
+             "color": "#b388ff"},
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},
             {"id": "action:theme", "kind": "action", "name": "Theme",
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
-             "description": "Choose the Obsidian dark palette or Light.", "color": "#5b6b8c"},
+             "description": "Preview a theme, then choose whether to keep it.", "color": "#5b6b8c"},
             {"id": "action:accent", "kind": "action", "name": "Accent colour",
              "subtitle": self.settings["accent"].title(), "kicker": "Setting", "glyph": "\u25C8",
              "description": "Choose the Prism palette.", "color": "#818cf8"},
@@ -208,6 +228,14 @@ class CardsMixin:
                             "library, then a dark screen after an hour. Dim: a dark screen with a "
                             "clock. Both keep moving, which protects OLED TVs.",
              "color": "#26c6da"},
+            {"id": "action:clock", "kind": "action", "name": "Clock",
+             "subtitle": clockprefs.clock_summary(self.settings["clock"]), "kicker": "Setting",
+             "glyph": "\u25D4",
+             "description": "How the clock looks at the top of the screen, on the dim screen and "
+                            "on the screensaver: 12 or 24 hour, the day and date, and a larger size. "
+                            "Press A, then use left and right to change each one.",
+             "color": "#26c6da",
+             "clock": clockprefs.clock_rows(self.settings["clock"])},
             {"id": "action:boot", "kind": "action", "name": "Startup animation",
              "subtitle": "On" if self.settings["boot_animation"] else "Off", "kicker": "Setting",
              "glyph": "\u25B6",

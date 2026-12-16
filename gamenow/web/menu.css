@@ -11,6 +11,8 @@ body.prism-native {margin:0;background:#0b1018;overflow:hidden;}
 #prism-hud[data-demo="yes"]{--u:clamp(.67px,min(calc(100vw / 1920),calc(100vh / 1080)),2px);}
 #prism-hud[data-theme="light"]{--hud-text:#172034;--hud-muted:#49566b;--hud-tile:rgba(20,40,70,.08);background:rgba(15,23,42,.30);}
 #prism-hud[data-inline="no"][data-theme="light"]{background:#e6ebf2;}
+#prism-hud[data-theme="night-shift"]:not([data-contrast="high"]){--hud-text:#f5ecd8;--hud-muted:#bbb5a6;--hud-tile:#25282d;}
+#prism-hud[data-theme="signal-run"]:not([data-contrast="high"]){--hud-text:#f4e8cd;--hud-muted:#c2b9a7;--hud-tile:#2c3237;}
 #prism-hud[data-contrast="high"]{--hud-text:#fff;--hud-muted:#fff;--hud-tile:#161616;}
 #prism-hud[data-text="large"]{--text-scale:1.2;}
 #prism-hud[data-text="larger"]{--text-scale:1.4;}

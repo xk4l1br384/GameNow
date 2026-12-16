@@ -12,6 +12,7 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Add game**: a Steam game (App ID or Steam link) or any `.exe` on the PC.
 - **Sections across the top**: Home, Games (Steam games and Big Picture), Apps (programs, websites and media apps), Utilities (import games, add a game, play time, captures, storage) and Settings. Switch with LB/RB or Tab; Up from the first row reaches the tabs, where left/right also switch.
 - **Look (GameNow Obsidian)**: a dark, cinematic design: the selected game's artwork and colour fill the background, cards show edge-to-edge art, and the bottom bar lists only the buttons that do something here. **Settings → Theme** offers Obsidian and Light palettes; **Settings → Dynamic background** turns the moving background off. Settings are grouped rows with a description of the selected one on the right.
+- **Layouts**: Settings → Layout picks how Home looks. **Classic** is the tabs and rows. **Obsidian Orbit** puts every game on one round field, the most recently played in the middle: move a lens with the left stick, rearrange by colour, A to Z or hours played with LB and RB, and press Start for a menu dial. Design notes: [docs/design/orbit.md](docs/design/orbit.md).
 - **Organise**: press X on a tile for its options: favourite, shelf, controller mode, Move (then left/right) and Remove. Switch tile size in Settings.
 - **Icons**: Big Picture uses `steam.exe`'s icon, Steam games use Steam's library artwork, and programs use their `.exe` icon. Icons are cached in `%APPDATA%\GameNow\icons`.
 - **Wi-Fi** (Settings): nearby networks with signal strength; pick one and type its password with the on-screen keyboard. GameNow adds it the way Windows' own Wi-Fi menu does (Windows stores the password encrypted), so it reconnects by itself later. Saved and open networks connect straight away. Networks with a company sign-in (Enterprise) still need Windows' settings. GameNow never writes network names or passwords to its log.
@@ -20,6 +21,8 @@ A fullscreen Windows 11 front end that starts at sign-in and shows tiles for
 - **Storage** (Utilities): free space on each drive (drives under 10% free are flagged), your biggest Steam games, and what Steam is downloading, updating or has paused, with progress. The Storage card shows how many Steam downloads are running.
 - **Plex on Home** (Settings → Plex, linked with a code on your phone): **Continue Watching**, your **Watchlist** and **Recently Added on Plex** (the newest films, episodes and seasons on your server) as Home shelves with posters. Pick one to play it in Plex's web player, signed in. If the server stops answering, the last lists stay.
 - **Profiles** (Settings → Profile): one GameNow per person on a shared PC, up to 8. Each profile has its own games, favourites, play time, settings and Plex link (so Continue Watching is each person's own); artwork, the SteamGridDB key, the phone remote pairing and website sign-ins are shared. Switching restarts GameNow. Removing a profile keeps its files (`%APPDATA%\GameNow\profiles\<id>`). The first profile is the existing `config.json`, so nothing moves. Update rollback restores the first profile's settings only; other profiles keep their own `config.bak.json`.
+- **Spines** (Settings → Layout): Home as one shelf of spines, in sections Playing, Recent, A to Z, Apps, Utilities and Settings. Left and right move along it, LB and RB jump a section, Y jumps to a letter, View goes to Settings and back, and Start opens the Control Centre from the top. The selected spine opens to show the game's art and logo. Classic stays the default.
+- **Light on resources** (Settings, under Appearance): one switch for a smaller PC. It turns off moving backgrounds, the background that follows the selected game, the startup animation, the artwork screensaver (a dim clock is shown instead) and the focus glow. Turn it off and each comes back as it was, unless you changed it yourself in the meantime.
 - **Accessibility** (Settings): **Text size** (Normal, Large, Larger), **High contrast** (solid panels, strong outlines, a yellow highlight), **Reduce motion** (no sliding, zooming or moving backgrounds) and **Swap A and B** (B selects and A goes back, in GameNow only; games are not affected).
 - **Steam launch prompts**: while a Steam game starts, GameNow stays behind Steam's own windows. If the game hasn't appeared after 25 seconds and a Steam prompt is in front (for example a DirectX or launch-option picker), GameNow says "Check Steam for a prompt" underneath it and ignores the controller, so a button press can't pick Retry by mistake. Answer the prompt and the game starts as usual; GameNow comes back when it quits. If you cancel the prompt and GameNow doesn't come forward, open the quick menu and choose Back to GameNow (or press Ctrl+Alt+G).
 - **Quitting a Steam game**: GameNow waits behind the game, so you see it, not the desktop, when the game closes. Once the game has clearly closed and Steam agrees, your game's tile is back in a couple of seconds. If anything else is on screen at that moment, such as a Steam prompt, GameNow waits a little longer and stays underneath it.
@@ -162,6 +165,8 @@ closes the game.
 from any program running in the game's install folder. If you pick something that is already running
 (after returning with *Back to GameNow*, for example), GameNow switches to it instead of starting a
 second copy. If something does not start, a prompt offers **Retry** (A) or **Back** (B).
+If the game is running but its window hasn't shown, Retry watches that copy again and brings its
+window forward; it never starts a second copy.
 
 **Websites in Edge** (Settings, off by default) opens website tiles in Microsoft Edge as full-screen
 apps, each with its own profile and sign-in, with the controller as a mouse. When off, websites open
@@ -182,6 +187,11 @@ played last. Empty shelves are hidden. Mark favourites and choose an item's shel
 
 **Status bar.** Shown top right: connected controllers with their battery level, Wi-Fi, Ethernet or
 offline, and the time.
+
+**Clock.** **Settings → Clock** sets how the time looks at the top right, on the dim screen and on
+the screensaver. Press A, move up and down to a row, and press left or right to change it:
+**Time format** (Automatic follows your Windows language, or 12-hour, or 24-hour), **Show the date**
+(Off, the day, or the day and date) and **Clock size** (Normal or Large). B closes it.
 
 **Sounds and dimming.** Navigation clicks can be turned off in Settings. After 10 minutes without input,
 the launcher dims to a drifting clock to protect OLED TVs. Choose Off, 5, 10 or 20 minutes; any

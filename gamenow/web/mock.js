@@ -11,6 +11,13 @@
   };
   const MOUSE_LABELS = { stick: 'Cursor stick', speed: 'Cursor speed', deadzone: 'Dead zone', curve: 'Response' };
   const mouse = { stick: 'left', speed: 'normal', deadzone: 'normal', curve: 'balanced' };
+  // Clock options (clockprefs.py). ?hours=12|24, ?date=day|date and ?clock=large set them.
+  const CLOCK = {
+    format: { auto: 'Automatic', 12: '12-hour', 24: '24-hour' },
+    date: { off: 'Off', day: 'Day', date: 'Day and date' },
+    size: { normal: 'Normal', large: 'Large' },
+  };
+  const CLOCK_LABELS = { format: 'Time format', date: 'Show the date', size: 'Clock size' };
   // A real code from gamenow/qr.py for a sample address, so the pairing screen looks right.
   const REMOTE_QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges"><rect width="41" height="41" fill="#fff"/><path d="M4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 4h1v1h-1zM23 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM28 4h1v1h-1zM30 4h1v1h-1zM31 4h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM34 4h1v1h-1zM35 4h1v1h-1zM36 4h1v1h-1zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h1v1h-1zM15 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM27 6h1v1h-1zM30 6h1v1h-1zM32 6h1v1h-1zM33 6h1v1h-1zM34 6h1v1h-1zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM12 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM22 7h1v1h-1zM26 7h1v1h-1zM30 7h1v1h-1zM32 7h1v1h-1zM33 7h1v1h-1zM34 7h1v1h-1zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM24 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM17 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM25 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM31 10h1v1h-1zM32 10h1v1h-1zM33 10h1v1h-1zM34 10h1v1h-1zM35 10h1v1h-1zM36 10h1v1h-1zM12 11h1v1h-1zM15 11h1v1h-1zM20 11h1v1h-1zM23 11h1v1h-1zM24 11h1v1h-1zM25 11h1v1h-1zM27 11h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1zM13 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM18 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM30 12h1v1h-1zM31 12h1v1h-1zM32 12h1v1h-1zM33 12h1v1h-1zM34 12h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM6 13h1v1h-1zM7 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM21 13h1v1h-1zM23 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM29 13h1v1h-1zM30 13h1v1h-1zM31 13h1v1h-1zM33 13h1v1h-1zM34 13h1v1h-1zM36 13h1v1h-1zM4 14h1v1h-1zM10 14h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM25 14h1v1h-1zM32 14h1v1h-1zM34 14h1v1h-1zM35 14h1v1h-1zM6 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM12 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM25 15h1v1h-1zM26 15h1v1h-1zM28 15h1v1h-1zM32 15h1v1h-1zM33 15h1v1h-1zM34 15h1v1h-1zM35 15h1v1h-1zM36 15h1v1h-1zM4 16h1v1h-1zM7 16h1v1h-1zM10 16h1v1h-1zM15 16h1v1h-1zM18 16h1v1h-1zM20 16h1v1h-1zM23 16h1v1h-1zM25 16h1v1h-1zM26 16h1v1h-1zM29 16h1v1h-1zM32 16h1v1h-1zM33 16h1v1h-1zM35 16h1v1h-1zM36 16h1v1h-1zM4 17h1v1h-1zM9 17h1v1h-1zM11 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM19 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM29 17h1v1h-1zM30 17h1v1h-1zM31 17h1v1h-1zM34 17h1v1h-1zM35 17h1v1h-1zM36 17h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM19 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM28 18h1v1h-1zM31 18h1v1h-1zM33 18h1v1h-1zM34 18h1v1h-1zM35 18h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM6 19h1v1h-1zM12 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM19 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM25 19h1v1h-1zM27 19h1v1h-1zM29 19h1v1h-1zM31 19h1v1h-1zM33 19h1v1h-1zM34 19h1v1h-1zM5 20h1v1h-1zM7 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM14 20h1v1h-1zM15 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM19 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM24 20h1v1h-1zM31 20h1v1h-1zM32 20h1v1h-1zM33 20h1v1h-1zM34 20h1v1h-1zM36 20h1v1h-1zM4 21h1v1h-1zM7 21h1v1h-1zM9 21h1v1h-1zM14 21h1v1h-1zM17 21h1v1h-1zM20 21h1v1h-1zM23 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM29 21h1v1h-1zM30 21h1v1h-1zM31 21h1v1h-1zM33 21h1v1h-1zM34 21h1v1h-1zM35 21h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM15 22h1v1h-1zM16 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM28 22h1v1h-1zM32 22h1v1h-1zM34 22h1v1h-1zM35 22h1v1h-1zM4 23h1v1h-1zM5 23h1v1h-1zM7 23h1v1h-1zM11 23h1v1h-1zM12 23h1v1h-1zM16 23h1v1h-1zM18 23h1v1h-1zM23 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM30 23h1v1h-1zM32 23h1v1h-1zM33 23h1v1h-1zM34 23h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM7 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM14 24h1v1h-1zM18 24h1v1h-1zM19 24h1v1h-1zM22 24h1v1h-1zM27 24h1v1h-1zM29 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h1v1h-1zM9 25h1v1h-1zM11 25h1v1h-1zM17 25h1v1h-1zM19 25h1v1h-1zM20 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM26 25h1v1h-1zM27 25h1v1h-1zM29 25h1v1h-1zM34 25h1v1h-1zM36 25h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM9 26h1v1h-1zM10 26h1v1h-1zM12 26h1v1h-1zM13 26h1v1h-1zM14 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM18 26h1v1h-1zM22 26h1v1h-1zM25 26h1v1h-1zM30 26h1v1h-1zM33 26h1v1h-1zM34 26h1v1h-1zM35 26h1v1h-1zM4 27h1v1h-1zM7 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM17 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM22 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM26 27h1v1h-1zM27 27h1v1h-1zM29 27h1v1h-1zM32 27h1v1h-1zM34 27h1v1h-1zM35 27h1v1h-1zM36 27h1v1h-1zM4 28h1v1h-1zM6 28h1v1h-1zM9 28h1v1h-1zM10 28h1v1h-1zM11 28h1v1h-1zM12 28h1v1h-1zM17 28h1v1h-1zM21 28h1v1h-1zM22 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM28 28h1v1h-1zM29 28h1v1h-1zM30 28h1v1h-1zM31 28h1v1h-1zM32 28h1v1h-1zM33 28h1v1h-1zM12 29h1v1h-1zM13 29h1v1h-1zM14 29h1v1h-1zM15 29h1v1h-1zM18 29h1v1h-1zM21 29h1v1h-1zM23 29h1v1h-1zM25 29h1v1h-1zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h1v1h-1zM35 29h1v1h-1zM36 29h1v1h-1zM4 30h1v1h-1zM5 30h1v1h-1zM6 30h1v1h-1zM7 30h1v1h-1zM8 30h1v1h-1zM9 30h1v1h-1zM10 30h1v1h-1zM17 30h1v1h-1zM19 30h1v1h-1zM20 30h1v1h-1zM21 30h1v1h-1zM25 30h1v1h-1zM26 30h1v1h-1zM27 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM17 31h1v1h-1zM20 31h1v1h-1zM21 31h1v1h-1zM22 31h1v1h-1zM23 31h1v1h-1zM25 31h1v1h-1zM26 31h1v1h-1zM28 31h1v1h-1zM32 31h1v1h-1zM34 31h1v1h-1zM4 32h1v1h-1zM6 32h1v1h-1zM7 32h1v1h-1zM8 32h1v1h-1zM10 32h1v1h-1zM12 32h1v1h-1zM14 32h1v1h-1zM20 32h1v1h-1zM26 32h1v1h-1zM28 32h1v1h-1zM29 32h1v1h-1zM30 32h1v1h-1zM31 32h1v1h-1zM32 32h1v1h-1zM33 32h1v1h-1zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h1v1h-1zM7 33h1v1h-1zM8 33h1v1h-1zM10 33h1v1h-1zM12 33h1v1h-1zM13 33h1v1h-1zM14 33h1v1h-1zM19 33h1v1h-1zM22 33h1v1h-1zM24 33h1v1h-1zM31 33h1v1h-1zM32 33h1v1h-1zM34 33h1v1h-1zM35 33h1v1h-1zM36 33h1v1h-1zM4 34h1v1h-1zM6 34h1v1h-1zM7 34h1v1h-1zM8 34h1v1h-1zM10 34h1v1h-1zM12 34h1v1h-1zM15 34h1v1h-1zM16 34h1v1h-1zM17 34h1v1h-1zM18 34h1v1h-1zM19 34h1v1h-1zM20 34h1v1h-1zM22 34h1v1h-1zM26 34h1v1h-1zM28 34h1v1h-1zM29 34h1v1h-1zM30 34h1v1h-1zM31 34h1v1h-1zM33 34h1v1h-1zM4 35h1v1h-1zM10 35h1v1h-1zM15 35h1v1h-1zM16 35h1v1h-1zM19 35h1v1h-1zM22 35h1v1h-1zM24 35h1v1h-1zM25 35h1v1h-1zM27 35h1v1h-1zM29 35h1v1h-1zM31 35h1v1h-1zM32 35h1v1h-1zM33 35h1v1h-1zM34 35h1v1h-1zM4 36h1v1h-1zM5 36h1v1h-1zM6 36h1v1h-1zM7 36h1v1h-1zM8 36h1v1h-1zM9 36h1v1h-1zM10 36h1v1h-1zM12 36h1v1h-1zM14 36h1v1h-1zM15 36h1v1h-1zM16 36h1v1h-1zM19 36h1v1h-1zM21 36h1v1h-1zM22 36h1v1h-1zM24 36h1v1h-1zM28 36h1v1h-1zM31 36h1v1h-1zM32 36h1v1h-1zM35 36h1v1h-1z" fill="#000"/></svg>';
   const tiles = [
@@ -45,10 +52,23 @@
     }
     for (let i = seen; i < limit; i++) tiles.push({ id: 'sample-' + i, kind: 'steam', name: 'Sample game ' + (i + 1), target: String(5000 + i), favorite: i % 9 === 0 });
   }
-  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: query.get('theme') === 'light' ? 'light' : 'obsidian',
+  const themeLabels = new Map([['obsidian', 'Obsidian'], ['light', 'Light'],
+    ['night-shift', 'Night Shift'], ['signal-run', 'Signal Run']]);
+  const theme = query.get('theme');
+  const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: themeLabels.has(theme) ? theme : 'obsidian',
     accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
     dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
     highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
+  look.lightRes = false;
+  // Home layout (D-85): ?layout=orbit opens the preview on Orbit.
+  look.layout = ['classic', 'orbit', 'spines'].includes(query.get('layout')) ? query.get('layout') : 'classic';
+  const LAYOUT_LABELS = { classic: 'Classic', orbit: 'Orbit', spines: 'Spines' };
+  let lightWas = {};
+  const clock = { format: ['12', '24'].includes(query.get('hours')) ? query.get('hours') : 'auto',
+    date: ['day', 'date'].includes(query.get('date')) ? query.get('date') : 'off',
+    size: query.get('clock') === 'large' ? 'large' : 'normal' };
+  const clockSummary = () => [CLOCK.format[clock.format], clock.date !== 'off' ? CLOCK.date[clock.date] : '',
+    clock.size !== 'normal' ? CLOCK.size[clock.size] : ''].filter(Boolean).join(' \u00B7 ');
   const cycle = (values, current) => values[(values.indexOf(current) + 1) % values.length];
   const onoff = (value) => value ? 'On' : 'Off';
   const titleCase = (value) => value[0].toUpperCase() + value.slice(1);
@@ -196,6 +216,8 @@
       { id: 'action:youtubetv', kind: 'action', name: 'YouTube', subtitle: ytState.player === 'vacuumtube' ? (ytState.pathOk ? 'VacuumTube' : 'VacuumTube (not set up)') : ytState.player === 'website' ? 'Website' : 'TV interface', description: 'Choose how YouTube opens: TV interface in Microsoft Edge, the regular website inside GameNow, or an optional local VacuumTube install.', kicker: 'Setting', glyph: 'TV', color: '#ff0033' },
       { id: 'action:mouse', kind: 'action', name: 'Controller as mouse', subtitle: mouse.stick === 'right' ? 'Right stick · ' + MOUSE.speed[mouse.speed] : 'Left stick · ' + MOUSE.speed[mouse.speed], description: 'How the controller drives the mouse in apps set to Mouse.', kicker: 'Setting', glyph: '\u2316', color: '#26a69a',
         mouse: Object.keys(MOUSE).map((key) => ({ key, label: MOUSE_LABELS[key], value: MOUSE[key][mouse[key]] })) },
+      { id: 'action:clock', kind: 'action', name: 'Clock', subtitle: clockSummary(), description: 'How the clock looks: 12 or 24 hour, the day and date, and a larger size.', kicker: 'Setting', glyph: '\u25D4', color: '#26c6da',
+        clock: Object.keys(CLOCK).map((key) => ({ key, label: CLOCK_LABELS[key], value: CLOCK[key][clock[key]] })) },
       { id: 'action:plex', kind: 'action', name: 'Plex', subtitle: plexLinked ? 'Linked · Living Room' : 'Not linked', description: 'Shows your Plex Continue Watching on Home.', kicker: 'Setting', glyph: '\u25B6', color: '#e5a00d' },
       { id: 'action:remote', kind: 'action', name: 'Phone remote', subtitle: 'Off', description: 'Use your phone as a remote.', kicker: 'Setting', glyph: '\u260E', color: '#29b6f6' },
       { id: 'action:menukey', kind: 'action', name: 'Quick menu buttons', subtitle: 'View + LB + RB', description: 'The controller buttons that open the quick menu.', kicker: 'Setting', glyph: 'G', color: '#107c10' },
@@ -204,7 +226,9 @@
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
     const lookRows = [
-      ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
+      ['layout', 'Layout', LAYOUT_LABELS[look.layout], 'How Home looks: Classic tabs and rows, Orbit or Spines.'],
+      ['lightres', 'Light on resources', onoff(look.lightRes), 'Turns off the heavier effects together.', look.lightRes],
+      ['theme', 'Theme', themeLabels.get(look.theme), 'Preview and choose a theme.'],
       ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
       ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
       ['bgintensity', 'Background intensity', titleCase(look.bgIntensity), 'Adjust the strength of background artwork.'],
@@ -225,7 +249,9 @@
       ],
       items,
       ...look,
+      clock: { ...clock },
       preview: true,
+      running: query.get('running') ? (items.games[0] || {}).id || null : null,
       build: { dev: false, number: 142, commit: 'b2d7d26', time: '2026-12-12T15:40:00Z' },
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
@@ -324,9 +350,28 @@
         if (id === 'action:glow') { look.glow = cycle(["balanced","soft","vivid","off"], look.glow); return ok({ refresh: true }); }
         if (id === 'action:bgintensity') { look.bgIntensity = cycle(["normal","subtle","vivid"], look.bgIntensity); return ok({ refresh: true }); }
         if (id === 'action:artfit') { look.artFit = cycle(["fill","fit"], look.artFit); return ok({ refresh: true }); }
-        if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
+        if (id === 'action:layout') { look.layout = cycle(['classic', 'orbit', 'spines'], look.layout); return ok({ message: 'Layout: ' + LAYOUT_LABELS[look.layout] }); }
+        if (id.startsWith('action:layout-input:')) return ok({ refresh: false });
+        if (id.startsWith('action:cover-sample:')) return ok({ refresh: false, cover: null });   // preview art is already a data URI
+        if (id === 'action:controlcentre') { if (window.ov) window.ov.open(); return ok({ refresh: false }); }
+        if (id === 'action:theme') return ok({ open: 'theme', refresh: false,
+          themes: Array.from(themeLabels, ([id, label]) => ({ id, label })) });
+        if (id.startsWith('action:theme-apply:')) {
+          const theme = id.slice('action:theme-apply:'.length);
+          if (!themeLabels.has(theme)) return ok({ ok: false, message: 'Unknown theme.', refresh: false });
+          look.theme = theme;
+          return ok({ ok: true, refresh: false });
+        }
         if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
         if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
+        if (id === 'action:lightres') {
+          // Mirrors gamenow/lightres.py for the look settings the preview has.
+          const LIGHT = { reduceMotion: true, dynamicBg: false, glow: 'off' };
+          if (!look.lightRes) { lightWas = Object.fromEntries(Object.keys(LIGHT).map((k) => [k, look[k]])); Object.assign(look, LIGHT); }
+          else Object.keys(LIGHT).forEach((k) => { if (k in lightWas && look[k] === LIGHT[k]) look[k] = lightWas[k]; });
+          look.lightRes = !look.lightRes;
+          return ok({ refresh: true });
+        }
         const toggles = { 'action:dynamicbg': 'dynamicBg', 'action:contrast': 'highContrast', 'action:motion': 'reduceMotion', 'action:swapab': 'swapAB' };
         if (Object.prototype.hasOwnProperty.call(toggles, id)) { const key = toggles[id]; look[key] = !look[key]; return ok({ refresh: true }); }
         if (id === 'action:menukey') {
@@ -336,6 +381,7 @@
         }
         if (id === 'action:add') return ok({ open: 'add', refresh: false });
         if (id === 'action:mouse') return ok({ open: 'mouse', refresh: false });
+        if (id === 'action:clock') return ok({ open: 'clock', refresh: false });
         if (id === 'action:restorehidden') return ok({ refresh: false, confirm: { title: 'Restore hidden items?', text: 'Show all hidden games and apps again.', yes: 'Restore', then: 'action:restorehidden-confirm' } });
         if (id === 'action:restorehidden-confirm') { tiles.forEach(t => { t.hidden = false; }); return ok({ message: 'Hidden items restored.' }); }
         if (id === 'action:scanfolder') return ok({ open: 'scanfolder', refresh: false });
@@ -371,6 +417,14 @@
           const values = Object.keys(MOUSE[key]);
           const i = values.indexOf(mouse[key]);
           mouse[key] = values[(i + (dir === 'back' ? values.length - 1 : 1)) % values.length];
+          return ok({});
+        }
+        if (id.startsWith('action:clock-')) {
+          const [key, dir] = id.slice('action:clock-'.length).split(':');
+          if (!CLOCK[key]) return ok({ message: 'Unknown setting.', refresh: false });
+          const values = Object.keys(CLOCK[key]);
+          const i = values.indexOf(String(clock[key]));
+          clock[key] = values[(i + (dir === 'back' ? values.length - 1 : 1)) % values.length];
           return ok({});
         }
         if (id === 'action:sgdb') return ok({ open: 'sgdb', refresh: false });
