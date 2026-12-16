@@ -194,6 +194,8 @@ The dependent release job verifies the checksum and publishes `obsidian-preview-
 
 Pre-merge CI is defined separately in `.github/workflows/validate-obsidian-pr.yml`. Its `Obsidian Windows Validation` job runs the Python and JavaScript suites on GitHub-hosted Windows against the PR merge ref. It has read-only repository permissions and skips packaging and publishing. [Validation](VALIDATION.md#pre-merge-windows-ci)
 
+In-app update confirmation uses one pending token paired with the immutable offer. Under the update lock, an identical feed refresh leaves the token valid, an offer or channel change clears it, and accepting consumes it before starting the worker. The worker re-reads the same channel and requires the confirmed offer to match before it downloads. The page sends the token through the existing confirmation action.
+
 ### Compatibility identifiers
 
 | Identifier | Reason retained |

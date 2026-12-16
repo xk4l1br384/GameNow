@@ -127,6 +127,11 @@ A check name and app source identify the result but do not secure the workflow d
 
 The validation workflow requests `contents: read`, disables checkout credential persistence and supplies no secrets to the tests. It uses the `pull_request` event and GitHub-hosted runners. Retain those limits for untrusted PR code.
 
+## In-app update confirmation
+
+- The updater suite covers an offer changing to a newer build, a replacement file for the same build, withdrawal, channel changes, an identical refresh and accepting the same confirmation twice. Downloads and process starts are mocked in the confirmation cases.
+- In the separately authorized disposable Windows lab below, open the confirmation, let a scheduled check pick up a new offer, and then accept the old dialog. Expect a prompt to check again and no download. Open the dialog again, verify its build and channel, then accept the fresh offer. Check Back before accepting to verify it still cancels the dialog.
+
 ## Live owner approval validation
 
 The prior interactive owner-approved merge and mobile test notification establish separate parts of the process. Permanent approval monitoring is owner-reported as configured. A test notification alone does not verify notification delivery and approval handling for a live PR.
