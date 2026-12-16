@@ -2,6 +2,14 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Light on resources (D-83)
+
+- On the TV with the controller: Settings, press Down to **Light on resources** (first under Appearance) and press A. The switch turns on and a short message shows. Without leaving Settings: the background is plain, the selected card has no glow (the outline is still clear), and moving between cards doesn't slide or zoom. Focus glow, Dynamic background, Reduce motion, Startup animation and Idle screen show the new values.
+- Leave GameNow idle until the screen dims: a dark screen with a clock, not artwork. Restart GameNow: no startup animation, and the switch is still on.
+- Set Focus glow to Soft by hand, then turn Light on resources off: Glow stays Soft, and the other four go back to what they were before.
+- Open the Control Centre with the switch on: no glow round its tiles and no sliding.
+- Optional, on the mini PC: compare GameNow's CPU and GPU in Task Manager on Home, with the switch on and off.
+
 ## Control Centre returns to GameNow without freezing (PR #61, build 39 freeze)
 
 - Open VacuumTube from the YouTube tile, in a window as on build 39. Open the Control Centre and choose **Back to GameNow**: GameNow comes forward on the YouTube tile and the controller moves around Home. Repeat five times, then the same with **Close VacuumTube** and **Force close**.

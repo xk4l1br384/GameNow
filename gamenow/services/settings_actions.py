@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import config, griddb, launcher, log, padmodes, stock, system, updater, win
+from .. import config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
 from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
@@ -262,6 +262,12 @@ class SettingsMixin:
                 self.settings[key] = not self.settings[key]
             self._save()
             return {}
+        if action == "lightres":
+            with self._state_lock:
+                message = lightres.toggle(self.settings)
+            self._save()
+            log.write(f"settings: light on resources {'on' if self.settings['light_resources'] else 'off'}")
+            return {"message": message}
         if action == "idle":
             self.settings["idle_screen"] = "dim" if self.settings["idle_screen"] == "screensaver" else "screensaver"
             self._save()
