@@ -70,16 +70,18 @@ class InputTraceMixin:
         if action == "inputtrace-arm":
             return self._inputtrace_arm()
         if action == "inputtrace-stop" or action.startswith("inputtrace-stop:"):
-            raw_reason = action.split(":", 1)[1] if ":" in action else "manual_stop"
+            rest = action.split(":", 1)[1] if ":" in action else ""
+            raw_reason, sep, raw_session = rest.partition(":")
             reason = raw_reason if raw_reason in _STOP_REASONS else "manual_stop"
-            saved, count, filename = self._inputtrace_flush(reason)
+            session_id = raw_session if sep else None
+            saved, count, filename = self._inputtrace_flush(reason, session_id=session_id)
             if count:
                 if not saved:
                     return {"message": f"Input trace could not be saved ({filename}).", "refresh": True}
                 if reason in ("manual_stop", "editable_ui"):
                     suffix = ", paused for text input" if reason == "editable_ui" else ""
                     return {"message": f"Input trace saved to {filename} ({count} events{suffix}).", "refresh": True}
-            return {"refresh": True}
+            return {"refresh": session_id is None}
         if action.startswith("inputtrace-web:"):
             now = time.monotonic()
             if not self._inputtrace_check_boundary(now):
@@ -130,8 +132,8 @@ class InputTraceMixin:
         if self._trace.record_poll(now, self._trace_poll_seq, xinput_samples, sdl_samples, merged, nav_cmd):
             self._inputtrace_flush("buffer_full")
 
-    def _inputtrace_flush(self, reason: str) -> tuple[bool, int, str]:
-        events = self._trace.stop(time.monotonic(), reason)
+    def _inputtrace_flush(self, reason: str, *, session_id: str | None = None) -> tuple[bool, int, str]:
+        events = self._trace.stop(time.monotonic(), reason, session_id=session_id)
         if not events:
             return False, 0, ""
         head = events[0]

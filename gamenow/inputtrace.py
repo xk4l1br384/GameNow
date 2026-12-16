@@ -549,10 +549,16 @@ class TraceRecorder:
             full = self._append_locked(clean)
             return True, full
 
-    def stop(self, now_mono: float, reason: str) -> list[dict]:
-        """Disarm capture and return the completed event list (including trace_end)."""
+    def stop(self, now_mono: float, reason: str, session_id: str | None = None) -> list[dict]:
+        """Disarm capture and return the completed event list (including trace_end).
+
+        When `session_id` is provided, stops only if that exact capture is still active,
+        so a delayed frontend stop cannot terminate a newer capture.
+        """
         with self._lock:
             if not self._active:
+                return []
+            if session_id is not None and session_id != self._session_id:
                 return []
             self._active = False
             duration_ms = round((now_mono - self._t0_mono) * 1000, 1)

@@ -233,10 +233,10 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   assert.equal(ptrEv.section_after, 'home');
   assert.equal(ptrEv.nav_changed, true);
 
-  // Focusing an editable input immediately stops capture with editable_ui.
+  // Focusing an editable input immediately stops capture with editable_ui bound to the session.
   sent.length = 0;
   docHandlers.focusin({ target: { tagName: 'INPUT', isContentEditable: false } });
-  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui:a1b2c3d4']);
 
   // Second capture on the same page still gets a fresh clock_align marker.
   sent.length = 0;
@@ -250,7 +250,7 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   sent.length = 0;
   docHandlers.click({ type: 'click', button: 0, target: { tagName: 'INPUT', isContentEditable: false } });
   await nextTask();
-  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui:b2c3d4e5']);
 
   // Controller input opening OSK stops capture cleanly without emitting web_pad.
   sent.length = 0;
@@ -262,7 +262,7 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
     else origHandle(cmd);
   };
   ctx.__onInput('y');
-  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui']);
+  assert.deepEqual(sent, ['action:inputtrace-stop:editable_ui:c3d4e5f6']);
 
   // Ctrl+Shift+F12 refuses to arm while OSK is open.
   sent.length = 0;
@@ -274,15 +274,38 @@ test('production app.js trace hooks stay silent when disarmed and emit valid eve
   ctx.modal = null;
   ctx.handle = origHandle;
 
-  // Window blur logs blur lifecycle event and asks backend to stop capture.
+  // Window blur logs blur lifecycle event and sends a session-bound stop, even if re-armed before the promise settles.
+  let releaseBlurEvent;
+  const origActivate = ctx.window.pywebview.api.activate;
+  ctx.window.pywebview.api.activate = (id) => {
+    sent.push(id);
+    if (id.startsWith('action:inputtrace-web:') && id.includes('"blur"')) {
+      return new Promise((resolve) => { releaseBlurEvent = resolve; });
+    }
+    return Promise.resolve({ refresh: false });
+  };
   ctx.__apply({ active: true, sessionId: 'd4e5f607', armedEpochMs: 1700000030000 });
   sent.length = 0;
   winHandlers.blur();
+  assert.equal(sent.length, 1);
+  assert.equal(JSON.parse(sent[0].replace(/^action:inputtrace-web:/, '')).event, 'blur');
+  // Re-arm a new capture before the earlier blur continuation runs.
+  ctx.__apply({ active: true, sessionId: 'e5f60718', armedEpochMs: 1700000040000 });
+  releaseBlurEvent({ refresh: false });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sent.at(-1), 'action:inputtrace-stop:blur:d4e5f607');
+
+  // Visibility hidden also binds its stop to the originating session.
+  ctx.window.pywebview.api.activate = origActivate;
+  sent.length = 0;
+  ctx.document.hidden = true;
+  docHandlers.visibilitychange();
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(sent.length, 2);
-  assert.equal(JSON.parse(sent[0].replace(/^action:inputtrace-web:/, '')).event, 'blur');
-  assert.equal(sent[1], 'action:inputtrace-stop:blur');
+  assert.equal(JSON.parse(sent[0].replace(/^action:inputtrace-web:/, '')).event, 'visibility_hidden');
+  assert.equal(sent[1], 'action:inputtrace-stop:visibility_hidden:e5f60718');
 });
 
 test('simulated mid-capture page reload emits a new page_id with clock_align and page_load', () => {

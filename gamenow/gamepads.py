@@ -186,16 +186,14 @@ class SdlPads:
                 pass
 
     def update(self, read_power: bool = False) -> list[Pad]:
-        """Read every non-Xbox gamepad (input thread only), with zero trace tuple allocations."""
-        pads, _ = self._poll(read_power, with_types=False)
-        return pads
+        """Read every non-Xbox gamepad (input thread only), with zero trace container allocations."""
+        return self._poll(read_power, with_types=False)
 
     def update_typed(self, read_power: bool = False) -> list[tuple[int, int, Pad]]:
         """Read every non-Xbox gamepad along with its slot and SDL_GamepadType enum."""
-        _, typed_pads = self._poll(read_power, with_types=True)
-        return typed_pads
+        return self._poll(read_power, with_types=True)
 
-    def _poll(self, read_power: bool, *, with_types: bool) -> tuple[list[Pad], list[tuple[int, int, Pad]]]:
+    def _poll(self, read_power: bool, *, with_types: bool) -> list:
         s = self._sdl
         s.SDL_UpdateGamepads()
         count = ctypes.c_int(0)
@@ -203,12 +201,11 @@ class SdlPads:
         ids = [ids_ptr[i] for i in range(count.value)] if ids_ptr else []
         if ids_ptr:
             s.SDL_free(ids_ptr)
-        wanted: list[tuple[int, int]] = []
-        for j in ids:
-            pad_type = int(s.SDL_GetGamepadTypeForID(j))
-            if pad_type not in (SDL_TYPE_XBOX360, SDL_TYPE_XBOXONE):
-                wanted.append((j, pad_type))
-        wanted_ids = {j for j, _ in wanted}
+        wanted: list[int] = [
+            j for j in ids
+            if j in self._open or int(s.SDL_GetGamepadTypeForID(j)) not in (SDL_TYPE_XBOX360, SDL_TYPE_XBOXONE)
+        ]
+        wanted_ids = set(wanted)
         for j in list(self._open):
             if j not in wanted_ids:
                 s.SDL_CloseGamepad(self._open.pop(j))
@@ -217,20 +214,23 @@ class SdlPads:
                 if meta is not None:
                     self._notify_lifecycle("sdl_close", meta[0], meta[1])
         pads: list[Pad] = []
-        typed_pads: list[tuple[int, int, Pad]] = []
+        typed_pads: list[tuple[int, int, Pad]] | None = [] if with_types else None
         power: dict[int, str] = {}
-        for slot, (j, pad_type) in enumerate(wanted):
+        for slot, j in enumerate(wanted):
             index = SDL_SLOT_BASE + slot
             gp = self._open.get(j)
             if gp is None:
                 gp = s.SDL_OpenGamepad(j)
                 if not gp:
                     continue
+                pad_type = int(s.SDL_GetGamepadTypeForID(j))
                 self._open[j] = gp
                 self._open_meta[j] = (index, pad_type)
                 self._notify_lifecycle("sdl_open", index, pad_type)
             else:
-                self._open_meta[j] = (index, pad_type)
+                old_index, pad_type = self._open_meta[j]
+                if old_index != index:
+                    self._open_meta[j] = (index, pad_type)
             if not s.SDL_GamepadConnected(gp):
                 continue
             pressed = [b for b in SDL_BUTTONS if s.SDL_GetGamepadButton(gp, b)]
@@ -240,7 +240,7 @@ class SdlPads:
                       trigger(s.SDL_GetGamepadAxis(gp, AXIS_LT)), trigger(s.SDL_GetGamepadAxis(gp, AXIS_RT)),
                       index)
             pads.append(pad)
-            if with_types:
+            if typed_pads is not None:
                 typed_pads.append((index, pad_type, pad))
             if j not in self._sampled:
                 self._sampled.add(j)
@@ -250,11 +250,11 @@ class SdlPads:
                 power[index] = battery_label(s.SDL_GetGamepadPowerInfo(gp, ctypes.byref(percent)), percent.value)
         with self._lock:
             self._pads = pads
-            if with_types:
+            if typed_pads is not None:
                 self._typed_pads = typed_pads
             if read_power:
                 self._power = power
-        return pads, typed_pads
+        return typed_pads if typed_pads is not None else pads
 
     def read_all(self) -> list[Pad]:
         with self._lock:

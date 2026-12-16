@@ -218,6 +218,48 @@ class SdlDetailedParityTests(unittest.TestCase):
         self.assertEqual(s_s2, [])
         self.assertEqual(lifecycle[-1], ("sdl_close", 4, 1))
 
+    def test_sdl_update_skips_typed_containers_on_disabled_path(self):
+        class FakeSdl:
+            def __init__(self):
+                self.ids = [77]
+                self.types = {77: 1}
+                for fn in ("SDL_SetHint", "SDL_Init", "SDL_GetError", "SDL_GetGamepads",
+                           "SDL_GetGamepadTypeForID", "SDL_OpenGamepad", "SDL_CloseGamepad",
+                           "SDL_GamepadConnected", "SDL_GetGamepadButton", "SDL_GetGamepadAxis",
+                           "SDL_GetGamepadPowerInfo", "SDL_UpdateGamepads", "SDL_free"):
+                    setattr(self, fn, mock.Mock(side_effect=getattr(self, "_" + fn)))
+
+            def _SDL_SetHint(self, *_): return True
+            def _SDL_Init(self, *_): return True
+            def _SDL_GetError(self): return b""
+            def _SDL_UpdateGamepads(self): pass
+            def _SDL_free(self, _): pass
+            def _SDL_GetGamepads(self, count_ptr):
+                count_ptr._obj.value = len(self.ids)
+                arr = (ctypes.c_uint32 * len(self.ids))(*self.ids)
+                return ctypes.cast(arr, ctypes.POINTER(ctypes.c_uint32))
+            def _SDL_GetGamepadTypeForID(self, j): return self.types[j]
+            def _SDL_OpenGamepad(self, j): return 9000 + j
+            def _SDL_CloseGamepad(self, _): pass
+            def _SDL_GamepadConnected(self, _): return True
+            def _SDL_GetGamepadButton(self, *_): return False
+            def _SDL_GetGamepadAxis(self, *_): return 0
+            def _SDL_GetGamepadPowerInfo(self, *_): return gamepads.POWER_NO_BATTERY
+
+        fake_sdl = FakeSdl()
+        sdl_pads = gamepads.SdlPads(fake_sdl)
+        pads1 = sdl_pads.update()
+        self.assertEqual(len(pads1), 1)
+        self.assertEqual(sdl_pads._typed_pads, [])
+        meta_first = sdl_pads._open_meta[77]
+        fake_sdl.SDL_GetGamepadTypeForID.reset_mock()
+
+        pads2 = sdl_pads.update()
+        self.assertEqual(len(pads2), 1)
+        self.assertEqual(sdl_pads._typed_pads, [])
+        self.assertIs(sdl_pads._open_meta[77], meta_first)
+        fake_sdl.SDL_GetGamepadTypeForID.assert_not_called()
+
     def test_controllers_read_uses_lean_path_without_read_detailed(self):
         xinput = mock.Mock(available=True, guide=True)
         xinput.read_all.return_value = [Pad(BUTTON["a"], 0.0, 0.0, index=0)]
@@ -385,6 +427,55 @@ class ApiInputTraceIntegrationTests(unittest.TestCase):
         self.assertEqual(len(set(sids)), 3)
         for sid in sids:
             self.assertTrue(any(sid in f.name for f in files))
+
+    def test_delayed_frontend_stop_cannot_cancel_newer_capture(self):
+        with mock.patch.object(inputtrace, "enabled", return_value=True):
+            api = Api(config_path=self.cfg_path, start_threads=False)
+        api._run_js = lambda *_: None
+        api._gamenow_in_front = lambda: True
+
+        # Arm capture A, stop it manually, then arm capture B.
+        api.activate("action:inputtrace-arm")
+        sid_a = api._trace.session_id
+        api.activate("action:inputtrace-toggle")
+        self.assertFalse(api._trace.active)
+        files_after_a = sorted(api.data_dir.glob(inputtrace.OUTPUT_GLOB))
+        self.assertEqual(len(files_after_a), 1)
+
+        api.activate("action:inputtrace-arm")
+        sid_b = api._trace.session_id
+        self.assertNotEqual(sid_a, sid_b)
+
+        # Delayed frontend stops from capture A (or malformed empty session) must not stop capture B.
+        for stale in (
+            f"action:inputtrace-stop:blur:{sid_a}",
+            f"action:inputtrace-stop:visibility_hidden:{sid_a}",
+            f"action:inputtrace-stop:editable_ui:{sid_a}",
+            "action:inputtrace-stop:blur:",
+        ):
+            res = api.activate(stale)
+            self.assertEqual(res, {"refresh": False})
+            self.assertTrue(api._trace.active)
+            self.assertEqual(api._trace.session_id, sid_b)
+            self.assertEqual(sorted(api.data_dir.glob(inputtrace.OUTPUT_GLOB)), files_after_a)
+
+        # Capture B's own session-bound stop flushes capture B cleanly with the requested reason.
+        api.activate(f"action:inputtrace-stop:blur:{sid_b}")
+        self.assertFalse(api._trace.active)
+        files_after_b = sorted(api.data_dir.glob(inputtrace.OUTPUT_GLOB))
+        self.assertEqual(len(files_after_b), 2)
+        rows_b = [json.loads(line) for line in (api.data_dir / api._trace_last_file).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows_b[0]["session_id"], sid_b)
+        self.assertEqual(rows_b[-1]["reason"], "blur")
+
+        # Direct backend manual/shutdown stops without a session ID remain unconditional.
+        api.activate("action:inputtrace-arm")
+        sid_c = api._trace.session_id
+        api._inputtrace_flush("shutdown")
+        self.assertFalse(api._trace.active)
+        rows_c = [json.loads(line) for line in (api.data_dir / api._trace_last_file).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows_c[0]["session_id"], sid_c)
+        self.assertEqual(rows_c[-1]["reason"], "shutdown")
 
     def test_failed_write_reports_failure_not_saved(self):
         with mock.patch.object(inputtrace, "enabled", return_value=True):

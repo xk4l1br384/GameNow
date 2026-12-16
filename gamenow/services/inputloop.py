@@ -20,6 +20,9 @@ from .common import (
 )
 
 
+_EMPTY_SAMPLES: tuple = ()
+
+
 class InputMixin:
     """The controller loop: navigation, controller modes and recording menu buttons."""
 
@@ -82,11 +85,14 @@ class InputMixin:
                 log.arm_hang_dump()
             frame_veto = False   # a foreground rejected this frame blocks page input for the frame
             tracing = self._trace.active
-            if tracing and hasattr(controller, "read_detailed"):
-                pad, x_samples, sdl_samples = controller.read_detailed()
+            if tracing:
+                if hasattr(controller, "read_detailed"):
+                    pad, x_samples, sdl_samples = controller.read_detailed()
+                else:
+                    pad = controller.read()
+                    x_samples = sdl_samples = _EMPTY_SAMPLES
             else:
                 pad = controller.read()
-                x_samples, sdl_samples = [], []
             if pad is not None and self.settings["swap_ab"]:
                 pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
             buttons = pad.buttons if pad is not None else 0

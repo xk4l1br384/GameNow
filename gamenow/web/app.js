@@ -311,9 +311,10 @@
   }
   function stopTraceForEditable() {
     if (!traceCfg || !traceCfg.active) return;
+    const sid = traceCfg.sessionId;
     traceCfg = null;
     if (window.pywebview && bridge().activate) {
-      bridge().activate('action:inputtrace-stop:editable_ui').catch(() => {});
+      bridge().activate(`action:inputtrace-stop:editable_ui:${sid}`).catch(() => {});
     }
   }
   function sendTraceEvent(ev) {
@@ -855,17 +856,19 @@
   }
   window.addEventListener('blur', () => {
     if (!TR || !traceCfg || !traceCfg.active) return;
-    const ev = TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'blur', st.section);
+    const cfg = traceCfg;
+    const ev = TR.makeLifecycleEvent(cfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'blur', st.section);
     const sent = sendTraceEvent(ev);
     traceCfg = null;
-    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate('action:inputtrace-stop:blur').catch(() => {}));
+    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate(`action:inputtrace-stop:blur:${cfg.sessionId}`).catch(() => {}));
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden || !TR || !traceCfg || !traceCfg.active) return;
-    const ev = TR.makeLifecycleEvent(traceCfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'visibility_hidden', st.section);
+    const cfg = traceCfg;
+    const ev = TR.makeLifecycleEvent(cfg, PAGE_TRACE_ID, performance.now(), Date.now(), 'visibility_hidden', st.section);
     const sent = sendTraceEvent(ev);
     traceCfg = null;
-    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate('action:inputtrace-stop:visibility_hidden').catch(() => {}));
+    if (window.pywebview && bridge().activate) sent.finally(() => bridge().activate(`action:inputtrace-stop:visibility_hidden:${cfg.sessionId}`).catch(() => {}));
   });
   for (const lc of ['popstate', 'pagehide', 'beforeunload']) {
     window.addEventListener(lc, () => {
