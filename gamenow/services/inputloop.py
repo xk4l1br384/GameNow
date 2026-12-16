@@ -38,6 +38,7 @@ class InputMixin:
         mapper_mode = padmodes.OFF
         mapper_prefs = None
         nav = navinput.NavInput(self.settings["menu_buttons"])
+        stick_out = navinput.StickSender()   # the analog stick for a page layout (D-85)
         presence = navinput.PadPresence()
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
@@ -95,6 +96,8 @@ class InputMixin:
                 self._run_js(f"window.gn && window.gn.padPresence({json.dumps(change == 'lost')})")
             # Always fed, so button state stays in step while hidden or in the menu.
             nav.combo = combo
+            layout_input = bool(getattr(self, "_layout_input", False))
+            nav.analog = layout_input
             nav_input = nav.step(pad, now)
 
             if self.menu_open:
@@ -235,10 +238,17 @@ class InputMixin:
                 self._capture_step(buttons, now)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
-            if nav_input == "start":
+            if nav_input == "start" and not layout_input:
                 self._open_menu()            # quick settings over GameNow itself
             elif nav_input:
-                self._emit(nav_input)
+                self._emit(nav_input)        # a page layout (Orbit) opens its own dial on Start
+            if layout_input:
+                vec = navinput.analog_stick(pad.lx, pad.ly) if pad is not None else (0.0, 0.0)
+                send = stick_out.step(vec, now)
+                if send is not None:
+                    self._run_js(f"window.gn && window.gn.stick && window.gn.stick({send[0]}, {send[1]})")
+            elif stick_out.last != (0.0, 0.0):
+                stick_out.reset()
             time.sleep(INPUT_LOOP_FAST)
         log.disarm_hang_dump()   # shutting down: a slow exit is not a freeze
         if mapper is not None:

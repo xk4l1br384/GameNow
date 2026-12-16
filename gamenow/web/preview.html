@@ -29,6 +29,8 @@
       <span class="np" id="hudPod" hidden></span><span id="hudPads"></span><span id="hudNet"></span><span id="hudClock" class="clock"><span class="clock-date"></span><span class="clock-time"></span></span>
     </div>
   </header>
+  <!-- A Home layout other than Classic draws here (layouts.js, D-85). -->
+  <div class="layout-host hidden" id="layoutHost"></div>
   <main class="stage" id="stage">
     <section class="hero" id="hero">
       <div class="hero-body">
@@ -124,6 +126,7 @@
   <script src="pick.js"></script>
   <script src="escape.js"></script>
   <script src="youtube.js"></script>
+  <script src="layouts.js"></script>
   <script src="app.js"></script>
   <script>document.addEventListener("keydown", e => { if(e.key==="F2"){e.preventDefault();window.ov.open();} });</script>
 </body>

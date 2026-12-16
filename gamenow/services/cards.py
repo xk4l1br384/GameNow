@@ -7,6 +7,7 @@ from .. import (
     config,
     griddb,
     launcher,
+    layouts,
     padmodes,
     sections,
 )
@@ -107,6 +108,13 @@ class CardsMixin:
                             "animation, the artwork screensaver (Dim is used instead) and the focus "
                             "glow. Turn it off to put them back as they were.",
              "color": "#43a047"},
+            {"id": "action:layout", "kind": "action", "name": "Layout",
+             "subtitle": layouts.label(self.settings.get("layout")), "kicker": "Setting",
+             "glyph": "\u25CE",
+             "description": "How Home looks. Classic is the tabs and rows you know. Orbit puts "
+                            "every game on one round field: move the lens with the left stick, "
+                            "and press Start for the menu dial. Press A for the next layout.",
+             "color": "#b388ff"},
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},

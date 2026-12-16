@@ -42,6 +42,9 @@ class NavInput:
         self._stick_next = 0.0
         self._trigger: str | None = None
         self._trigger_next = 0.0
+        # A page layout that reads the left stick itself (Orbit's lens, D-85) sets this, and
+        # the stick then stops stepping the focus. The D-pad still steps.
+        self.analog = False
 
     def step(self, pad: win.Pad | None, now: float) -> str | None:
         if pad is None:
@@ -60,6 +63,9 @@ class NavInput:
         for key, name in BUTTONS:
             if fire & win.BUTTON[key]:
                 return name
+        if self.analog:
+            self._stick = None
+            return self._trigger_step(pad, now)
         return self._trigger_step(pad, now) or self._stick_step(pad, now)
 
     def _trigger_step(self, pad: win.Pad, now: float) -> str | None:
@@ -97,6 +103,46 @@ class NavInput:
             self._stick_next = now + REPEAT_EVERY
             return direction
         return None
+
+
+STICK_DEADZONE = 0.2          # radial; the rest of the travel is rescaled to 0..1
+STICK_SEND_EVERY = 0.033      # while the stick moves
+STICK_KEEPALIVE = 0.15        # while it is held still off centre
+
+
+def analog_stick(lx: float, ly: float, deadzone: float = STICK_DEADZONE) -> tuple[float, float]:
+    """The left stick as a page vector: x right, y DOWN (screen space), length 0..1, with a
+    radial dead zone so a resting thumb sends nothing."""
+    mag = (lx * lx + ly * ly) ** 0.5
+    if mag <= deadzone:
+        return 0.0, 0.0
+    scale = min(1.0, (mag - deadzone) / (1.0 - deadzone)) / mag
+    return round(lx * scale, 3), round(-ly * scale, 3)
+
+
+class StickSender:
+    """Decides when to pass the analog stick to the page: soon after it moves, now and then
+    while it is held, and once when it comes back to centre. Pure, so it is tested anywhere."""
+
+    def __init__(self) -> None:
+        self.last: tuple[float, float] = (0.0, 0.0)
+        self.sent_at = 0.0
+
+    def step(self, vec: tuple[float, float], now: float) -> tuple[float, float] | None:
+        if vec == (0.0, 0.0):
+            if self.last == (0.0, 0.0):
+                return None
+            self.last, self.sent_at = vec, now
+            return vec
+        moved = abs(vec[0] - self.last[0]) + abs(vec[1] - self.last[1]) > 0.02
+        due = now - self.sent_at >= (STICK_SEND_EVERY if moved else STICK_KEEPALIVE)
+        if not due:
+            return None
+        self.last, self.sent_at = vec, now
+        return vec
+
+    def reset(self) -> None:
+        self.__init__()
 
 
 class PadPresence:
