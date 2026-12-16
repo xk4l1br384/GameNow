@@ -52,6 +52,8 @@ function buildAppHarness(activateImpl, initialData) {
 
   const ctx = {
     YOUTUBE: YT,
+    TR: null,
+    traceCfg: null,
     modal: null,
     coveredName: null,
     splashName: null,
@@ -61,6 +63,7 @@ function buildAppHarness(activateImpl, initialData) {
     wake: () => false,
     sound: () => {},
     form: () => null,
+    window: { addEventListener: () => {} },
     document: {
       addEventListener: (type, fn) => {
         (listeners[type] ||= []).push(fn);

@@ -81,6 +81,7 @@ class LibraryMixin:
             "idleScreen": self.settings["idle_screen"],
             "ambient": self._ambient_slides() if self.settings["idle_screen"] == "screensaver" else [],
             "menuLabel": f"{padmodes.combo_label(self.settings['menu_buttons'])}: quick menu",
+            "inputTrace": self._inputtrace_state(),
         }
 
     @staticmethod

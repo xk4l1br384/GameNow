@@ -46,6 +46,7 @@ Supervisor, safe mode, production update and rollback implementations remain in 
 | SessionMixin | `session.py` | `activate()`, launching, launch splash, website windows, hide/restore |
 | SettingsMixin | `settings_actions.py` | `_run_action` for `action:*` ids, startup/shell entries, updates, safe-mode actions |
 | InputMixin | `inputloop.py` | The controller loop (see below) |
+| InputTraceMixin | `inputtrace_svc.py` | Opt-in, manually armed foreground-only input diagnostic trace (`GAMENOW_INPUT_TRACE=1` / `--input-trace`) |
 | QuickMenuMixin | `quickmenu.py` | Quick menu items and actions, display/sound hardware, switcher, media keys |
 | PodcastMixin | `podcastsvc.py` | Podcast subscriptions (OPML import), feed/artwork refresh thread, playback session, Prism podcast controls |
 | PlexMixin | `plexsvc.py` | Plex link (PIN), Continue Watching / Watchlist / Recently Added, web-player sign-in |
@@ -102,7 +103,9 @@ Plex has a generation counter (`_plex_gen`) plus `_plex_lock` and `_plex_refresh
    - otherwise `navinput.NavInput` → `window.gn.onInput`.
 4. The quick menu combo (default View+LB+RB, `settings.menu_buttons`) works everywhere.
 
-Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested in isolation.
+Pure logic lives in `navinput.py`, `padmodes.py`, `inputtrace.py`, `web/nav.js` and `web/inputtrace.js`, and is tested in isolation.
+
+**Opt-in input diagnostic (`inputtrace.py`, `services/inputtrace_svc.py`, `web/inputtrace.js`).** Inactive unless `GAMENOW_INPUT_TRACE=1` or `--input-trace` is set (`win.child_env` strips the env var from launched games). When opted in, capture must still be armed manually (Settings → **Input diagnostic trace** or `Ctrl+Shift+F12`), enforces a shared server-side foreground and timeout boundary on every backend and frontend writer, stops cleanly at editable/OSK boundaries (`editable_ui`), runs for at most 60 s or 500 events, and flushes atomically via `safeio` to a unique session-named file `input-trace-<UTC>-<session_id>.jsonl` in `data_dir` (reporting write failures honestly rather than claiming a save). `Controllers.read()` keeps its allocation-free hot path when tracing is off; only armed captures call `read_detailed()` / `update_typed()` to record pre-merge XInput/SDL source changes (nav buttons and thresholded stick/triggers only, plus SDL open/first-sample/close type enums in the existing poller) and emitted `NavInput` commands. Frontend logs an anonymous `page_id` + clock-alignment marker per capture and reload, strictly allowlisted non-character navigation keys, single-counted pointer actions with fixed structural labels (e.g. `rail:home`, never coordinates or text), controller arrivals, and page lifecycle events. `PageApi` / `MenuApi` allow-lists are unchanged (web trace events flow through `activate("action:inputtrace-*")`).
 
 ## Front end (GameNow Obsidian)
 

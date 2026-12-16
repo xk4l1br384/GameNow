@@ -286,6 +286,7 @@ class CardsMixin:
             {"id": "action:exit", "kind": "action", "name": "Exit GameNow",
              "subtitle": "Close the launcher", "kicker": "Setting", "glyph": "X",
              "description": "Closes GameNow.", "color": "#ff4d6d"},
+            *(c for c in (self._inputtrace_card(),) if c),
         ]
 
     def _youtube_card_subtitle(self) -> str:

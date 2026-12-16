@@ -121,23 +121,27 @@ class SdlPads:
     """Non-Xbox gamepads through SDL3. Create and update() on one thread (the input loop);
     read_all() and battery() only return what that thread last read."""
 
-    def __init__(self, dll) -> None:
+    def __init__(self, dll, on_lifecycle=None) -> None:
         self._sdl = dll
         self._open: dict[int, int] = {}      # joystick id -> SDL_Gamepad*
+        self._open_meta: dict[int, tuple[int, int]] = {}  # joystick id -> (slot, sdl_type)
+        self._sampled: set[int] = set()      # joystick ids that have produced at least one sample
+        self._on_lifecycle = on_lifecycle
         self._pads: list[Pad] = []
+        self._typed_pads: list[tuple[int, int, Pad]] = []
         self._power: dict[int, str] = {}
         self._lock = threading.Lock()
         self._setup()
 
     @classmethod
-    def load(cls) -> "SdlPads | None":
+    def load(cls, on_lifecycle=None) -> "SdlPads | None":
         if not win.IS_WINDOWS:
             return None
         path = sdl_path()
         if path is None:
             return None
         try:
-            pads = cls(ctypes.CDLL(str(path)))
+            pads = cls(ctypes.CDLL(str(path)), on_lifecycle=on_lifecycle)
         except (OSError, AttributeError, RuntimeError) as exc:
             log.write(f"controller: SDL3 not used ({exc}); XInput only")
             return None
@@ -173,8 +177,23 @@ class SdlPads:
         s.SDL_UpdateGamepads.argtypes = []
         s.SDL_free.argtypes = [ctypes.c_void_p]
 
+    def _notify_lifecycle(self, event: str, slot: int, pad_type: int) -> None:
+        cb = self._on_lifecycle
+        if cb is not None:
+            try:
+                cb(event, slot, pad_type)
+            except Exception:
+                pass
+
     def update(self, read_power: bool = False) -> list[Pad]:
-        """Read every non-Xbox gamepad (input thread only)."""
+        """Read every non-Xbox gamepad (input thread only), with zero trace container allocations."""
+        return self._poll(read_power, with_types=False)
+
+    def update_typed(self, read_power: bool = False) -> list[tuple[int, int, Pad]]:
+        """Read every non-Xbox gamepad along with its slot and SDL_GamepadType enum."""
+        return self._poll(read_power, with_types=True)
+
+    def _poll(self, read_power: bool, *, with_types: bool) -> list:
         s = self._sdl
         s.SDL_UpdateGamepads()
         count = ctypes.c_int(0)
@@ -182,35 +201,60 @@ class SdlPads:
         ids = [ids_ptr[i] for i in range(count.value)] if ids_ptr else []
         if ids_ptr:
             s.SDL_free(ids_ptr)
-        wanted = [j for j in ids if s.SDL_GetGamepadTypeForID(j) not in (SDL_TYPE_XBOX360, SDL_TYPE_XBOXONE)]
+        wanted: list[int] = [
+            j for j in ids
+            if j in self._open or int(s.SDL_GetGamepadTypeForID(j)) not in (SDL_TYPE_XBOX360, SDL_TYPE_XBOXONE)
+        ]
+        wanted_ids = set(wanted)
         for j in list(self._open):
-            if j not in wanted:
+            if j not in wanted_ids:
                 s.SDL_CloseGamepad(self._open.pop(j))
-        pads, power = [], {}
+                meta = self._open_meta.pop(j, None)
+                self._sampled.discard(j)
+                if meta is not None:
+                    self._notify_lifecycle("sdl_close", meta[0], meta[1])
+        pads: list[Pad] = []
+        typed_pads: list[tuple[int, int, Pad]] | None = [] if with_types else None
+        power: dict[int, str] = {}
         for slot, j in enumerate(wanted):
+            index = SDL_SLOT_BASE + slot
             gp = self._open.get(j)
             if gp is None:
                 gp = s.SDL_OpenGamepad(j)
                 if not gp:
                     continue
+                pad_type = int(s.SDL_GetGamepadTypeForID(j))
                 self._open[j] = gp
+                self._open_meta[j] = (index, pad_type)
+                self._notify_lifecycle("sdl_open", index, pad_type)
+            else:
+                old_index, pad_type = self._open_meta[j]
+                if old_index != index:
+                    self._open_meta[j] = (index, pad_type)
             if not s.SDL_GamepadConnected(gp):
                 continue
             pressed = [b for b in SDL_BUTTONS if s.SDL_GetGamepadButton(gp, b)]
-            index = SDL_SLOT_BASE + slot
-            pads.append(Pad(to_xinput_buttons(pressed),
-                            axis(s.SDL_GetGamepadAxis(gp, AXIS_LEFTX)), axis(s.SDL_GetGamepadAxis(gp, AXIS_LEFTY), flip=True),
-                            axis(s.SDL_GetGamepadAxis(gp, AXIS_RIGHTX)), axis(s.SDL_GetGamepadAxis(gp, AXIS_RIGHTY), flip=True),
-                            trigger(s.SDL_GetGamepadAxis(gp, AXIS_LT)), trigger(s.SDL_GetGamepadAxis(gp, AXIS_RT)),
-                            index))
+            pad = Pad(to_xinput_buttons(pressed),
+                      axis(s.SDL_GetGamepadAxis(gp, AXIS_LEFTX)), axis(s.SDL_GetGamepadAxis(gp, AXIS_LEFTY), flip=True),
+                      axis(s.SDL_GetGamepadAxis(gp, AXIS_RIGHTX)), axis(s.SDL_GetGamepadAxis(gp, AXIS_RIGHTY), flip=True),
+                      trigger(s.SDL_GetGamepadAxis(gp, AXIS_LT)), trigger(s.SDL_GetGamepadAxis(gp, AXIS_RT)),
+                      index)
+            pads.append(pad)
+            if typed_pads is not None:
+                typed_pads.append((index, pad_type, pad))
+            if j not in self._sampled:
+                self._sampled.add(j)
+                self._notify_lifecycle("sdl_first_sample", index, pad_type)
             if read_power:
                 percent = ctypes.c_int(-1)
                 power[index] = battery_label(s.SDL_GetGamepadPowerInfo(gp, ctypes.byref(percent)), percent.value)
         with self._lock:
             self._pads = pads
+            if typed_pads is not None:
+                self._typed_pads = typed_pads
             if read_power:
                 self._power = power
-        return pads
+        return typed_pads if typed_pads is not None else pads
 
     def read_all(self) -> list[Pad]:
         with self._lock:
@@ -235,8 +279,8 @@ class Controllers:
         self.connected = 0          # pads seen by the last read()
 
     @classmethod
-    def open(cls) -> "Controllers":
-        return cls(win.Controller(), SdlPads.load())
+    def open(cls, on_sdl_lifecycle=None) -> "Controllers":
+        return cls(win.Controller(), SdlPads.load(on_lifecycle=on_sdl_lifecycle))
 
     @property
     def available(self) -> bool:
@@ -246,8 +290,33 @@ class Controllers:
     def guide(self) -> bool:
         return self.xinput.guide or self.sdl is not None
 
+    def read_detailed(self) -> tuple[Pad | None, list[tuple[int, Pad]], list[tuple[int, int, Pad]]]:
+        """All connected pads merged, plus pre-merge XInput and typed SDL samples."""
+        x_pads = self.xinput.read_all() if self.xinput.available else []
+        x_samples = [(p.index, p) for p in x_pads]
+        sdl_samples: list[tuple[int, int, Pad]] = []
+        pads = list(x_pads)
+        if self.sdl is not None:
+            now = self._clock()
+            read_power = now >= self._next_power
+            if read_power:
+                self._next_power = now + self.POWER_EVERY
+            try:
+                if hasattr(self.sdl, "update_typed"):
+                    sdl_samples = self.sdl.update_typed(read_power)
+                    pads += [p for _, _, p in sdl_samples]
+                else:
+                    s_pads = self.sdl.update(read_power)
+                    sdl_samples = [(p.index, 0, p) for p in s_pads]
+                    pads += s_pads
+            except Exception as exc:   # noqa: BLE001 (never let SDL take the controller away)
+                log.write(f"controller: SDL3 stopped working ({exc}); XInput only")
+                self.sdl = None
+        self.connected = len(pads)
+        return merge(pads), x_samples, sdl_samples
+
     def read(self) -> Pad | None:
-        """All connected pads merged (call from the input loop: it also updates SDL)."""
+        """All connected pads merged (normal hot path: no per-source diagnostic lists)."""
         pads = self.xinput.read_all() if self.xinput.available else []
         if self.sdl is not None:
             now = self._clock()

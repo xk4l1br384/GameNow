@@ -20,11 +20,14 @@ from .common import (
 )
 
 
+_EMPTY_SAMPLES: tuple = ()
+
+
 class InputMixin:
     """The controller loop: navigation, controller modes and recording menu buttons."""
 
     def _input_loop(self) -> None:
-        controller = gamepads.Controllers.open()   # XInput, plus SDL3 for other pads
+        controller = gamepads.Controllers.open(on_sdl_lifecycle=self._inputtrace_on_sdl)   # XInput, plus SDL3 for other pads
         self.controller = controller
         log.write(f"controller: XInput {'found' if controller.xinput.available else 'missing'}, "
                   f"SDL3 {'on' if controller.sdl is not None else 'off'}, "
@@ -81,7 +84,15 @@ class InputMixin:
                 next_arm = now + 1.0
                 log.arm_hang_dump()
             frame_veto = False   # a foreground rejected this frame blocks page input for the frame
-            pad = controller.read()
+            tracing = self._trace.active
+            if tracing:
+                if hasattr(controller, "read_detailed"):
+                    pad, x_samples, sdl_samples = controller.read_detailed()
+                else:
+                    pad = controller.read()
+                    x_samples = sdl_samples = _EMPTY_SAMPLES
+            else:
+                pad = controller.read()
             if pad is not None and self.settings["swap_ab"]:
                 pad = pad._replace(buttons=navinput.swap_ab(pad.buttons))
             buttons = pad.buttons if pad is not None else 0
@@ -99,6 +110,8 @@ class InputMixin:
             layout_input = bool(getattr(self, "_layout_input", False))
             nav.analog = layout_input
             nav_input = nav.step(pad, now)
+            if tracing:
+                self._inputtrace_on_poll(now, x_samples, sdl_samples, pad, nav_input)
 
             if self.menu_open:
                 was_hidden = True
