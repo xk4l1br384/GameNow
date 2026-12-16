@@ -960,3 +960,13 @@ body[data-motion="reduce"] .np-badge i, body[data-motion="reduce"] .np-eq i { an
 .status .np .np-state { font-size: var(--fs-meta); color: var(--muted); }
 .status .np .np-eq { display: inline-flex; align-items: flex-end; gap: 2px; }
 body[data-contrast="high"] .status .np { border: 2px solid #fff; background: #000; }
+
+/* Home layouts (D-85, layouts.js): a page layout draws on its own layer over Classic, which
+   keeps its state underneath but stops painting while covered. Toasts, dialogs, the launch
+   screen and the Control Centre stay above it. */
+.layout-host { position: fixed; inset: 0; z-index: 6; overflow: hidden; background: var(--bg); }
+.layout-host.hidden { display: none; }
+body[data-layout]:not([data-layout="classic"]) #stage,
+body[data-layout]:not([data-layout="classic"]) .topbar,
+body[data-layout]:not([data-layout="classic"]) .hintbar,
+body[data-layout]:not([data-layout="classic"]) #bg { visibility: hidden; }

@@ -178,7 +178,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -304,9 +304,13 @@
     if (wake() || !data) return;
     if (splashName) return;   // Python handles B while launching
     if (modal) {
+      if (name === 'start') return bridge().activate('action:controlcentre');
       sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
       return handleModal(name);
     }
+    // A Home layout other than Classic (D-85) takes input first while it is on screen.
+    if (typeof layoutShown !== 'undefined' && layoutShown && layoutShown.onInput(name)) return syncLayoutInput();
+    if (name === 'start') return bridge().activate('action:controlcentre');
     if (appMovePending && st.moving && (name === 'left' || name === 'right')) return;
     const before = JSON.stringify(st);
     const oldSection = st.section;
@@ -315,6 +319,12 @@
     const result = NAV.reduce(st, name, navCtx());
     st = result.state;
     if (switching && st.section !== oldSection) restoreSection();
+    // With a page layout on Home, Back from another section's tabs goes Home to it.
+    if (name === 'b' && oldSection !== 'home' && st.zone === 'rail' && typeof layoutFor === 'function' && layoutFor('home')) {
+      rememberSection();
+      st = { ...st, section: 'home', zone: 'row', stack: [] };
+      restoreSection();
+    }
     if (st.section === 'games' && !libraryGames.length && st.zone === 'row') st.zone = 'tools';
     if (name === 'a' && result.effects.length) sound('select');
     else if (name === 'b') sound('back');
@@ -706,6 +716,10 @@
       ev.preventDefault();
       return handle(ev.shiftKey ? 'lb' : 'rb');
     }
+    if (typeof layoutShown !== 'undefined' && layoutShown && !modal && (ev.key === 'm' || ev.key === 'M')) {
+      ev.preventDefault();
+      return handle('start');
+    }
     const name = KEY_MAP[ev.key];
     if (name) {
       ev.preventDefault();
@@ -792,6 +806,78 @@
     renderHero();
     renderRow();
     renderHint();
+    syncLayout();
+  }
+
+  // --- Home layouts (D-85, layouts.js) -----------------------------------------------------
+  // Classic is this file's own tabs and rows. Another layout draws on #layoutHost while the
+  // player is on a section it takes; the sections underneath keep their state.
+  let layoutShown = null;
+  let layoutInputOn = false;
+  const layoutMounted = new Set();
+  const LAYOUTS = window.GN_LAYOUTS;
+  function layoutFor(section) {
+    return LAYOUTS && data ? LAYOUTS.active(data.layout, section, Boolean(coveredName)) : null;
+  }
+  const layoutApi = {
+    data: () => data,
+    activate: (id, name) => runEffect({ type: 'activate', id, name }),
+    options: (it) => openOptions({ id: it.id, name: it.name, movable: false, removable: Boolean(it.canRemove) }),
+    search: () => openSearch(),
+    section: (id) => runEffect({ type: 'browse', section: id }),
+    controlCentre: () => bridge().activate('action:controlcentre'),
+    favourite: (id) => bridge().item_action(id, 'favorite').then((r) => { if (r && r.message) toast(r.message); return load(); }),
+    coverSample: (id) => bridge().activate(`action:cover-sample:${id}`).then((r) => (r && r.cover) || null).catch(() => null),
+    sound: (kind) => sound(kind),
+    toast: (text) => toast(text),
+    glyph: (button) => glyph(button),
+    badge: (button) => glyph(badgeKey(button)),
+    // Plain text for a button, for layouts that draw their own glyph (start is the menu button;
+    // ls is the left stick). Follows the controller family and Swap A and B like glyph() does.
+    label: (button) => {
+      if (button === 'ls') return 'LS';
+      const set = GLYPHS[(data && data.padStyle) || 'xbox'] || GLYPHS.xbox;
+      const k = button === 'start' ? 'menu' : badgeKey(button);
+      return set[k] || String(button).toUpperCase();
+    },
+    playTime: (seconds) => playTime(seconds),
+    setInputMode: () => syncLayoutInput(),
+    esc,
+  };
+  function syncLayout() {
+    const def = layoutFor(st.section);
+    const host = $('layoutHost');
+    if (layoutShown && layoutShown !== def) {
+      try { layoutShown.hide(); } catch (e) { /* a layout must never break Classic */ }
+    }
+    layoutShown = def;
+    document.body.dataset.layout = def ? def.id : 'classic';
+    if (host) host.classList.toggle('hidden', !def);
+    if (def && host) {
+      try {
+        if (!layoutMounted.has(def.id)) { layoutMounted.add(def.id); def.mount(host, layoutApi); }
+        def.show(data);
+      } catch (e) {
+        console.error(e);
+        layoutShown = null;
+        host.classList.add('hidden');
+        document.body.dataset.layout = 'classic';
+      }
+    }
+    syncLayoutInput();
+  }
+  // Ask Python for the analog stick and Start only while a layout that wants them is in front.
+  function syncLayoutInput() {
+    const overlaid = Boolean(modal || splashName || coveredName || (window.ov && window.ov.isOpen && window.ov.isOpen()));
+    const want = LAYOUTS ? LAYOUTS.wantsInput(layoutShown, overlaid) : false;
+    if (want === layoutInputOn) return;
+    layoutInputOn = want;
+    try { bridge().activate(`action:layout-input:${want ? 'on' : 'off'}`); } catch (e) { /* bridge not ready */ }
+  }
+  setInterval(syncLayoutInput, 250);
+  function layoutStick(x, y) {
+    if (!layoutShown || modal || splashName || coveredName || typeof layoutShown.onStick !== 'function') return;
+    layoutShown.onStick(Number(x) || 0, Number(y) || 0);
   }
 
   // Section tabs across the top, between the LB and RB glyphs that switch them. The current
@@ -1656,6 +1742,9 @@
     }
     return load().then(() => {
       if (!data || modal) return;
+      if (typeof layoutShown !== 'undefined' && layoutShown && typeof layoutShown.restored === 'function') {
+        try { layoutShown.restored(id); return; } catch (e) { /* fall back to Classic's focus */ }
+      }
       st = focusItem(id);
       render();
     });
@@ -3452,6 +3541,7 @@
     launchFailed,
     youtubeSetup: openYoutubeSetup,
     restored,
+    stick: layoutStick,
     plexLinked,
     remoteText,
     remoteLaunch,

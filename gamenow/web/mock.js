@@ -60,6 +60,9 @@
     dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
     highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
   look.lightRes = false;
+  // Home layout (D-85): ?layout=orbit opens the preview on Orbit.
+  look.layout = ['classic', 'orbit', 'spines'].includes(query.get('layout')) ? query.get('layout') : 'classic';
+  const LAYOUT_LABELS = { classic: 'Classic', orbit: 'Orbit', spines: 'Spines' };
   let lightWas = {};
   const clock = { format: ['12', '24'].includes(query.get('hours')) ? query.get('hours') : 'auto',
     date: ['day', 'date'].includes(query.get('date')) ? query.get('date') : 'off',
@@ -187,6 +190,7 @@
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
     const lookRows = [
+      ['layout', 'Layout', LAYOUT_LABELS[look.layout], 'How Home looks: Classic tabs and rows, Orbit or Spines.'],
       ['lightres', 'Light on resources', onoff(look.lightRes), 'Turns off the heavier effects together.', look.lightRes],
       ['theme', 'Theme', themeLabels.get(look.theme), 'Preview and choose a theme.'],
       ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
@@ -211,6 +215,7 @@
       ...look,
       clock: { ...clock },
       preview: true,
+      running: query.get('running') ? (items.games[0] || {}).id || null : null,
       build: { dev: false, number: 142, commit: 'b2d7d26', time: '2026-12-12T15:40:00Z' },
       recall: true,
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
@@ -309,6 +314,10 @@
         if (id === 'action:glow') { look.glow = cycle(["balanced","soft","vivid","off"], look.glow); return ok({ refresh: true }); }
         if (id === 'action:bgintensity') { look.bgIntensity = cycle(["normal","subtle","vivid"], look.bgIntensity); return ok({ refresh: true }); }
         if (id === 'action:artfit') { look.artFit = cycle(["fill","fit"], look.artFit); return ok({ refresh: true }); }
+        if (id === 'action:layout') { look.layout = cycle(['classic', 'orbit', 'spines'], look.layout); return ok({ message: 'Layout: ' + LAYOUT_LABELS[look.layout] }); }
+        if (id.startsWith('action:layout-input:')) return ok({ refresh: false });
+        if (id.startsWith('action:cover-sample:')) return ok({ refresh: false, cover: null });   // preview art is already a data URI
+        if (id === 'action:controlcentre') { if (window.ov) window.ov.open(); return ok({ refresh: false }); }
         if (id === 'action:theme') return ok({ open: 'theme', refresh: false,
           themes: Array.from(themeLabels, ([id, label]) => ({ id, label })) });
         if (id.startsWith('action:theme-apply:')) {

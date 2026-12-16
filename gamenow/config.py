@@ -183,6 +183,8 @@ DEFAULT_SETTINGS = {
     "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
     # Clock: hour style, day and date, size (clockprefs.CLOCK_CHOICES; D-84)
     "clock": {"format": "auto", "date": "off", "size": "normal"},
+    # Home screen layout: "classic" (tabs and rows) or another one drawn by the page (layouts.py; D-85)
+    "layout": "classic",
     # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
     # they are still written, as a mirror, so an older GameNow keeps working after a rollback.
     "pad_modes": {},           # tile id -> controller mode while that app runs (padmodes)
@@ -254,6 +256,8 @@ def settings_from(data) -> dict:
         settings["mouse"] = mouse_prefs(stored["mouse"])
     if isinstance(stored.get("clock"), dict):
         settings["clock"] = clock_prefs(stored["clock"])
+    from . import layouts   # pure, no imports of its own
+    settings["layout"] = layouts.layout_from(stored.get("layout"))
     volume = stored.get("podcast_volume")
     if isinstance(volume, int) and not isinstance(volume, bool) and 0 <= volume <= 100:
         settings["podcast_volume"] = volume
