@@ -175,6 +175,8 @@ DEFAULT_SETTINGS = {
     "text_size": "normal",     # TEXT_SIZES: scales all launcher text
     "high_contrast": False,    # solid panels, strong outlines, a yellow focus ring
     "reduce_motion": False,    # no sliding, zooming or moving backgrounds
+    "light_resources": False,  # Light on resources: the heavier effects off together (lightres.py)
+    "light_resources_was": {}, # what those settings were before the switch was turned on
     "swap_ab": False,          # B confirms and A goes back, in GameNow only (not in games)
     "menu_buttons": 0x0320,    # XInput buttons that open the quick menu (View+LB+RB)
     # Mouse mode: which stick moves the cursor, speed, dead zone, response (padmodes.MOUSE_CHOICES)
@@ -258,6 +260,10 @@ def settings_from(data) -> dict:
         settings["idle_screen"] = stored["idle_screen"]
     if stored.get("dim_minutes") in DIM_CHOICES:
         settings["dim_minutes"] = stored["dim_minutes"]
+    if stored.get("light_resources") is True:
+        from . import lightres
+        settings["light_resources"] = True
+        settings["light_resources_was"] = lightres.was_from(stored.get("light_resources_was"), _light_value_ok)
     modes = stored.get("pad_modes")
     if isinstance(modes, dict):
         settings["pad_modes"] = {str(k): v for k, v in modes.items() if v in PAD_MODES}
@@ -270,6 +276,15 @@ def settings_from(data) -> dict:
         settings["recent"] = {str(k): int(v) for k, v in recent.items()
                               if isinstance(v, (int, float)) and v > 0}
     return settings
+
+
+def _light_value_ok(key: str, value) -> bool:
+    """A remembered Light on resources value is one the setting itself accepts."""
+    if key == "glow":
+        return value in APPEARANCE_CHOICES["glow"]
+    if key == "idle_screen":
+        return value in IDLE_SCREENS
+    return isinstance(value, bool)
 
 
 def _read(path: Path):

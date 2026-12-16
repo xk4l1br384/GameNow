@@ -140,6 +140,24 @@ test('preview: explicit non-Steam entry goes to Games and does not duplicate', a
   assert.equal(state.shelves[0].items.at(-1).id, 'nav:games');
 });
 
+test('preview: Light on resources turns the look settings off and puts them back', async () => {
+  const api = preview('?games=1').api;
+  let state = await api.state();
+  assert.equal(state.items.settings.find((it) => it.id === 'action:lightres').toggle, false);
+  await api.activate('action:glow');                 // balanced -> soft
+  await api.activate('action:lightres');
+  state = await api.state();
+  assert.equal(state.reduceMotion, true);
+  assert.equal(state.dynamicBg, false);
+  assert.equal(state.glow, 'off');
+  assert.equal(state.items.settings.find((it) => it.id === 'action:lightres').toggle, true);
+  await api.activate('action:lightres');
+  state = await api.state();
+  assert.equal(state.reduceMotion, false);
+  assert.equal(state.dynamicBg, true);
+  assert.equal(state.glow, 'soft');
+});
+
 test('preview: clock options cycle like the real setting', async () => {
   const api = preview('?hours=24&date=date&clock=large').api;
   let state = await api.state();

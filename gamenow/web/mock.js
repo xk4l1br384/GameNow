@@ -56,6 +56,8 @@
     accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
     dynamicBg: query.get('art') !== 'off', textSize: ['large', 'larger'].includes(query.get('text')) ? query.get('text') : 'normal',
     highContrast: query.get('contrast') === 'high', reduceMotion: query.get('motion') === 'reduce', swapAB: query.get('swap') === 'on' };
+  look.lightRes = false;
+  let lightWas = {};
   const clock = { format: ['12', '24'].includes(query.get('hours')) ? query.get('hours') : 'auto',
     date: ['day', 'date'].includes(query.get('date')) ? query.get('date') : 'off',
     size: query.get('clock') === 'large' ? 'large' : 'normal' };
@@ -182,6 +184,7 @@
       { id: 'action:exit', kind: 'action', name: 'Exit GameNow', subtitle: 'Close the launcher', description: 'Closes GameNow.', kicker: 'Setting', glyph: 'X', color: '#ff4d6d' },
     ];
     const lookRows = [
+      ['lightres', 'Light on resources', onoff(look.lightRes), 'Turns off the heavier effects together.', look.lightRes],
       ['theme', 'Theme', titleCase(look.theme), 'Switch Obsidian / Light.'],
       ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
       ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
@@ -306,6 +309,14 @@
         if (id === 'action:theme') { look.theme = cycle(['obsidian', 'light'], look.theme); return ok({ refresh: true }); }
         if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
         if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
+        if (id === 'action:lightres') {
+          // Mirrors gamenow/lightres.py for the look settings the preview has.
+          const LIGHT = { reduceMotion: true, dynamicBg: false, glow: 'off' };
+          if (!look.lightRes) { lightWas = Object.fromEntries(Object.keys(LIGHT).map((k) => [k, look[k]])); Object.assign(look, LIGHT); }
+          else Object.keys(LIGHT).forEach((k) => { if (k in lightWas && look[k] === LIGHT[k]) look[k] = lightWas[k]; });
+          look.lightRes = !look.lightRes;
+          return ok({ refresh: true });
+        }
         const toggles = { 'action:dynamicbg': 'dynamicBg', 'action:contrast': 'highContrast', 'action:motion': 'reduceMotion', 'action:swapab': 'swapAB' };
         if (Object.prototype.hasOwnProperty.call(toggles, id)) { const key = toggles[id]; look[key] = !look[key]; return ok({ refresh: true }); }
         if (id === 'action:menukey') {
