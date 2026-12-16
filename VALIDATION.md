@@ -27,6 +27,7 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - From Games, Media & Apps, Utilities or Settings (opened from the dial), B on the top tabs comes back to Orbit. LB and RB still switch tabs there.
 - With a game running, go back to GameNow: the game is in the middle with Playing now, Back to game is on the dial and works. The Control Centre still opens from the Xbox button and the quick menu as before.
 - Settings → Theme Light, High contrast on, Text size Larger, Reduce motion on, Light on resources on: Orbit follows each (no glide with Reduce motion or Light on resources; a yellow ring with High contrast). The focus ring shows on bright and dark covers.
+- Settings → Theme Night Shift, then Signal Run: Orbit's background, panel text, rings, dial and focus ring take the theme's colours, and the current arrangement pill (LB/RB) has the theme's accent outline. With High contrast on, it's black and yellow whatever the theme.
 - With Orbit on, watch GameNow's CPU in Task Manager while moving the stick, and compare with Classic.
 - In `gamenow.log`, the switch shows `layout: orbit`; no errors from the page.
 

@@ -31,6 +31,7 @@ The field is 920 × 920, its centre at (1320, 560) on the stage. The panel on th
 | `--o-raised2` | `#2A2C31` | `#F5F1EA` | `#1A1A1A` | Current arrangement, pointed wedge |
 | `--o-line` | `#3A3C43` | `#B9B2A6` | `#FFF` | Hairlines, ring guides |
 | `--o-ink` | `#F4F1EA` | `#16171A` | `#FFF` | Text |
+| `--o-hi` | = `--o-line` | = `--o-line` | (dark) | Outline of the current arrangement (the theme's accent in Night Shift and Signal Run) |
 | `--o-ink2` | `#ABA79E` | `#4F4C46` | `#FFF` | Secondary text |
 | `--o-focus` | `#F7F4EC` | `#16171A` | `#FFD400` | Focus ring |
 | `--o-gap` | `#030304` | `#FFFFFF` | (dark) | The gap inside the ring |
@@ -74,7 +75,8 @@ Rearranging (LB/RB) glides each cover round the circle over 760 ms, staggered by
 ### Variants
 
 - **Light**: a warm paper room, dark ink, a dark focus ring. No room light.
-- **High contrast**: black, white text and lines, yellow ring, no room light.
+- **Night Shift and Signal Run**: the room, raised surfaces, text, lines and focus ring take the theme's own colours (`--bg`, `--surface`, `--raised`, `--text`, `--muted`, `--line-strong`, `--focus` from `style.css`), and the current arrangement is outlined in the theme's accent. The room light stays.
+- **High contrast**: black, white text and lines, yellow ring, no room light. It wins over any theme.
 - **Text size**: every size grows with `--ts`; at Larger the two-line legend under the panel is hidden to make room.
 
 ## Behaviour
