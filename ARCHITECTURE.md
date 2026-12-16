@@ -208,6 +208,10 @@ In-app update confirmation uses one pending token paired with the immutable offe
 
 Historical names and commit references in the changelog and decision log identify the original work and releases. The preview packaging rename does not rename the delivery branch or migrate app data.
 
+### Library import saves
+
+Manual shortcuts, folder scans, store imports and automatic imports prepare a candidate config under the library state lock. They use the same numbered, atomic write as other saves. The library publishes new tiles and changes to hidden keys only after the write succeeds. A failed folder import keeps its scan token so the same selection can be retried. Background availability results are independent of writes.
+
 ## Module map
 
 | Path | Purpose |

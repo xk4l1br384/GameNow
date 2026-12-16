@@ -23,7 +23,13 @@ def check(browser, url, width, height, theme):
         window.saved = [];
         window.activated = [];
         api.state = async () => ({...await state(), gameScanFolder: 'D:\\Games'});
-        api.add_tile = (...args) => { window.saved.push(args); return add(...args); };
+        api.add_tile = (...args) => {
+          window.saved.push(args);
+          if (window.saved.length === 1) {
+            return Promise.resolve({ok: false, message: "GameNow couldn't save your library. Try again."});
+          }
+          return add(...args);
+        };
         api.activate = id => { window.activated.push(id); return activate(id); };
         return window.gn.refresh();
     }""")
@@ -70,12 +76,15 @@ def check(browser, url, width, height, theme):
         keys("a", "up", "a")
         expect(page.locator("#modal .osk")).to_be_visible()
         keys("b", "down", "a")
-        expect(page.locator("#modal")).to_be_hidden()
-        assert page.evaluate("window.saved") == [["nonsteam", r"D:\Games\Example\Game.exe", "Example Game", ""]]
+        expect(page.locator("#toast")).to_contain_text("Try again")
+        expect(page.locator("#f-name")).to_have_value("Example Game")
         state = page.evaluate("window.pywebview.api.state()")
-        assert any(x["name"] == "Example Game" for x in state["items"]["games"])
-        assert any(x["name"] == "Example Game" for x in next(
-            s["items"] for s in state["shelves"] if s["title"] == "Your Games"))
+        assert not any(x["name"] == "Example Game" for x in state["items"]["games"])
+        keys("a")
+        expect(page.locator("#modal")).to_be_hidden()
+        assert page.evaluate("window.saved") == [["nonsteam", r"D:\Games\Example\Game.exe", "Example Game", ""]] * 2
+        state = page.evaluate("window.pywebview.api.state()")
+        assert sum(x["name"] == "Example Game" for x in state["items"]["games"]) == 1
         assert page.evaluate("window.activated") == ["action:add"]
 
         # The existing Program option still opens its ordinary picker.
