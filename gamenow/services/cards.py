@@ -113,7 +113,9 @@ class CardsMixin:
              "glyph": "\u25CE",
              "description": "How Home looks. Classic is the tabs and rows you know. Orbit puts "
                             "every game on one round field: move the lens with the left stick, "
-                            "and press Start for the menu dial. Press A for the next layout.",
+                            "and press Start for the menu dial. Spines puts everything on one "
+                            "shelf: LB and RB jump a section, Y jumps to a letter. Press A for "
+                            "the next layout.",
              "color": "#b388ff"},
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",

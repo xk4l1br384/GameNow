@@ -2,9 +2,23 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Spines layout (D-86)
+
+- Settings → Layout: A cycles Classic → Orbit → Spines → Classic, and the choice is kept after a restart. With Classic, Home looks exactly as before.
+- On Spines with the controller only: left and right move one spine at a time; LB and RB (and up and down) jump to the next or previous section and the colour-bar map at the top follows; B goes back to the start of the shelf.
+- The selected spine opens wide with its art and the game's logo (or its name when there is no logo). Games with no art show the name, not a blank spine. Check a light logo, a dark logo and a game with no artwork.
+- Start a game, press the Guide or menu combo to come back: it is first on the shelf under Playing, marked Running, and A goes back to it. Quit the game: Playing goes away and the game is selected again.
+- Y opens the letter jump; left and right pick a letter (letters with no games are dimmed), A jumps there, B closes it.
+- X on a game opens the usual options dialog (favourite, hide, rename, artwork). A on an Apps, Utilities or Settings spine does what the same card does in Classic; a switch shows On or Off and changes.
+- View jumps to Settings and View or B comes back to where you were.
+- Start opens the Control Centre, dropping from the top while the shelf slides down and dims; B closes it.
+- The clock, controller and network icons stay at the top right and don't overlap the map, at 720p, 1080p and 4K.
+- Repeat a quick pass with Light, High contrast, Larger text and Reduce motion (no sliding, nothing cut off).
+- Spines takes the theme's colours: change Settings → Theme and the shelf, text, focus ring and switches follow it (after the Themes picker lands, also Night Shift and Signal Run). High contrast still wins.
+
 ## Obsidian Orbit (D-85)
 
-- Settings → **Layout** (first under Appearance) reads Classic. Press A: it reads Orbit and a short message says so. Press A again: Classic. Leave it on Orbit and restart GameNow: it's still Orbit.
+- Settings → **Layout** (first under Appearance) reads Classic. Press A: it reads Orbit and a short message says so. Press A again: Spines (D-86), and once more: Classic. Leave it on Orbit and restart GameNow: it's still Orbit.
 - Home in Orbit: covers on a round field, the most recently played nearest the middle, the clock in the middle when nothing runs. The game under the lens fills the panel on the left (logo or name, last played, play time). Check at 720p, 1080p and 4K: nothing is cut off and the field is round, not stretched.
 - Left stick: the lens moves smoothly with no lag you can feel; games near it grow; let go and it settles on one game. Push only a little: it moves slowly. D-pad: one game at a time in that direction. The stick no longer jumps between items in Orbit, and still works as before on the other tabs.
 - LB and RB: the covers glide to Colour, A to Z and Most played, a message names each, and the choice is kept after a restart. In Colour, covers of the same colour sit together (it may take a few seconds after the first start while the covers are read).

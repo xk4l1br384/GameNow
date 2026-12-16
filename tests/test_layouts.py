@@ -95,6 +95,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(saved["layout"], "orbit")
         again = Api(config_path=self.path, start_threads=False)
         self.assertEqual(again.state()["layout"], "orbit")
+        self.assertEqual(self.api.activate("action:layout")["message"], "Layout: Spines")
+        self.assertEqual(self.card()["subtitle"], "Spines")
         self.api.activate("action:layout")
         self.assertEqual(self.api.state()["layout"], "classic")
 
