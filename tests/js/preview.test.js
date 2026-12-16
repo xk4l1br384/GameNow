@@ -43,7 +43,10 @@ test('preview: appearance settings update simulated state', async () => {
   assert.equal(state.swapAB, true);
   assert.equal(state.tileSize, 'small');
   assert.equal(state.dynamicBg, false);
-  for (const id of ['theme','textsize','contrast','motion','swapab','size','dynamicbg']) await api.activate('action:' + id);
+  assert.equal((await api.activate('action:theme')).open, 'theme');
+  assert.equal((await api.state()).theme, 'light');
+  assert.equal((await api.activate('action:theme-apply:obsidian')).ok, true);
+  for (const id of ['textsize','contrast','motion','swapab','size','dynamicbg']) await api.activate('action:' + id);
   state = await api.state();
   assert.equal(state.theme, 'obsidian');
   assert.equal(state.textSize, 'normal');
@@ -138,4 +141,35 @@ test('preview: explicit non-Steam entry goes to Games and does not duplicate', a
   assert.equal(state.shelves.some(x => x.title === 'Your Games'), false);
   assert.equal(state.shelves[0].id, 'jump');
   assert.equal(state.shelves[0].items.at(-1).id, 'nav:games');
+});
+
+test('preview: Light on resources turns the look settings off and puts them back', async () => {
+  const api = preview('?games=1').api;
+  let state = await api.state();
+  assert.equal(state.items.settings.find((it) => it.id === 'action:lightres').toggle, false);
+  await api.activate('action:glow');                 // balanced -> soft
+  await api.activate('action:lightres');
+  state = await api.state();
+  assert.equal(state.reduceMotion, true);
+  assert.equal(state.dynamicBg, false);
+  assert.equal(state.glow, 'off');
+  assert.equal(state.items.settings.find((it) => it.id === 'action:lightres').toggle, true);
+  await api.activate('action:lightres');
+  state = await api.state();
+  assert.equal(state.reduceMotion, false);
+  assert.equal(state.dynamicBg, true);
+  assert.equal(state.glow, 'soft');
+});
+
+test('preview: clock options cycle like the real setting', async () => {
+  const api = preview('?hours=24&date=date&clock=large').api;
+  let state = await api.state();
+  assert.deepEqual({ ...state.clock }, { format: '24', date: 'date', size: 'large' });
+  assert.equal(state.items.settings.find(it => it.id === 'action:clock').subtitle, '24-hour · Day and date · Large');
+  assert.equal((await api.activate('action:clock')).open, 'clock');
+  await api.activate('action:clock-format');
+  await api.activate('action:clock-date:back');
+  await api.activate('action:clock-size');
+  state = await api.state();
+  assert.deepEqual({ ...state.clock }, { format: 'auto', date: 'day', size: 'normal' });
 });

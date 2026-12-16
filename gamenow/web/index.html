@@ -6,7 +6,9 @@
   <title>GameNow</title>
   <link rel="stylesheet" href="prism.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="orbit.css">
   <link rel="stylesheet" href="menu.css">
+  <link rel="stylesheet" href="spines.css">
 </head>
 <body data-size="large" data-theme="obsidian">
   <!-- Background: base colour, a soft glow in the selected item's colour, and its artwork
@@ -26,9 +28,11 @@
     </div>
     <nav class="tabs" id="rail" aria-label="Sections"></nav>
     <div class="status" id="hud" aria-label="Status">
-      <span class="np" id="hudPod" hidden></span><span id="hudPads"></span><span id="hudNet"></span><span id="hudClock"></span>
+      <span class="np" id="hudPod" hidden></span><span id="hudPads"></span><span id="hudNet"></span><span id="hudClock" class="clock"><span class="clock-date"></span><span class="clock-time"></span></span>
     </div>
   </header>
+  <!-- A Home layout other than Classic draws here (layouts.js, D-85). -->
+  <div class="layout-host hidden" id="layoutHost"></div>
   <main class="stage" id="stage">
     <section class="hero" id="hero">
       <div class="hero-body">
@@ -72,10 +76,10 @@
     <div class="play-cover-text">Playing <span id="playCoverName"></span></div>
     <div class="play-cover-hint">GameNow is ready behind your game</div>
   </div>
-  <div class="dim hidden" id="dim"><div class="dim-clock" id="dimClock"></div></div>
+  <div class="dim hidden" id="dim"><div class="dim-clock" id="dimClock"><div class="clock-time"></div><div class="clock-date"></div></div></div>
   <div class="ambient hidden" id="ambient">
     <div class="amb-layer" id="ambA"></div><div class="amb-layer" id="ambB"></div>
-    <div class="amb-caption" id="ambCaption"><div class="amb-clock" id="ambClock"></div><b id="ambName"></b><span id="ambLine"></span></div>
+    <div class="amb-caption" id="ambCaption"><div class="amb-clock" id="ambClock"><div class="clock-time"></div><div class="clock-date"></div></div><b id="ambName"></b><span id="ambLine"></span></div>
   </div>
   <div class="boot hidden" id="boot">
     <div class="boot-logo"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 19 12 7 19.5z"/><path d="M4 8v8"/></svg>GameNow</div>
@@ -117,10 +121,16 @@
   <script src="buildinfo.js"></script>
   <script src="osk.js"></script>
   <script src="foldertree.js"></script>
+  <script src="clockfmt.js"></script>
   <script src="search.js"></script>
   <script src="pick.js"></script>
   <script src="escape.js"></script>
   <script src="youtube.js"></script>
+  <script src="layouts.js"></script>
+  <script src="orbitcore.js"></script>
+  <script src="orbit.js"></script>
+  <script src="spines.js"></script>
+  <script src="spinesview.js"></script>
   <script src="inputtrace.js"></script>
   <script src="app.js"></script>
 </body>

@@ -20,6 +20,7 @@ from .services.artwork import ArtworkMixin
 from .services.cards import CardsMixin
 from .services.coop import CoopMixin
 from .services.folderpick import FolderPickMixin
+from .services.layoutsvc import LayoutMixin
 from .services.importing import ImportMixin
 from .services.library import LibraryMixin
 from .services.playtime import PlayTimeMixin
@@ -38,7 +39,7 @@ from .services.updates import UpdatesMixin
 
 class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, CoopMixin, AmbientMixin,
           SessionMixin, SettingsMixin, InputMixin, InputTraceMixin, QuickMenuMixin, PlexMixin, PodcastMixin, RemoteMixin, StorageMixin, CapturesMixin, NetworkMixin, NoticesMixin, ProfilesMixin,
-          UpdatesMixin, FolderPickMixin):
+          UpdatesMixin, FolderPickMixin, LayoutMixin):
     """Methods here are callable from the page as `pywebview.api.<name>()`; each returns a promise."""
 
     def __init__(self, config_path: Path = config.CONFIG_PATH, start_threads: bool = True,

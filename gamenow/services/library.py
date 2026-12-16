@@ -58,12 +58,16 @@ class LibraryMixin:
             "gameScanFolder": self.settings["game_scan_folder"],
             "gameDrive": self.settings["game_drive"],
             "theme": self.settings["theme"],
+            # The Home layout (D-85) and the game GameNow is watching, for Orbit's "Back to game".
+            "layout": self.settings["layout"],
+            "running": self._running_id(),
             "preview": preview_mode.ENABLED,
             "build": buildmeta.describe(),
             "dynamicBg": self.settings["dynamic_bg"],
             "accent": self.settings["accent"], "glow": self.settings["glow"],
             "bgIntensity": self.settings["bg_intensity"], "artFit": self.settings["art_fit"],
             "textSize": self.settings["text_size"],
+            "clock": dict(self.settings["clock"]),
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],
             "swapAB": self.settings["swap_ab"],
@@ -203,6 +207,7 @@ class LibraryMixin:
             # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
             "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
             "hero": self._art_uri(tile, "hero") or self._steam_art(tile, "hero"),
+            "logo": self._art_uri(tile, "logo") or self._steam_art(tile, "logo"),
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
         }

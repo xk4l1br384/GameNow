@@ -59,6 +59,12 @@
   --fs-body: max(15px, calc(19 * var(--px) * var(--ts)));
   --fs-meta: max(13px, calc(15 * var(--px) * var(--ts)));
   --fs-hint: max(13px, calc(15 * var(--px) * var(--ts)));
+  /* Clock (D-84): the top bar's Large size, and the dim and screensaver clocks at each size */
+  --fs-clock-lg: max(22px, calc(32 * var(--px) * var(--ts)));
+  --fs-dim-clock: calc(96 * var(--px));
+  --fs-dim-clock-lg: calc(150 * var(--px));
+  --fs-amb-clock: calc(84 * var(--px));
+  --fs-amb-clock-lg: calc(132 * var(--px));
 
   /* Cards: 16:9 art */
   --card-w: calc(304 * var(--px));
@@ -102,6 +108,31 @@ body[data-theme="light"] {
   --button-bg: #0f172a;
   --button-text: #ffffff;
 }
+
+/* Built-in theme palettes share the existing layout and accessibility tokens. */
+body[data-theme="night-shift"] {
+  --bg:#101112; --bg-2:#16181b; --surface:#1b1d20; --raised:#25282d;
+  --accent:#ddf400; --on-accent:#101112; --text:#f5ecd8; --text-2:#ded6c4; --muted:#bbb5a6;
+  --line:rgba(245,236,216,.16); --line-strong:rgba(245,236,216,.34);
+  --focus:#f5ecd8; --focus-glow:rgba(221,244,0,.30); --scrim:rgba(16,17,18,.86);
+  --button-bg:#f5ecd8; --button-text:#101112;
+}
+body[data-theme="signal-run"] {
+  --bg:#14171a; --bg-2:#191e22; --surface:#202428; --raised:#2c3237;
+  --accent:#ffb525; --on-accent:#14171a; --text:#f4e8cd; --text-2:#e2d6bf; --muted:#c2b9a7;
+  --line:rgba(244,232,205,.16); --line-strong:rgba(244,232,205,.34);
+  --focus:#f4e8cd; --focus-glow:rgba(255,181,37,.30); --scrim:rgba(20,23,26,.86);
+  --button-bg:#f4e8cd; --button-text:#14171a;
+}
+
+/* Swatches stay the same while the picker previews another theme. */
+.theme-option-label { display:flex; align-items:center; gap:var(--s-2); }
+.theme-swatch { width:1.4em; height:.95em; flex:none; border:1px solid var(--text-2);
+  border-radius:.18em; background:linear-gradient(115deg,#151d2a 58%,#69aeff 58%); }
+.theme-swatch[data-palette="light"] { background:linear-gradient(115deg,#e9eef6 58%,#0a64b8 58%); }
+.theme-swatch[data-palette="night-shift"] { background:linear-gradient(115deg,#101112 58%,#ddf400 58%); }
+.theme-swatch[data-palette="signal-run"] { background:linear-gradient(115deg,#14171a 58%,#ffb525 58%); }
+body[data-contrast="high"] .theme-swatch { display:none; }
 
 /* Accessibility (Settings): text size, high contrast, reduced motion. */
 body[data-text="large"] { --ts: 1.2; }
@@ -221,6 +252,12 @@ body[data-bgmode="static"] .bg-art { display: none; }
 .status .ctl { display: inline-flex; align-items: center; gap: calc(6 * var(--px)); }
 .status .ctl sub { font-size: .7em; color: var(--muted); }
 .status .warn { color: var(--danger); }
+/* Clock options (D-84): the date sits before the time and is hidden while it's off. */
+.clock { font-variant-numeric: tabular-nums; }
+.clock-date:empty { display: none; }
+.status .clock { gap: var(--s-2); align-items: baseline; }
+.status .clock-date { color: var(--text-2); font-weight: 500; }
+body[data-clock="large"] .status .clock-time { font-size: var(--fs-clock-lg); font-weight: 650; letter-spacing: -.01em; }
 .status i { font-style: normal; }
 .status .bat { display: inline-block; width: calc(26 * var(--px)); min-width: 16px; height: calc(13 * var(--px)); min-height: 8px;
   border: 2px solid currentColor; border-radius: calc(3 * var(--px)); position: relative; }
@@ -701,7 +738,9 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 body.is-covered > :not(.play-cover):not(script) { visibility: hidden; }
 body.is-covered *, body.is-covered *::before, body.is-covered *::after { animation-play-state: paused !important; transition: none !important; }
 .dim { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .94); display: grid; place-items: center; cursor: none; }
-.dim-clock { color: #3a4352; font-size: calc(96 * var(--px)); font-weight: 300; animation: drift 90s ease-in-out infinite alternate; }
+.dim-clock { color: #3a4352; font-size: var(--fs-dim-clock); font-weight: 300; text-align: center; animation: drift 90s ease-in-out infinite alternate; }
+body[data-clock="large"] .dim-clock { font-size: var(--fs-dim-clock-lg); }
+.dim-clock .clock-date, .amb-clock .clock-date { font-size: var(--fs-h2); font-weight: 500; letter-spacing: 0; }
 @keyframes drift { from { transform: translate(-20vw, -15vh); } to { transform: translate(20vw, 15vh); } }
 .boot { position: fixed; inset: 0; z-index: 50; background: #000; display: grid; place-items: center; transition: opacity 450ms; }
 .boot.done { opacity: 0; }
@@ -730,7 +769,8 @@ body.is-covered *, body.is-covered *::before, body.is-covered *::after { animati
 .amb-caption.br { right: 6vw; bottom: 8vh; text-align: right; }
 .amb-caption.tr { right: 6vw; top: 8vh; text-align: right; }
 .amb-caption.tl { left: 6vw; top: 8vh; }
-.amb-clock { font-size: calc(84 * var(--px)); font-weight: 300; letter-spacing: -.02em; }
+.amb-clock { font-size: var(--fs-amb-clock); font-weight: 300; letter-spacing: -.02em; }
+body[data-clock="large"] .amb-clock { font-size: var(--fs-amb-clock-lg); }
 .amb-caption b { font-size: var(--fs-page); font-weight: 700; }
 .amb-caption span { font-size: var(--fs-body); color: rgba(255, 255, 255, .78); }
 
@@ -920,3 +960,13 @@ body[data-motion="reduce"] .np-badge i, body[data-motion="reduce"] .np-eq i { an
 .status .np .np-state { font-size: var(--fs-meta); color: var(--muted); }
 .status .np .np-eq { display: inline-flex; align-items: flex-end; gap: 2px; }
 body[data-contrast="high"] .status .np { border: 2px solid #fff; background: #000; }
+
+/* Home layouts (D-85, layouts.js): a page layout draws on its own layer over Classic, which
+   keeps its state underneath but stops painting while covered. Toasts, dialogs, the launch
+   screen and the Control Centre stay above it. */
+.layout-host { position: fixed; inset: 0; z-index: 6; overflow: hidden; background: var(--bg); }
+.layout-host.hidden { display: none; }
+body[data-layout]:not([data-layout="classic"]) #stage,
+body[data-layout]:not([data-layout="classic"]) .topbar,
+body[data-layout]:not([data-layout="classic"]) .hintbar,
+body[data-layout]:not([data-layout="classic"]) #bg { visibility: hidden; }

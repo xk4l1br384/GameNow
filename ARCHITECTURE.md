@@ -140,6 +140,7 @@ Pure logic lives in `navinput.py`, `padmodes.py`, `inputtrace.py`, `web/nav.js` 
   - otherwise initials are shown.
 - **Glyphs.** `GLYPHS` in `app.js` holds Xbox and PlayStation button sets, chosen by
   `data.padStyle`. The back end does not send `padStyle` yet, so Xbox is always used.
+- **Presentation themes.** The per-profile `theme` stores a built-in ID. The Settings picker previews in the page only; it commits one validated ID over the existing `activate` contract. The launcher and Prism share the selected palette through existing look state; accessibility and explicit Prism accents remain separate.
 - **Control Centre.** `ccgrid.js` projects backend capabilities into the Prism dock and panels. `menu.js` renders both hosts and handles focus and confirmations. The backend supplies appearance state.
 - **Utilities.** `nav.js` projects fixed groups and computes directional row movement. `app.js` renders at most five cards per row, or three at narrow aspect ratios. Surprise Me lives on Home.
 
@@ -217,6 +218,9 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/win.py`, `system.py`, `display.py`, `audio.py`, `hotkey.py`, `telemetry.py` | Windows APIs via ctypes: XInput, Steam registry, windows/processes, SendInput, power, refresh/resolution/HDR, Core Audio, Ctrl+Alt+G recall, perf counters |
 | `gamenow/gamepads.py` | XInput + SDL3 controllers |
 | `gamenow/navinput.py`, `padmodes.py` | Pure input logic: navigation, presence, swap A/B; mouse/keyboard modes, combo labels |
+| `gamenow/layouts.py` | Pure: the Home layouts (Classic, Orbit), checked and cycled (D-85) |
+| `gamenow/services/layoutsvc.py` | `LayoutMixin`: the Layout card's cycle, the layout's stick switch and the cover sampler (D-85) |
+| `gamenow/clockprefs.py` | Pure: the Clock setting's choices (time format, date, size), checked and cycled (D-84); `web/clockfmt.js` turns them into the clock's words |
 | `gamenow/steamcover.py` | Pure: the Steam cover state, return-focus rule and return timing (issue #24) |
 | `gamenow/launcher.py`, `stock.py`, `shortcuts.py`, `providers/` | Launching and probes; stock tiles; Start-menu `.lnk` parser for the program picker; item sources (Steam, Epic, GOG, RetroArch, custom, stock) |
 | `gamenow/steam_library.py`, `vdf.py`, `steamstore.py` | Steam manifests (games, sizes, download state); VDF parser; store metadata cache |
@@ -224,10 +228,11 @@ Historical names and commit references in the changelog and decision log identif
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
+| `gamenow/lightres.py` | Pure: Settings → Light on resources, the five settings it sets and what it puts back (D-83) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `buildmeta.py`, `log.py` | Updates; build stamp (CI-written) and its checked page form `state().build` (issue #32); `gamenow.log` |
 | `gamenow/update_offer.py`, `update_feed.py`, `update_policy.py`, `update_install.py`, `services/updates.py`, `tools/update_lab.py` | Preview in-app updater (issue #22, D-71): which GitHub release is a build for which channel (tag `obsidian-preview-b<build>-<sha7>`, full release = Stable, pre-release = Preview), `SHA256.txt` parsing and classification; `GitHubFeed` (API release list and release downloads through `safefetch`, https only) or `FolderFeed` for the lab via `GAMENOW_UPDATE_LAB`; check schedule; staging with the Mark of the Web, waiting on games GameNow started until they close, helper swap (`--update-helper`), new build started through the Windows shell for SmartScreen, Home-ready trial (`--update-trial`, page sends `action:home-ready`), rollback and startup recovery (`--after-pid`); Settings cards Update GameNow (`action:update-check`) and Update channel (`action:update-channel`); lab tool that writes a fake release list |
-| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `foldertree.js` (folder tree, D-81), `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `buildinfo.js` (build stamp under the logo, D-70), `youtube.js` (YouTube player & 3-choice recovery helpers, D-80), `cursor.js` (auto-hide mouse cursor on boot, idle, and controller input), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
+| `gamenow/web/` | `index.html`, `style.css` (design tokens + components), `app.js` (main page, about 2,150 lines), `nav.js`, `osk.js`, `foldertree.js` (folder tree, D-81), `clockfmt.js` (clock text, D-84), `layouts.js` (Home layout registry, D-85), `orbitcore.js` + `orbit.js` + `orbit.css` (Obsidian Orbit, D-85, spec in `docs/design/orbit.md`), `spines.js` + `spinesview.js` + `spines.css` (Spines Home layout: pure shelf model, its view registered with `layouts.js`, and its tokens, D-86), `search.js`, `pick.js`, `escape.js` (Escape tap/hold, D-69), `buildinfo.js` (build stamp under the logo, D-70), `youtube.js` (YouTube player & 3-choice recovery helpers, D-80), `cursor.js` (auto-hide mouse cursor on boot, idle, and controller input), `ccgrid.js` (pure, Node-tested), `menu.html/.css/.js` (Control Centre), `pad.js` (website controller layer), `remote.html` (phone), `preview.html` + `mock.js` and `menu-preview.html` (browser previews only) |
 | `tools/fetch_sdl.ps1` | Pinned SDL3 download |
 | `tests/`, `tests/js/` | unittest suites; Node tests |
 

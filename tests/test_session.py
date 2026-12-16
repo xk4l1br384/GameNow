@@ -206,14 +206,16 @@ class SessionFlowTests(unittest.TestCase):
                                   side_effect=lambda delay, fn, args=(): timers.append((fn, args)) or mock.Mock()), \
                 mock.patch.object(launcher, "launch") as launch:
             r = self.api.activate(self.kodi.id)
-            self.assertEqual(r, {"refresh": False})
+            # A program GameNow can recognise gets the launch screen and then the cover, as a
+            # fresh launch does: never the native hide (#42, D-82).
+            self.assertEqual(r, {"splash": "Kodi", "refresh": False})
             launch.assert_not_called()
-            self.assertFalse(self.api.hidden)          # not hidden inside the page's own call
+            self.assertIs(self.api.launching, self.kodi)
             for fn, args in timers:
                 fn(*args)
             front.assert_called_once_with(777)
             self.assertFalse(self.api.watch.poll())    # still running
-        self.assertTrue(self.api.hidden)
+        self.assertFalse(self.api.hidden)              # the cover takes over once confirmed
         self.assertEqual(self.api.active_tile.id, self.kodi.id)
         self.assertEqual(self.api.item_state.get(self.kodi.id).play_count, 1)
 

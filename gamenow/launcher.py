@@ -58,6 +58,11 @@ class RunWatch:
     def age(self) -> float:
         return self._clock() - self._started_at
 
+    def restart(self) -> None:
+        """Count age and the appear time limit from now again, keeping what was seen and the
+        play time so far. Retry uses it to watch the copy that is already running (#42)."""
+        self._started_at = self._clock()
+
     def poll(self) -> bool:
         now = self._clock()
         if self._is_running():

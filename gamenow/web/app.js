@@ -59,6 +59,7 @@
     'podcasts-setup': '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>',
     'podcasts-shows': '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
     'podcasts-refresh': '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+    lightres: '<path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/><path d="M5 19 13 11"/>',
     dynamicbg: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15c4-4 7-5 10-2s5 2 8-1"/><circle cx="16" cy="9" r="1.5"/>',
   };
 
@@ -177,7 +178,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['theme', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse', 'inputtrace-toggle']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -231,7 +232,6 @@
       }
       noteShelfLayout([data.tileSize || 'large', data.textSize || 'normal', data.highContrast ? 'high' : 'normal'].join('|'), $('shelves'));
       document.body.dataset.size = data.tileSize || 'large';
-      document.body.dataset.theme = data.theme === 'light' ? 'light' : 'obsidian';
       document.body.dataset.bgmode = data.dynamicBg === false ? 'static' : 'dynamic';
       document.body.dataset.accent = data.accent || 'prism';
       document.body.dataset.glow = data.glow || 'balanced';
@@ -240,6 +240,9 @@
       document.body.dataset.text = data.textSize || 'normal';
       document.body.dataset.contrast = data.highContrast ? 'high' : 'normal';
       document.body.dataset.motion = data.reduceMotion ? 'reduce' : 'normal';
+      document.body.dataset.clock = window.GN_CLOCK ? window.GN_CLOCK.prefs(data.clock).size : 'normal';
+      paintClock($('hudClock'));
+      paintClock($('dimClock'));
       if (NAV.isShelfSection(st.section)) {
         const shelves = currentShelves();
         const nextShelf = shelfId ? shelves.findIndex(sh => sh.id === shelfId) : -1;
@@ -371,9 +374,13 @@
     if (wake() || !data) return;
     if (splashName) return;   // Python handles B while launching
     if (modal) {
+      if (name === 'start') return bridge().activate('action:controlcentre');
       sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
       return handleModal(name);
     }
+    // A Home layout other than Classic (D-85) takes input first while it is on screen.
+    if (typeof layoutShown !== 'undefined' && layoutShown && layoutShown.onInput(name)) return syncLayoutInput();
+    if (name === 'start') return bridge().activate('action:controlcentre');
     if (appMovePending && st.moving && (name === 'left' || name === 'right')) return;
     const before = JSON.stringify(st);
     const oldSection = st.section;
@@ -382,6 +389,12 @@
     const result = NAV.reduce(st, name, navCtx());
     st = result.state;
     if (switching && st.section !== oldSection) restoreSection();
+    // With a page layout on Home, Back from another section's tabs goes Home to it.
+    if (name === 'b' && oldSection !== 'home' && st.zone === 'rail' && typeof layoutFor === 'function' && layoutFor('home')) {
+      rememberSection();
+      st = { ...st, section: 'home', zone: 'row', stack: [] };
+      restoreSection();
+    }
     if (st.section === 'games' && !libraryGames.length && st.zone === 'row') st.zone = 'tools';
     if (name === 'a' && result.effects.length) sound('select');
     else if (name === 'b') sound('back');
@@ -473,8 +486,17 @@
     box.hidden = !text;
   }
 
-  function clockText() {
-    return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // The clock in the top bar, on the dim screen and on the screensaver (D-84). Each element has
+  // a .clock-time and a .clock-date child; the date is empty (and hidden) unless it's turned on.
+  function paintClock(el) {
+    if (!el) return;
+    const now = new Date();
+    const parts = window.GN_CLOCK ? window.GN_CLOCK.parts(now, data && data.clock)
+      : { time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), date: '' };
+    const time = el.querySelector('.clock-time');
+    const date = el.querySelector('.clock-date');
+    if (time) time.textContent = parts.time; else el.textContent = parts.time;
+    if (date) date.textContent = parts.date;
   }
 
   const BATTERY = { full: 4, medium: 3, low: 2, empty: 1, wired: 0, unknown: 0 };
@@ -504,14 +526,14 @@
   }
 
   function refreshStatus() {
-    $('hudClock').textContent = clockText();
+    paintClock($('hudClock'));
     if (!window.pywebview || !bridge().status) return;
     bridge().status().then(renderStatus).catch(() => {});
   }
 
   setInterval(() => {
-    $('hudClock').textContent = clockText();
-    $('dimClock').textContent = clockText();
+    paintClock($('hudClock'));
+    paintClock($('dimClock'));
     const minutes = data && data.dimMinutes;
     if (window.ov && window.ov.isOpen()) return;
     const idle = Date.now() - lastInput;
@@ -556,7 +578,7 @@
     cap.classList.remove('show');
     setTimeout(() => {
       if (!ambient) return;
-      $('ambClock').textContent = clockText();
+      paintClock($('ambClock'));
       $('ambName').textContent = slide.name || '';
       $('ambLine').textContent = slide.line || '';
       cap.className = `amb-caption ${CORNERS[ambient.i % CORNERS.length]}`;
@@ -673,6 +695,8 @@
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
         if (r.open === 'mouse') return openMouse();
+        if (r.open === 'clock') return openClock();
+        if (r.open === 'theme') return openTheme(r.themes);
         if (r.open === 'import') return openImport();
         if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
@@ -783,6 +807,11 @@
         ev.preventDefault();
         traceNavCmd = ev.shiftKey ? 'lb' : 'rb';
         return handle(traceNavCmd);
+      }
+      if (typeof layoutShown !== 'undefined' && layoutShown && !modal && (ev.key === 'm' || ev.key === 'M')) {
+        ev.preventDefault();
+        traceNavCmd = 'start';
+        return handle('start');
       }
       const name = KEY_MAP[ev.key];
       if (name) {
@@ -919,10 +948,83 @@
   // --- rendering -----------------------------------------------------------------------
 
   function render() {
+    paintTheme();
     renderRail();
     renderHero();
     renderRow();
     renderHint();
+    syncLayout();
+  }
+
+  // --- Home layouts (D-85, layouts.js) -----------------------------------------------------
+  // Classic is this file's own tabs and rows. Another layout draws on #layoutHost while the
+  // player is on a section it takes; the sections underneath keep their state.
+  let layoutShown = null;
+  let layoutInputOn = false;
+  const layoutMounted = new Set();
+  const LAYOUTS = window.GN_LAYOUTS;
+  function layoutFor(section) {
+    return LAYOUTS && data ? LAYOUTS.active(data.layout, section, Boolean(coveredName)) : null;
+  }
+  const layoutApi = {
+    data: () => data,
+    activate: (id, name) => runEffect({ type: 'activate', id, name }),
+    options: (it) => openOptions({ id: it.id, name: it.name, movable: false, removable: Boolean(it.canRemove) }),
+    search: () => openSearch(),
+    section: (id) => runEffect({ type: 'browse', section: id }),
+    controlCentre: () => bridge().activate('action:controlcentre'),
+    favourite: (id) => bridge().item_action(id, 'favorite').then((r) => { if (r && r.message) toast(r.message); return load(); }),
+    coverSample: (id) => bridge().activate(`action:cover-sample:${id}`).then((r) => (r && r.cover) || null).catch(() => null),
+    sound: (kind) => sound(kind),
+    toast: (text) => toast(text),
+    glyph: (button) => glyph(button),
+    badge: (button) => glyph(badgeKey(button)),
+    // Plain text for a button, for layouts that draw their own glyph (start is the menu button;
+    // ls is the left stick). Follows the controller family and Swap A and B like glyph() does.
+    label: (button) => {
+      if (button === 'ls') return 'LS';
+      const set = GLYPHS[(data && data.padStyle) || 'xbox'] || GLYPHS.xbox;
+      const k = button === 'start' ? 'menu' : badgeKey(button);
+      return set[k] || String(button).toUpperCase();
+    },
+    playTime: (seconds) => playTime(seconds),
+    setInputMode: () => syncLayoutInput(),
+    esc,
+  };
+  function syncLayout() {
+    const def = layoutFor(st.section);
+    const host = $('layoutHost');
+    if (layoutShown && layoutShown !== def) {
+      try { layoutShown.hide(); } catch (e) { /* a layout must never break Classic */ }
+    }
+    layoutShown = def;
+    document.body.dataset.layout = def ? def.id : 'classic';
+    if (host) host.classList.toggle('hidden', !def);
+    if (def && host) {
+      try {
+        if (!layoutMounted.has(def.id)) { layoutMounted.add(def.id); def.mount(host, layoutApi); }
+        def.show(data);
+      } catch (e) {
+        console.error(e);
+        layoutShown = null;
+        host.classList.add('hidden');
+        document.body.dataset.layout = 'classic';
+      }
+    }
+    syncLayoutInput();
+  }
+  // Ask Python for the analog stick and Start only while a layout that wants them is in front.
+  function syncLayoutInput() {
+    const overlaid = Boolean(modal || splashName || coveredName || (window.ov && window.ov.isOpen && window.ov.isOpen()));
+    const want = LAYOUTS ? LAYOUTS.wantsInput(layoutShown, overlaid) : false;
+    if (want === layoutInputOn) return;
+    layoutInputOn = want;
+    try { bridge().activate(`action:layout-input:${want ? 'on' : 'off'}`); } catch (e) { /* bridge not ready */ }
+  }
+  setInterval(syncLayoutInput, 250);
+  function layoutStick(x, y) {
+    if (!layoutShown || modal || splashName || coveredName || typeof layoutShown.onStick !== 'function') return;
+    layoutShown.onStick(Number(x) || 0, Number(y) || 0);
   }
 
   // Section tabs across the top, between the LB and RB glyphs that switch them. The current
@@ -1787,6 +1889,9 @@
     }
     return load().then(() => {
       if (!data || modal) return;
+      if (typeof layoutShown !== 'undefined' && layoutShown && typeof layoutShown.restored === 'function') {
+        try { layoutShown.restored(id); return; } catch (e) { /* fall back to Classic's focus */ }
+      }
       st = focusItem(id);
       render();
     });
@@ -1910,6 +2015,75 @@
     renderModal();
   }
 
+  // Clock options (D-84): rows like Controller as mouse; A or right moves to the next value,
+  // left back. The page sends only the row's key; Python checks it.
+  function clockRows() {
+    const card = findItem('action:clock');
+    return ((card && card.clock) || []).concat([{ key: 'close', label: 'Close' }]);
+  }
+
+  function openClock() {
+    modal = { kind: 'clock', choice: 0 };
+    renderModal();
+  }
+
+  function handleClock(name) {
+    const rows = clockRows();
+    const row = rows[modal.choice];
+    if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+    else if (name === 'down') modal.choice = Math.min(rows.length - 1, modal.choice + 1);
+    else if (name === 'b' || (name === 'a' && row.key === 'close')) return closeModal();
+    else if ((name === 'a' || name === 'right' || name === 'left') && row.key !== 'close') {
+      const id = `action:clock-${row.key}${name === 'left' ? ':back' : ''}`;
+      return bridge().activate(id).then(() => load()).then(() => { if (modal && modal.kind === 'clock') renderModal(); });
+    } else return;
+    renderModal();
+  }
+
+  function paintTheme() {
+    const preview = modal?.kind === 'theme' ? modal.themes[modal.choice]?.id : null;
+    document.body.dataset.theme = preview || data?.theme || 'obsidian';
+  }
+
+  function openTheme(themes) {
+    if (!Array.isArray(themes) || !themes.length) return;
+    modal = { kind: 'theme', themes, choice: Math.max(0, themes.findIndex(t => t.id === data.theme)),
+      saving: false, error: '' };
+    renderModal();
+  }
+
+  function handleTheme(name) {
+    const current = modal;
+    if (current.saving) return;
+    if (name === 'b') return closeModal();
+    if (name === 'up' || name === 'down') {
+      current.choice = NAV.clamp(current.choice + (name === 'up' ? -1 : 1), current.themes.length);
+      current.error = '';
+      return renderModal();
+    }
+    if (name !== 'a') return;
+    const id = current.themes[current.choice].id;
+    if (id === data.theme) return closeModal();
+    current.saving = true;
+    current.error = '';
+    renderModal();
+    const failed = (message) => {
+      if (modal !== current) return;
+      current.saving = false;
+      current.error = message || 'Could not confirm the theme was saved. Please try again.';
+      renderModal();
+    };
+    return bridge().activate('action:theme-apply:' + id).then(r => {
+      if (modal !== current) return;
+      if (!r?.ok) return failed(r?.message);
+      data.theme = id;
+      const themeCard = findItem('action:theme');
+      if (themeCard) themeCard.subtitle = current.themes[current.choice].label;
+      closeModal();
+      return load();
+    }, () => failed());
+  }
+
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
@@ -1934,6 +2108,7 @@
   }
 
   function closeModal() {
+    if (modal?.kind === 'theme' && modal.saving && modal.themes[modal.choice]?.id !== data?.theme) return;
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
@@ -3019,6 +3194,8 @@
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'theme') return modal.saving ? [] : [['updown', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
@@ -3044,6 +3221,7 @@
 
   function renderModal() {
     const card = $('modalCard');
+    paintTheme();
     let body = '';
     if (modal.kind === 'options') {
       const it = findItem(modal.id);
@@ -3058,6 +3236,24 @@
         `<span>${esc(r.label)}</span>${r.value ? `<em>◀ ${esc(r.value)} ▶</em>` : ''}</button>`).join('');
       body = `<h3>Controller as mouse</h3><p>For apps set to Mouse. One stick moves the pointer, the other ` +
         `scrolls. RT or A clicks, LT or X right-clicks, Y opens the on-screen keyboard.</p>` +
+        `<div class="options">${rows}</div>`;
+    } else if (modal.kind === 'theme') {
+      const rows = modal.themes.map((theme, i) =>
+        `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}"` +
+        `${modal.saving ? ' disabled' : ''}><span class="theme-option-label">` +
+        `<span class="theme-swatch" data-palette="${esc(theme.id)}" aria-hidden="true"></span>${esc(theme.label)}</span>` +
+        `${theme.id === data.theme ? '<em>Current</em>' : modal.choice === i ? '<em>Preview</em>' : ''}</button>`).join('');
+      body = '<h3>Theme</h3><p>Move up or down to preview. Keep the highlighted theme, or go back to cancel.</p>' +
+        `<div class="options">${rows}</div>` +
+        (modal.saving ? '<p role="status">Saving theme…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '');
+    } else if (modal.kind === 'clock') {
+      const rows = clockRows().map((r, i) =>
+        `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
+        `<span>${esc(r.label)}</span>${r.value ? `<em>◀ ${esc(r.value)} ▶</em>` : ''}</button>`).join('');
+      const now = window.GN_CLOCK ? window.GN_CLOCK.parts(new Date(), data && data.clock) : null;
+      const sample = now ? [now.date, now.time].filter(Boolean).join(' · ') : '';
+      body = `<h3>Clock</h3><p>The clock at the top of the screen, on the dim screen and on the ` +
+        `screensaver.${sample ? ` Now it shows ${esc(sample)}.` : ''}</p>` +
         `<div class="options">${rows}</div>`;
     } else if (modal.kind === 'capture') {
       body = `<h3>Quick menu buttons</h3>` +
@@ -3148,7 +3344,13 @@
     });
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        modal.choice = Number(btn.dataset.choice);
+        const next = Number(btn.dataset.choice);
+        if (modal.kind === 'theme' && next !== modal.choice) {
+          modal.choice = next;
+          modal.error = '';
+          return renderModal();
+        }
+        modal.choice = next;
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
         if (modal.kind === 'remote') return activateRemote();
@@ -3201,6 +3403,8 @@
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);
+    if (modal.kind === 'clock') return handleClock(name);
+    if (modal.kind === 'theme') return handleTheme(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -3225,6 +3429,8 @@
   function activateModal() {
     if (modal.kind === 'options') return activateOption();
     if (modal.kind === 'mouse') return handleMouse('a');
+    if (modal.kind === 'clock') return handleClock('a');
+    if (modal.kind === 'theme') return handleTheme('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;
@@ -3483,6 +3689,7 @@
     launchFailed,
     youtubeSetup: openYoutubeSetup,
     restored,
+    stick: layoutStick,
     plexLinked,
     remoteText,
     remoteLaunch,
