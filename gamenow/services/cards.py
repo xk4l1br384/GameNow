@@ -20,7 +20,8 @@ class CardsMixin:
     # Settings that are on/off show a switch on their card.
     TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
-               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport"}
+               "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport",
+               "action:lightres": "lightres"}
 
     def _decorate_action(self, item: dict) -> None:
         """Live state for an action card: a switch for on/off settings, a spinner while busy."""
@@ -97,6 +98,14 @@ class CardsMixin:
                  "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
                  "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
                  "color": "#4caf50"}]),
+            {"id": "action:lightres", "kind": "action", "name": "Light on resources",
+             "subtitle": "On" if self.settings["light_resources"] else "Off", "kicker": "Setting",
+             "glyph": "\u2618",
+             "description": "Turns off the heavier effects together, for a smaller PC: moving "
+                            "backgrounds, the background that follows the selected game, the startup "
+                            "animation, the artwork screensaver (Dim is used instead) and the focus "
+                            "glow. Turn it off to put them back as they were.",
+             "color": "#43a047"},
             {"id": "action:size", "kind": "action", "name": "Tile size",
              "subtitle": self.settings["tile_size"].title(), "kicker": "Setting", "glyph": "Aa",
              "description": "Switch between large and small tiles.", "color": "#c77dff"},
