@@ -149,6 +149,8 @@ Pure logic lives in `navinput.py`, `padmodes.py` and `web/nav.js`, and is tested
 
 ## Launching and watching (`launcher.py`, `services/session.py`)
 
+Launch admission and the updater’s transition to restarting share `_activate_lock`. A launch sets `_activating` before resolving a running process or starting a program, and releases that reservation after session state is recorded or the attempt fails. The updater waits while it is set. After reserving restart, the updater checks the session and tracked processes again outside the lock. A busy result returns the updater to its waiting phase.
+
 `launcher.launch(tile)` returns `(is_running probe, appear_timeout)`. `RunWatch` turns True once the app has been seen and then stays gone for a grace period, or never appears. The probes are:
 - Steam: the `RunningAppID` registry value plus the install folder (Big Picture: its window title);
 - Store apps: the package folder;
