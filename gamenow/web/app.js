@@ -1956,6 +1956,7 @@
       if (brandCard) {
         brandCard.subtitle = `${current.logos[current.logoIdx].label} · ${current.icons[current.iconIdx].label}`;
       }
+      current.saving = false;
       closeModal();
       return load();
     }, () => failed());
