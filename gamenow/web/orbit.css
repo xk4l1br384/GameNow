@@ -96,7 +96,8 @@ body[data-theme="light"] .o-amb, body[data-contrast="high"] .o-amb, .orbit.lite 
 .o-brand svg { width: 40px; height: 40px; stroke: none; }
 .o-status { margin-left: auto; display: flex; align-items: center; gap: var(--o-gap-m); font-weight: 700; font-size: calc(30px * var(--ts, 1)); font-variant-numeric: tabular-nums; }
 .o-hints { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; gap: var(--o-gap-m); font-weight: 700; font-size: var(--o-fs-small); color: var(--o-ink2); }
-.o-hints .o-hint { display: flex; align-items: center; }
+.o-hints .o-hint { display: inline-flex; align-items: center; gap: var(--o-gap-s); }
+.o-hints .o-gl { margin-right: 0; }
 .orbit.deton .o-hints { visibility: hidden; }
 .o-gl { display: inline-grid; place-items: center; flex: none; min-width: calc(40px * var(--ts, 1)); height: calc(40px * var(--ts, 1));
   border-radius: 20px; padding: 0 10px; margin-right: 12px; background: var(--o-ink); color: var(--o-wall);
