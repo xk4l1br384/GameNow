@@ -63,3 +63,15 @@ test('connect submits masked form values and clears the key after success', asyn
   assert.equal(ctx.libraryOwned, false);
   assert.equal(ctx.ownedGames.length, 0);
 });
+
+test('owned Steam artwork uses a validated AppID and falls back through CDN images', () => {
+  const begin = app.indexOf('  function artHtml(');
+  const end = app.indexOf('  function cardHtml(', begin);
+  const ctx = {esc: x => String(x), initials: () => 'O'};
+  vm.createContext(ctx);
+  vm.runInContext(app.slice(begin, end) + '\nthis.artHtml = artHtml;', ctx);
+  const html = ctx.artHtml({id: 'owned-steam:123', name: 'Owned'});
+  assert.match(html, /shared\.fastly\.steamstatic\.com\/store_item_assets\/steam\/apps\/123\/library_600x900_2x\.jpg/);
+  assert.doesNotMatch(ctx.artHtml({id: 'owned-steam:123/evil', name: 'Owned'}), /steamstatic/);
+  assert.match(app, /cdn\.akamai\.steamstatic\.com\/steam\/apps\/\$\{id\}\/header\.jpg/);
+});

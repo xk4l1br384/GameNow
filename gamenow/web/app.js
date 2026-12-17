@@ -1060,6 +1060,8 @@
   function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
     if (it.kind === 'podcast') return podCardArt(it);
+    const steamArt = /^owned-steam:([1-9][0-9]*)$/.exec(String(it.id));
+    if (steamArt) return `<div class="art" data-steam-art="${steamArt[1]}" data-initials="${esc(it.glyph || initials(it.name))}"><img class="cover" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamArt[1]}/library_600x900_2x.jpg" alt="" loading="lazy" decoding="async"></div>`;
     const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
       ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
@@ -3682,6 +3684,16 @@
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
+    const steam = img.closest('.art[data-steam-art]');
+    if (steam) {
+      const id = steam.dataset.steamArt;
+      const step = Number(steam.dataset.artStep || 0);
+      steam.dataset.artStep = String(step + 1);
+      if (step === 0) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_600x900_2x.jpg`;
+      else if (step === 1) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
+      else steam.innerHTML = `<span class="glyph">${esc(steam.dataset.initials)}</span>`;
+      return;
+    }
     const square = img.closest('.pod-square[data-initials]');
     if (square) {
       square.innerHTML = `<span class="glyph">${esc(square.dataset.initials)}</span>`;
