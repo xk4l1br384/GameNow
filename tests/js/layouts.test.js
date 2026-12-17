@@ -45,6 +45,11 @@ test('Layout sits first in Settings > Appearance', () => {
   assert.match(app, /\['Appearance', \['layout', 'theme'/);
 });
 
+test('mounted layouts are hidden whenever another layout is active', () => {
+  const css = fs.readFileSync(require.resolve('../../gamenow/web/style.css'), 'utf8');
+  assert.match(css, /body:not\(\[data-layout="orbit"\]\)\s+#orbit\s*,\s*body:not\(\[data-layout="spines"\]\)\s+#spines\s*\{\s*display:\s*none\s*;/);
+});
+
 test('Orbit registers as a Home-only layout that wants the stick and Start', () => {
   const ctx = { window: {} };
   for (const f of ['layouts.js', 'orbitcore.js', 'orbit.js']) {
