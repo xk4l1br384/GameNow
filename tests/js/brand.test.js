@@ -82,3 +82,51 @@ test('brand: preview mock exposes brand state and handles action:brand and actio
   state = await api.state();
   assert.deepEqual({ ...state.brand }, { logo: 'tokyo', icon: 'reticle' });
 });
+
+function brandModalHarness(activate) {
+  const source = fs.readFileSync(require.resolve('../../gamenow/web/app.js'), 'utf8');
+  const start = source.indexOf('  function openBrand(opts)');
+  const end = source.indexOf('  function renderBrand()', start);
+  const closeStart = source.indexOf('  function closeModal()');
+  const closeEnd = source.indexOf('  function button(label', closeStart);
+  assert.ok(start >= 0 && end > start && closeStart >= 0 && closeEnd > closeStart);
+  const ctx = {
+    window: { GN_BRAND: BRAND }, modal: null,
+    data: { brand: { logo: 'precision', icon: 'ring' } },
+    bridge: () => ({ activate }), renderModal: () => {}, render: () => {},
+    findItem: () => null, load: () => { ctx.loads++; }, loads: 0,
+    $: () => ({ classList: { add: () => { ctx.hidden = true; } } }),
+  };
+  vm.runInNewContext(source.slice(start, end) + source.slice(closeStart, closeEnd) +
+    '\nthis.api = { openBrand, handleBrand, closeModal, getModal: () => modal };', ctx);
+  ctx.api.openBrand();
+  return ctx;
+}
+
+test('brand: successful selection closes the modal after saving', async () => {
+  let resolve;
+  const actions = [];
+  const ctx = brandModalHarness((action) => { actions.push(action); return new Promise((r) => { resolve = r; }); });
+  ctx.api.handleBrand('down');
+  ctx.api.handleBrand('right');
+  const saving = ctx.api.handleBrand('a');
+  ctx.api.closeModal();
+  assert.ok(ctx.api.getModal(), 'cannot dismiss while the save is pending');
+  resolve({ ok: true });
+  await saving;
+  assert.deepEqual(actions, ['action:brand-apply:precision:signal']);
+  assert.equal(ctx.api.getModal(), null);
+  assert.equal(ctx.hidden, true);
+  assert.equal(ctx.loads, 1);
+  assert.equal(ctx.data.brand.icon, 'signal');
+});
+
+test('brand: failed save keeps the modal open and allows retry', async () => {
+  const ctx = brandModalHarness(() => Promise.resolve({ ok: false, message: 'Save failed' }));
+  await ctx.api.handleBrand('a');
+  assert.equal(ctx.api.getModal().saving, false);
+  assert.equal(ctx.api.getModal().error, 'Save failed');
+  assert.equal(ctx.loads, 0);
+  ctx.api.closeModal();
+  assert.equal(ctx.api.getModal(), null);
+});
