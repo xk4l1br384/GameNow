@@ -1,11 +1,20 @@
 # Changelog
 
+## Unreleased ? Steam phone setup
+
+- Added a short-lived, single-use local QR setup for Steam Library, retaining manual entry and the existing protected credential store.
+
+
 Current delivery entries are newest first. Historical release names are retained for traceability. Record completed milestones under Unreleased. When released, record the exact delivery commit, CI run and prerelease.
 
 ## Unreleased
 
 - Separate portrait, wide Home, and hero artwork plus an in-app SteamGridDB artwork picker (`X` → **Change artwork**). SteamGridDB fetching now downloads three distinct highest-resolution assets per tile instead of one square grid: `2:3` portrait covers (`600×900` preferred) for the **Games** grid, landscape capsules (`920×430` preferred, or Steam's `header.jpg`) for **Home** cards so Home tiles no longer duplicate the hero backdrop behind them, and highest-resolution heroes (`3840×1240` / `1920×620`) for the background. Existing installs with older automatic non-portrait Games covers (`schema < 2` and `width >= height`) automatically upgrade their `grid` slot to a verified `2:3` portrait when a SteamGridDB key is configured and online, without touching `wide`, `hero`, or manual picks (preserving existing art if offline or no portrait exists). From any eligible tile's `X` **Options** menu, **Change artwork** opens a controller-navigable SteamGridDB picker with `LB`/`RB` tabs for **Games cover (2:3)**, **Home card (Wide)**, and **Hero backdrop**, resolution badges, full-resolution apply (`A`), and per-slot reset (`Y`); shared ownership metadata (`art\artwork_meta.json`) and per-slot generations protect custom picks across profiles and in-flight refreshes. Decision D-87.
 
+
+- New **Obsidian Brutalist** logo lockups and icon marks plus **Settings → Appearance → Logo & Icon** picker (D-89). Replaces the legacy marks across Classic, Orbit, Spines, the boot screen, and page icon with crisp theme-aware vector SVGs of the 8-segment Obsidian ring: four logo styles (**Precision**, **Plate**, **Tokyo Masthead**, **Compact**) and four square icon styles (**Obsidian Ring**, **Signal Plate**, **Archival Core**, **Target Reticle**). Move with the D-pad to preview live, press `A` to keep, or `B` to cancel. Pure validation in `gamenow/brandprefs.py`; rendering in `gamenow/web/brand.js` and `brand.css`; tests in `tests/test_brand.py` and `tests/js/brand.test.js`.
+
+- **Obsidian Orbit controls** (D-88, from the owner's TV playtest): **LT** and **RT** now change the filter, in the order **Most played** (now the default), **A to Z**, **Favourites** (shown only while you have a favourite; shows just your favourites) and **Colour**. If you unfavourite your last favourite while on Favourites, Orbit goes back to Most played. **LB** and **RB** switch tabs (Home, Games, Media & Apps, Utilities, Settings) as on Classic, except while the dial is open. **Start** opens the Control Centre; **hold Start for two seconds** for Orbit's dial, and tap Start or press B to close it. The tip at the bottom left fades after seven seconds and hides when **X** shows details, so they no longer overlap. `gamenow/navinput.py` (`StartHold`), `services/inputloop.py`, `web/orbitcore.js`, `web/orbit.js`, `web/orbit.css`, `web/app.js`; tests in `tests/test_layouts.py`, `tests/js/orbitcore.test.js` and `tests/js/layouts.test.js`. Not yet tried on Windows with a controller.
 
 - Fixed a race between launching a game and restarting to install an update. If launch preparation is already in progress, the updater waits. Once a restart is reserved, a new game launch is declined.
 
@@ -208,3 +217,8 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Added a per-profile **Add new games automatically** switch, off by default. Store scans still update availability. Manual imports, saved shortcuts and their metadata remain available.
 
 - Combined the owner playtest fixes and optional importing in the ChatGPT playtest candidate. Updated the exact launcher bridge contract test for shortcut renaming.
+
+
+### Unreleased: Steam catalog
+
+- Add opt-in, read-only Steam owned-games browsing with protected credentials and a profile-local cache.

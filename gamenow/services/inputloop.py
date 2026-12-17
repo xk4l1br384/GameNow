@@ -39,6 +39,9 @@ class InputMixin:
         mapper_prefs = None
         nav = navinput.NavInput(self.settings["menu_buttons"])
         stick_out = navinput.StickSender()   # the analog stick for a page layout (D-85)
+        start_hold = navinput.StartHold()    # Orbit: Start tap vs 2 s hold (D-88)
+        frame = 0
+        start_frame = -2    # the last frame that reached the page-input step below
         presence = navinput.PadPresence()
         next_watch = 0.0
         hold_input = False   # see the Steam time-limit block below (#33)
@@ -76,6 +79,7 @@ class InputMixin:
         while not self._shutdown.is_set():
             now = time.monotonic()
             dt, last = now - last, now
+            frame += 1
             if now >= next_arm:
                 # If this loop stops for 30 s, every thread's stack goes to the log (a freeze record).
                 next_arm = now + 1.0
@@ -238,10 +242,24 @@ class InputMixin:
                 self._capture_step(buttons, now)
                 time.sleep(INPUT_LOOP_FAST)
                 continue
+            # Start for a page layout (Orbit, D-88): the page gets "start" when a tap is let go
+            # (it opens the Control Centre, or closes the dial) and "start-hold" after 2 s held
+            # (the dial). A press that began while this step was skipped never counts.
+            start_held = pad is not None and bool(pad.buttons & win.BUTTON["start"])
+            if layout_input:
+                if start_frame != frame - 1:
+                    start_hold.cancel(start_held)
+                start_input = start_hold.step(start_held, now)
+            else:
+                start_hold.cancel(start_held)
+                start_input = None
+            start_frame = frame
             if nav_input == "start" and not layout_input:
                 self._open_menu()            # quick settings over GameNow itself
-            elif nav_input:
-                self._emit(nav_input)        # a page layout (Orbit) opens its own dial on Start
+            elif nav_input and nav_input != "start":
+                self._emit(nav_input)
+            if start_input:
+                self._emit(start_input)
             if layout_input:
                 vec = navinput.analog_stick(pad.lx, pad.ly) if pad is not None else (0.0, 0.0)
                 send = stick_out.step(vec, now)

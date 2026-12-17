@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from .. import (
+    brandprefs,
     clockprefs,
     config,
     griddb,
@@ -100,6 +101,13 @@ class CardsMixin:
                  "subtitle": self.update_status, "kicker": "Setting", "glyph": "UP",
                  "description": "Checks GitHub for a newer build, downloads it and restarts GameNow.",
                  "color": "#4caf50"}]),
+            {"id": "action:steamcatalog", "kind": "action", "name": "Connect",
+             "subtitle": ("Connected " + self.steam_catalog_status().get("account", "")) if self.steam_catalog_status()["connected"] else "Not connected",
+             "kicker": "Setting", "glyph": "S", "description": "Connect a Steam account to browse owned games. Your key is stored for this Windows user.", "color": "#1a9fff"},
+            {"id": "action:steamcatalog-refresh", "kind": "action", "name": "Refresh",
+             "subtitle": ("Last sync: " + __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(self.steam_catalog_status()["lastSync"])) + (" ? Stale" if self.steam_catalog_status().get("stale") else "") + (" ? " + self.steam_catalog_status()["error"] if self.steam_catalog_status().get("error") else "")) if self.steam_catalog_status()["connected"] else "Not connected", "kicker": "Setting", "glyph": "?", "description": "Refresh the connected Steam catalog.", "color": "#1a9fff"},
+            {"id": "action:steamcatalog-disconnect", "kind": "action", "name": "Disconnect",
+             "subtitle": "Remove connection and cached catalog", "kicker": "Setting", "glyph": "?", "description": "Remove the Steam Library connection and cached catalog.", "color": "#1a9fff"},
             {"id": "action:lightres", "kind": "action", "name": "Light on resources",
              "subtitle": "On" if self.settings["light_resources"] else "Off", "kicker": "Setting",
              "glyph": "\u2618",
@@ -124,6 +132,12 @@ class CardsMixin:
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
              "description": "Preview a theme, then choose whether to keep it.", "color": "#5b6b8c"},
+            {"id": "action:brand", "kind": "action", "name": "Logo & Icon",
+             "subtitle": brandprefs.brand_summary(self.settings["brand"]), "kicker": "Setting",
+             "glyph": "\u25C8",
+             "description": "Choose the Obsidian logo lockup and icon style shown across the launcher "
+                            "and startup screen. Move to preview, press A to keep, or B to cancel.",
+             "color": "#e63322"},
             {"id": "action:accent", "kind": "action", "name": "Accent colour",
              "subtitle": self.settings["accent"].title(), "kicker": "Setting", "glyph": "\u25C8",
              "description": "Choose the Prism palette.", "color": "#818cf8"},

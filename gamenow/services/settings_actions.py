@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import clockprefs, config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
+from .. import brandprefs, clockprefs, config, griddb, launcher, lightres, log, padmodes, stock, system, updater, win
 from .. import preview_mode, supervision
 from ..build_info import BUILD_ID, BUILD_NUMBER
 from .common import startup_command
@@ -48,6 +48,10 @@ class SettingsMixin:
             return {"open": "import", "refresh": False}
         if action == "add":
             return {"open": "add", "refresh": False}
+        if action == "steamcatalog":
+            return {"open": "steamcatalog", "refresh": False}
+        if action in ("steamcatalog-refresh", "steamcatalog-disconnect"):
+            return {"open": action, "refresh": False}
         if action == "sgdb":
             return {"open": "sgdb", "refresh": False}
         if action == "art":
@@ -88,6 +92,26 @@ class SettingsMixin:
                 return {"ok": False, "message": "Could not save the theme. Your previous theme is still selected.",
                         "refresh": False}
             return {"ok": True, "refresh": False}
+        if action == "brand":
+            return {"open": "brand", "brand": brandprefs.brand_options(), "refresh": False}
+        if action.startswith("brand-apply:"):
+            logo, sep, icon = action[len("brand-apply:"):].partition(":")
+            if not sep or not brandprefs.is_valid_pair(logo, icon):
+                return {"ok": False, "message": "Unknown logo or icon choice.", "refresh": False}
+            proposed = {"logo": logo, "icon": icon}
+            with self._state_lock:
+                previous = dict(self.settings["brand"])
+                if proposed == previous:
+                    return {"ok": True, "brand": previous, "refresh": False}
+                self.settings["brand"] = proposed
+            self._save()
+            if self.save_failed:
+                with self._state_lock:
+                    if self.settings["brand"] == proposed:
+                        self.settings["brand"] = previous
+                return {"ok": False, "message": "Could not save the logo and icon choice. Your previous choice is still selected.",
+                        "refresh": False}
+            return {"ok": True, "brand": proposed, "refresh": False}
         if action == "startup":
             return {"message": self._toggle_startup()}
         if action == "home-ready" or action.startswith("update-"):

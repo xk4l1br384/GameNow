@@ -1,11 +1,32 @@
 # GameNow - Obsidian validation
 
+## Steam phone setup checks
+
+On a trusted LAN, open Steam Library in Settings, scan the QR from a phone, connect, and verify status refresh. Repeat with Cancel/B and expiry; verify the URL no longer works. Check controller focus and readability at 720p and 1080p, larger text, and high contrast. Verify Windows firewall behavior and real DPAPI storage on the target PC.
+
+
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
 ## Separate portrait/wide/hero artwork & SteamGridDB picker (D-87)
 
 - With a SteamGridDB API key configured privately on an existing install that has legacy square `.grid` files, launch GameNow (no manual refresh required) and confirm legacy automatic Games covers upgrade to crisp `2:3` portraits (e.g. Sea of Stars, Phantom Blade Zero), **Home** cards fetch wide landscape capsules distinct from the hero backdrop behind them (e.g. Queen's Domain), and existing `wide`, `hero`, or already-portrait covers stay untouched.
 - Press `X` on a Steam title and a non-Steam title (from **Games** or **Home → Jump Back In**) and choose **Change artwork**. Confirm the picker opens on **Games cover (2:3)** from Games or **Home card (Wide)** from Home, `LB`/`RB` switches cleanly across **Games cover (2:3)**, **Home card (Wide)**, and **Hero backdrop**, D-pad navigates with visible focus rings and resolution badges, `A` applies the chosen artwork without altering the other two slots, `Y` resets one slot to automatic, `B` closes, and picks persist after restart and across **Utilities → Refresh artwork** (and across profiles). Repeat at 720p/1080p with Larger text, Light theme, and High contrast. Never include the API key in logs or evidence.
+
+## Obsidian Brutalist logo & icon picker (D-89)
+
+- Open **Settings → Appearance → Logo & Icon** with the controller only. Confirm the live preview box and top-bar lockup update immediately as you move Left/Right across **Precision**, **Plate**, **Tokyo Masthead**, and **Compact** on the Logo row, and across **Obsidian Ring**, **Signal Plate**, **Archival Core**, and **Target Reticle** on the Icon row.
+- Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the boot splash and top bar preserve the choice across Classic, Orbit, and Spines.
+- Check readability at 720p, 1080p, and 4K across Obsidian, Light (archival dark-on-light Precision mark), Night Shift, Signal Run, High contrast, and Larger text.
+
+## Orbit filters, tabs, Start hold and tip (D-88)
+
+- Automated: `python -B -m unittest tests.test_layouts` (`StartHoldTests`, and `StartInputLoopTests` driving the real controller loop with a fake clock: tap, 2 s hold, Classic unchanged, a press begun behind a dialog). `node --test tests/js/orbitcore.test.js tests/js/layouts.test.js` (filter order, Favourites only with favourites, fallback, input routing, and Orbit itself on a stand-in page: LT/RT badges, filters, LB/RB, Start tap/hold/close, the 7 s tip and Details).
+- Settings → Layout → Orbit, on the TV with a controller. Home opens on **Most played** (with no saved choice). The filter bar shows LT and RT badges. Without favourites the pills are Most played, A to Z, Colour. RT and LT step through them, a message names each, and the choice is kept after a restart.
+- Y on a game to favourite it: a **Favourites** pill appears between A to Z and Colour. RT to Favourites: only favourite games are on the field. Unfavourite each in turn: when the last one goes, the filter is Most played and every game is back. Restart with Favourites saved and no favourites: Most played.
+- LB and RB on Orbit switch to the other tabs (Games, Media & Apps, Utilities, Settings) and back to Home, where Orbit is as you left it. With the dial open, LB and RB do nothing.
+- Start pressed and let go quickly: the Control Centre opens. Start held: the dial opens at two seconds, and letting go then does not also open the Control Centre. With the dial open, tap Start (or B): it closes and the Control Centre does not open. Holding Start in a dialog or the Control Centre and letting go after it closes does nothing on Orbit. On Classic and Spines, Start opens the Control Centre at once as before; the quick menu buttons (View + LB + RB by default) still open the Control Centre everywhere.
+- The two-line tip at the bottom left fades about seven seconds after Orbit appears (no fade with Reduce motion), and shows again the next time Home is opened. Press X within the first seven seconds: the tip goes at once and Details never overlaps it. Check at 720p, 1080p and 4K.
+- Browser preview: `preview.html?layout=orbit`: M opens and closes the dial, Escape tapped opens the Control Centre, PageUp/PageDown step the filters, Tab/Shift+Tab switch tabs.
 
 ## Launch and update restart race
 
@@ -31,13 +52,13 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - Settings → **Layout** (first under Appearance) reads Classic. Press A: it reads Orbit and a short message says so. Press A again: Spines (D-86), and once more: Classic. Leave it on Orbit and restart GameNow: it's still Orbit.
 - Home in Orbit: covers on a round field, the most recently played nearest the middle, the clock in the middle when nothing runs. The game under the lens fills the panel on the left (logo or name, last played, play time). Check at 720p, 1080p and 4K: nothing is cut off and the field is round, not stretched.
 - Left stick: the lens moves smoothly with no lag you can feel; games near it grow; let go and it settles on one game. Push only a little: it moves slowly. D-pad: one game at a time in that direction. The stick no longer jumps between items in Orbit, and still works as before on the other tabs.
-- LB and RB: the covers glide to Colour, A to Z and Most played, a message names each, and the choice is kept after a restart. In Colour, covers of the same colour sit together (it may take a few seconds after the first start while the covers are read).
+- LT and RT (LB and RB before D-88): the covers glide between the filters, a message names each, and the choice is kept after a restart. In Colour, covers of the same colour sit together (it may take a few seconds after the first start while the covers are read).
 - A on a game starts it; when it's running, A on it switches back to it. X shows details, and X or B hides them. Y favourites (the star shows, Unfavourite next time). View opens the same options as on Classic. B with no details goes to the game nearest the middle.
-- Start opens the dial. With nothing running, Back to game is greyed out. Point with the stick at each of the eight wedges, and with the D-pad. Wi-Fi and Bluetooth opens a second dial; B goes back. Each wedge opens what it says: Search, Media & Apps, the Control Centre, Settings, Utilities, All games, the Wi-Fi and Bluetooth screens. B from the first dial or Start closes it.
+- Start held for two seconds (Start tapped before D-88) opens the dial. With nothing running, Back to game is greyed out. Point with the stick at each of the eight wedges, and with the D-pad. Wi-Fi and Bluetooth opens a second dial; B goes back. Each wedge opens what it says: Search, Media & Apps, the Control Centre, Settings, Utilities, All games, the Wi-Fi and Bluetooth screens. B from the first dial or Start closes it.
 - From Games, Media & Apps, Utilities or Settings (opened from the dial), B on the top tabs comes back to Orbit. LB and RB still switch tabs there.
 - With a game running, go back to GameNow: the game is in the middle with Playing now, Back to game is on the dial and works. The Control Centre still opens from the Xbox button and the quick menu as before.
 - Settings → Theme Light, High contrast on, Text size Larger, Reduce motion on, Light on resources on: Orbit follows each (no glide with Reduce motion or Light on resources; a yellow ring with High contrast). The focus ring shows on bright and dark covers.
-- Settings → Theme Night Shift, then Signal Run: Orbit's background, panel text, rings, dial and focus ring take the theme's colours, and the current arrangement pill (LB/RB) has the theme's accent outline. With High contrast on, it's black and yellow whatever the theme.
+- Settings → Theme Night Shift, then Signal Run: Orbit's background, panel text, rings, dial and focus ring take the theme's colours, and the current filter pill (LT/RT) has the theme's accent outline. With High contrast on, it's black and yellow whatever the theme.
 - With Orbit on, watch GameNow's CPU in Task Manager while moving the stick, and compare with Classic.
 - In `gamenow.log`, the switch shows `layout: orbit`; no errors from the page.
 

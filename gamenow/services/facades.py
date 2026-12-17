@@ -17,6 +17,39 @@ class PageApi:
     def state(self) -> dict:
         return self._api.state()
 
+    def steam_catalog_status(self) -> dict:
+        return self._api.steam_catalog_status()
+
+    def steam_catalog_connect(self, account: str, key: str) -> dict:
+        return self._api.steam_catalog_connect(account, key)
+
+    def steam_setup_start(self) -> dict:
+        return self._api.steam_setup_start()
+
+    def steam_setup_status(self, url: str) -> dict:
+        return self._api.steam_setup_status(url)
+
+    def steam_setup_cancel(self, url: str) -> dict:
+        return self._api.steam_setup_cancel(url)
+
+    def steam_catalog_refresh(self, automatic: bool = False) -> dict:
+        return self._api.steam_catalog_refresh(automatic is True)
+
+    def steam_catalog_disconnect(self) -> dict:
+        return self._api.steam_catalog_disconnect()
+
+    def steam_catalog_games(self) -> dict:
+        return self._api.steam_catalog_games()
+
+    def steam_install(self, appid: str) -> dict:
+        return self._api.steam_install(appid)
+
+    def steam_install_play(self, appid: str) -> dict:
+        return self._api.steam_install_play(appid)
+
+    def steam_downloads_open(self) -> dict:
+        return self._api.steam_downloads_open()
+
     def menu_state(self) -> dict:
         return self._api.menu_state() if self._api.menu_open and self._api._inline_menu else {}
 

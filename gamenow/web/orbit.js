@@ -1,7 +1,9 @@
 /* Obsidian Orbit: a Home layout (D-85; docs/design/orbit.md). Every game on one round field:
  * the middle is now, the further out the longer since it was played. The left stick moves a
- * lens and games near it swell; the D-pad steps to the next game; LB and RB rearrange the field
- * (cover colour, A to Z, hours played); Start opens a dial of eight fixed directions.
+ * lens and games near it swell; the D-pad steps to the next game; LT and RT change the filter
+ * (Most played, A to Z, Favourites, Colour); LB and RB switch the launcher's tabs as in Classic.
+ * Start tapped opens the Control Centre; Start held 2 s opens a dial of eight fixed directions
+ * (D-88; Python times the hold, orbitcore.route decides what each input does).
  *
  * The rules are in orbitcore.js. This file draws them and talks to app.js through the `api`
  * layouts.js describes, so launching, favourites, options and search are the launcher's own. */
@@ -34,7 +36,7 @@
   const MARK = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 35 12 31 34 14 38 5 22Z" fill="#2B2D33"/><path d="M20 2 35 12 22 20Z" fill="#6E7180"/><path d="M20 2 22 20 5 22Z" fill="#474A55"/><path d="M22 20 35 12 31 34Z" fill="#3A3D47"/><path d="M5 22 22 20 14 38Z" fill="#1C1D22"/><path d="M22 20 31 34 14 38Z" fill="#24262C"/></svg>';
 
   let api = null, host = null, root = null, $ = null;
-  let data = null, games = [], items = [], byId = new Map(), libKey = '';
+  let data = null, allGames = [], games = [], items = [], byId = new Map(), libKey = '';
   let shown = false, raf = 0, lastT = 0;
   let arr = readArr();
   const st = {
@@ -44,7 +46,8 @@
   };
 
   function readArr() {
-    try { const a = localStorage.getItem(ARR_KEY); return CORE.ARRANGEMENTS.includes(a) ? a : 'colour'; } catch (e) { return 'colour'; }
+    // Unknown or missing: Most played. Favourites with no favourites is resolved in show().
+    try { const a = localStorage.getItem(ARR_KEY); return CORE.ARRANGEMENTS.includes(a) ? a : CORE.DEFAULT_ARRANGEMENT; } catch (e) { return CORE.DEFAULT_ARRANGEMENT; }
   }
   function saveArr() { try { localStorage.setItem(ARR_KEY, arr); } catch (e) { /* optional */ } }
   const reduceMotion = () => Boolean((data && data.reduceMotion) || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches));
@@ -74,6 +77,7 @@
                 <div>${ic('rings')}<span>The middle is now. The further out a game sits, the longer since you played it.</span></div>
                 <div>${ic('lens')}<span>Left stick moves the lens. The D-pad steps to the next game.</span></div>
               </div>
+              <div class="o-hints"></div>
             </div>
             <div class="o-field">
               <div class="o-table"></div>
@@ -133,7 +137,7 @@
   }
 
   function keyOf(list, running) {
-    return JSON.stringify([running, list.map((g) => [g.id, g.icon, g.lastPlayed, g.favorite, g.playSeconds, g.name, g.logo])]);
+    return JSON.stringify([running, arr, list.map((g) => [g.id, g.icon, g.lastPlayed, g.favorite, g.playSeconds, g.name, g.logo])]);
   }
 
   function buildField() {
@@ -156,7 +160,7 @@
     $('.o-empty').classList.toggle('hidden', games.length > 0);
     $('.o-field').classList.toggle('hidden', !games.length);
     if (!games.length) {
-      $('.o-empty').innerHTML = '<b>No games yet</b>Press Start and choose Utilities to add games, or All games to look through every library.';
+      $('.o-empty').innerHTML = '<b>No games yet</b>Press RB to go to the other tabs and choose Utilities to add games, or Games to look through every library.';
     }
   }
 
@@ -197,7 +201,7 @@
     $('.o-rim').innerHTML = h;
   }
   function drawArr() {
-    $('.o-arr').innerHTML = G('lb') + CORE.ARRANGEMENTS.map((a) => `<span class="o-pill${a === arr ? ' cur' : ''}">${CORE.ARR_LABEL[a]}</span>`).join('') + G('rb');
+    $('.o-arr').innerHTML = G('lt') + CORE.arrangements(allGames).map((a) => `<span class="o-pill${a === arr ? ' cur' : ''}">${CORE.ARR_LABEL[a]}</span>`).join('') + G('rt');
   }
 
   // --- the lens, one frame at a time -------------------------------------------------------
@@ -316,6 +320,8 @@
       `<span>${G('y')}${g.favorite ? 'Unfavourite' : 'Favourite'}</span><span>${G('view')}Options</span>`;
     const det = $('.o-det');
     det.classList.toggle('on', st.det);
+    root.classList.toggle('deton', st.det);   // the bottom-left tip never sits under Details
+    if (st.det) legendHide();
     det.innerHTML = `<span>Last played</span><b>${run ? 'Now' : esc(CORE.lastText(g.days, false).replace(/^Played /, ''))}</b>` +
       `<span>Play time</span><b>${esc(g.playSeconds >= 60 ? api.playTime(g.playSeconds) : 'None yet')}</b>` +
       `<span>Played from Obsidian</span><b>${g.playCount ? `${g.playCount} time${g.playCount === 1 ? '' : 's'}` : 'Not yet'}</b>` +
@@ -339,7 +345,8 @@
     const day = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
     $('.o-disc b').textContent = parts.time;
     $('.o-disc span').textContent = parts.date || day;
-    $('.o-status').innerHTML = `<span class="o-hint">${G('start')}Menu</span>${st.running ? `<span>${esc(parts.time)}</span>` : ''}`;
+    $('.o-hints').innerHTML = `<span class="o-hint">${G('start')}Control Centre</span><span class="o-hint"><span>Hold</span>${G('start')}Menu</span>`;
+    $('.o-status').innerHTML = st.running ? `<span>${esc(parts.time)}</span>` : '';
   }
 
   // --- cover colour --------------------------------------------------------------------------
@@ -402,8 +409,16 @@
   // --- input ---------------------------------------------------------------------------------
   function onInput(name) {
     if (!shown) return false;
-    if (st.dial) { dialPress(name); return true; }
-    if (name === 'start') { openDial('main'); return true; }
+    switch (CORE.route(name, Boolean(st.dial))) {
+      case 'close': api.sound('back'); closeDial(); return true;
+      case 'dial-input': dialPress(name); return true;
+      case 'dial': openDial('main'); return true;
+      case 'cc': api.controlCentre(); return true;
+      case 'tabs': return false;   // app.js switches tabs, the same path as Classic
+      case 'arr-prev': setArrangement(CORE.nextArrangement(arr, -1, allGames)); return true;
+      case 'arr-next': setArrangement(CORE.nextArrangement(arr, 1, allGames)); return true;
+      default: break;
+    }
     if (!items.length) {
       if (name === 'a' || name === 'y') api.section('games');
       return true;
@@ -428,20 +443,21 @@
       case 'view':
         api.options(g);
         return true;
-      case 'lb': case 'rb':
-        arr = CORE.nextArrangement(arr, name === 'rb' ? 1 : -1);
-        saveArr();
-        arrange(true);
-        api.toast(CORE.ARR_SAY[arr]);
-        return true;
       case 'b':
         if (st.det) { st.det = false; info(true); return true; }
         api.sound('back');
         select(CORE.centreMost(items.map((x) => x.b)), true);
         return true;
       default:
-        return true;   // LT, RT and the rest do nothing here (Classic underneath must not act)
+        return true;   // the rest do nothing here (Classic underneath must not act)
     }
+  }
+  function setArrangement(next) {
+    if (!next || next === arr) return;
+    arr = next;
+    saveArr();
+    if (!useGames(true)) arrange(true);
+    api.toast(CORE.ARR_SAY[arr]);
   }
   function onStick(x, y) {
     st.stick = { x, y };
@@ -455,7 +471,8 @@
   // --- the dial ------------------------------------------------------------------------------
   function dialCtx() {
     const i = st.running ? byId.get(st.running) : undefined;
-    const run = i !== undefined ? items[i].g : (st.running ? { id: st.running, name: 'Your game' } : null);
+    const hidden = st.running && i === undefined ? allGames.find((g) => g.id === st.running) : null;   // filtered out
+    const run = i !== undefined ? items[i].g : (st.running ? hidden || { id: st.running, name: 'Your game' } : null);
     return { running: run };
   }
   function openDial(kind, i) {
@@ -572,6 +589,44 @@
   }
 
   // --- what app.js calls -------------------------------------------------------------------
+  // Draw the games the current filter shows. False when they are already on the field.
+  function useGames(anim) {
+    const list = CORE.visibleGames(allGames, arr);
+    const key = keyOf(list, st.running);
+    if (key === libKey) return false;
+    const selId = items[st.sel] ? items[st.sel].g.id : null;
+    libKey = key;
+    games = list;
+    buildField();
+    if (items.length) {
+      const keep = selId !== null ? byId.get(selId) : undefined;
+      st.sel = keep !== undefined ? keep : (st.running && byId.has(st.running) ? byId.get(st.running)
+        : items.reduce((m, it, i) => ((it.g.days ?? Infinity) < (items[m].g.days ?? Infinity) ? i : m), 0));
+      arrange(anim);
+      if (!anim || keep === undefined) { st.lens = { ...items[st.sel].b }; st.lt = { ...items[st.sel].b }; }
+      info(true);
+      place();
+    } else {
+      drawArr();
+    }
+    setTimeout(learnHues, 400);
+    return true;
+  }
+
+  // The tip at the bottom left: shown when Orbit comes on screen, gone after LEGEND_MS, and
+  // straight away when Details opens (Reduce motion: no fade).
+  let legendT = 0;
+  function legendShow() {
+    clearTimeout(legendT);
+    root.classList.remove('legend-gone');
+    legendT = setTimeout(legendHide, CORE.LEGEND_MS);
+  }
+  function legendHide() {
+    clearTimeout(legendT);
+    legendT = 0;
+    root.classList.add('legend-gone');
+  }
+
   function show(d) {
     data = d;
     const wasShown = shown;
@@ -579,34 +634,19 @@
     root.classList.toggle('lite', lite());
     fit();
     st.running = d.running || null;
-    const list = gamesFrom(d);
-    const key = keyOf(list, st.running);
-    if (key !== libKey) {
-      const selId = items[st.sel] ? items[st.sel].g.id : null;
-      libKey = key;
-      games = list;
-      buildField();
-      if (items.length) {
-        const keep = selId !== null ? byId.get(selId) : undefined;
-        st.sel = keep !== undefined ? keep : (st.running && byId.has(st.running) ? byId.get(st.running)
-          : items.reduce((m, it, i) => ((it.g.days ?? Infinity) < (items[m].g.days ?? Infinity) ? i : m), 0));
-        arrange(wasShown);
-        if (!wasShown || keep === undefined) { st.lens = { ...items[st.sel].b }; st.lt = { ...items[st.sel].b }; }
-        info(true);
-        place();
-      } else {
-        drawArr();
-      }
-      setTimeout(learnHues, 400);
-    } else if (!wasShown) {
-      info(true);
-    }
+    allGames = gamesFrom(d);
+    // A filter that no longer applies (the last favourite was unfavourited) becomes Most played.
+    const next = CORE.resolveArrangement(arr, allGames);
+    if (next !== arr) { arr = next; saveArr(); }
+    if (!useGames(wasShown) && !wasShown) info(true);
+    if (!wasShown) legendShow();
     clock();
     loop();
   }
   function hide() {
     shown = false;
     closeDial();
+    clearTimeout(legendT);
     st.stick = { x: 0, y: 0 };
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }

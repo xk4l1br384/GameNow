@@ -106,14 +106,15 @@
   let librarySort = 0;
   let appMovePending = false;
   let libraryFavourites = false;
+  let libraryOwned = false, ownedGames = [], ownedRequest = 0;
   let libraryGames = [];
   const sectionFocus = new Map();
   const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
     ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
   const utilityColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.35 ? 3 : 5;
-  const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
+  const syncLibrary = () => { libraryGames = NAV.libraryItems(libraryOwned ? ownedGames : data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
   const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [], mediaShelves: data.mediaShelves || [],
-    gridCols: gameColumns(), utilityCols: utilityColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
+    gridCols: gameColumns(), utilityCols: utilityColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites && !libraryOwned });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
   const currentShelves = () => data ? NAV.shelvesFor(st, navCtx()) : [];
   const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -178,10 +179,11 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['layout', 'theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'brand', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
+    ['Steam Library', ['steamcatalog', 'steamcatalog-refresh', 'steamcatalog-disconnect']],
     ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
     ['Profile and system', ['profiles', 'startup', 'shell', 'exit']],
   ];
@@ -304,12 +306,14 @@
     if (wake() || !data) return;
     if (splashName) return;   // Python handles B while launching
     if (modal) {
+      if (name === 'start-hold') return;   // Orbit's own (D-88); nothing in a dialog
       if (name === 'start') return bridge().activate('action:controlcentre');
       sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
       return handleModal(name);
     }
     // A Home layout other than Classic (D-85) takes input first while it is on screen.
     if (typeof layoutShown !== 'undefined' && layoutShown && layoutShown.onInput(name)) return syncLayoutInput();
+    if (name === 'start-hold') return;   // Start held 2 s is only Orbit's dial (D-88)
     if (name === 'start') return bridge().activate('action:controlcentre');
     if (appMovePending && st.moving && (name === 'left' || name === 'right')) return;
     const before = JSON.stringify(st);
@@ -605,9 +609,50 @@
     if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
+  let steamPollBusy = false;
+  function refreshOwnedGames() {
+    if (steamPollBusy || !libraryOwned || st.section !== 'games' || document.hidden || coveredName) return Promise.resolve();
+    steamPollBusy = true;
+    const request = ownedRequest;
+    return bridge().steam_catalog_games().then(r => {
+      if (request !== ownedRequest || !libraryOwned || st.section !== 'games' || document.hidden || coveredName) return;
+      const selected = currentItems()[st.index];
+      const id = selected?.id, appid = selected?.steamAppid;
+      ownedGames = r.items || [];
+      syncLibrary();
+      const index = libraryGames.findIndex(it => it.id === id || (appid && it.steamAppid === appid));
+      if (index >= 0) st.index = index;
+      render();
+    }).catch(() => {}).finally(() => { steamPollBusy = false; });
+  }
+  setInterval(refreshOwnedGames, 3000);
+
+  function activateOwnedSteam(id) {
+    const item = ownedGames.find(it => it.id === id);
+    if (!item) return;
+    const appid = id.slice('owned-steam:'.length);
+    if (item.installState === 'installed') {
+      return bridge().steam_install_play(appid).then(r => {
+        if (r?.splash) splash(r.splash);
+        else if (r?.message) toast(r.message);
+      });
+    }
+    if (['queued', 'downloading', 'finishing'].includes(item.installState)) {
+      return bridge().steam_downloads_open().then(r => { if (!r?.ok) toast('Could not open Steam downloads.'); });
+    }
+    if (item.installState === 'sent') return;
+    openConfirm({title: `Install ${item.name}?`, text: 'Install on this PC. Steam may ask you to confirm the installation location.', yes: 'Install', no: 'Cancel', choice: 1}, () => {
+      bridge().steam_install(appid).then(r => {
+        if (!r?.ok) toast(r?.error || 'Could not open Steam.');
+        return refreshOwnedGames();
+      }).catch(() => toast('Could not open Steam.'));
+    });
+  }
+
   let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
+      if (String(e.id).startsWith('owned-steam:')) return activateOwnedSteam(e.id);
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
       if (activateInFlight) return;
@@ -624,9 +669,13 @@
         if (r.open === 'youtubeplayer') return openYoutubePlayer(r);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
+        if (r.open === 'steamcatalog') return openSteamCatalog();
+        if (r.open === 'steamcatalog-refresh') return steamCatalogAction('steam_catalog_refresh');
+        if (r.open === 'steamcatalog-disconnect') return openConfirm({ title: 'Disconnect Steam Library?', text: 'Remove the connection and cached owned games.', yes: 'Disconnect', no: 'Cancel' }, () => steamCatalogAction('steam_catalog_disconnect'));
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'clock') return openClock();
         if (r.open === 'theme') return openTheme(r.themes);
+        if (r.open === 'brand') return openBrand(r.brand);
         if (r.open === 'import') return openImport();
         if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
@@ -716,9 +765,10 @@
       ev.preventDefault();
       return handle(ev.shiftKey ? 'lb' : 'rb');
     }
+    // M opens and closes a layout's dial, like holding Start (D-88); Escape tapped is the Control Centre.
     if (typeof layoutShown !== 'undefined' && layoutShown && !modal && (ev.key === 'm' || ev.key === 'M')) {
       ev.preventDefault();
-      return handle('start');
+      return handle('start-hold');
     }
     const name = KEY_MAP[ev.key];
     if (name) {
@@ -807,6 +857,7 @@
     renderRow();
     renderHint();
     syncLayout();
+    paintBrand();
   }
 
   // --- Home layouts (D-85, layouts.js) -----------------------------------------------------
@@ -1049,6 +1100,8 @@
   function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
     if (it.kind === 'podcast') return podCardArt(it);
+    const steamArt = /^owned-steam:([1-9][0-9]*)$/.exec(String(it.id));
+    if (steamArt) return `<div class="art" data-steam-art="${steamArt[1]}" data-initials="${esc(it.glyph || initials(it.name))}"><img class="cover" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamArt[1]}/library_600x900_2x.jpg" alt="" loading="lazy" decoding="async"></div>`;
     const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
       ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
@@ -1136,7 +1189,7 @@
     const box = $('libraryTools');
     box.hidden = st.section !== 'games';
     if (box.hidden) return;
-    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryFavourites ? 'Favourites only' : 'All games'];
+    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryOwned ? 'Owned on Steam' : libraryFavourites ? 'Favourites only' : 'All games'];
     const html = labels.map((label, i) => `<button type="button" data-tool="${i}" class="library-tool${st.zone === 'tools' && (st.toolIndex || 0) === i ? ' focus' : ''}">${esc(label)}</button>`).join('');
     if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -1144,7 +1197,18 @@
     if (i === 0) return openSearch();
     const id = currentItems()[st.index] && currentItems()[st.index].id;
     if (i === 1) librarySort = (librarySort + 1) % LIBRARY_SORTS.length;
-    else if (i === 2) libraryFavourites = !libraryFavourites;
+    else if (i === 2) {
+      if (!libraryFavourites && !libraryOwned) libraryFavourites = true;
+      else if (libraryFavourites) {
+        libraryFavourites = false; libraryOwned = true;
+        const request = ++ownedRequest;
+        const refresh = data.steamCatalog?.connected && data.steamCatalog?.stale ? bridge().steam_catalog_refresh(true).catch(() => null) : Promise.resolve();
+        refresh.then(() => bridge().steam_catalog_games()).then(r => {
+          if (request !== ownedRequest || !libraryOwned) return;
+          ownedGames = r.items || []; syncLibrary(); st.index = 0; render();
+        }).catch(() => toast('Could not load the Steam catalog.'));
+      } else { libraryOwned = false; ownedRequest++; }
+    }
     else return;
     syncLibrary();
     const index = libraryGames.findIndex((it) => it.id === id);
@@ -1908,6 +1972,124 @@
     document.body.dataset.theme = preview || data?.theme || 'obsidian';
   }
 
+  function paintBrand() {
+    if (typeof window === 'undefined' || !window.GN_BRAND) return;
+    const preview = modal?.kind === 'brand'
+      ? { logo: modal.logos[modal.logoIdx]?.id, icon: modal.icons[modal.iconIdx]?.id }
+      : (data && data.brand);
+    window.GN_BRAND.apply(preview);
+  }
+
+  function openBrand(opts) {
+    const B = typeof window !== 'undefined' ? window.GN_BRAND : null;
+    const logos = (opts && Array.isArray(opts.logo) && opts.logo.length)
+      ? opts.logo : (B ? B.LOGO_IDS.map((id) => ({ id, label: B.LOGO_LABELS[id] })) : []);
+    const icons = (opts && Array.isArray(opts.icon) && opts.icon.length)
+      ? opts.icon : (B ? B.ICON_IDS.map((id) => ({ id, label: B.ICON_LABELS[id] })) : []);
+    if (!logos.length || !icons.length) return;
+    const cur = (data && data.brand) || { logo: 'precision', icon: 'ring' };
+    modal = {
+      kind: 'brand',
+      logos,
+      icons,
+      logoIdx: Math.max(0, logos.findIndex((x) => x.id === cur.logo)),
+      iconIdx: Math.max(0, icons.findIndex((x) => x.id === cur.icon)),
+      row: 0,
+      choice: 1,
+      saving: false,
+      error: '',
+    };
+    renderModal();
+  }
+
+  function saveBrand() {
+    const current = modal;
+    if (!current || current.kind !== 'brand' || current.saving) return;
+    const logo = current.logos[current.logoIdx]?.id;
+    const icon = current.icons[current.iconIdx]?.id;
+    if (!logo || !icon) return;
+    current.saving = true;
+    current.error = '';
+    renderModal();
+    const failed = (message) => {
+      if (modal !== current) return;
+      current.saving = false;
+      current.error = message || 'Could not save the logo and icon choice. Your previous choice is still selected.';
+      renderModal();
+    };
+    return bridge().activate(`action:brand-apply:${logo}:${icon}`).then((r) => {
+      if (modal !== current) return;
+      if (!r?.ok) return failed(r?.message);
+      data.brand = { logo, icon };
+      const brandCard = findItem('action:brand');
+      if (brandCard) {
+        brandCard.subtitle = `${current.logos[current.logoIdx].label} · ${current.icons[current.iconIdx].label}`;
+      }
+      current.saving = false;
+      closeModal();
+      return load();
+    }, () => failed());
+  }
+
+  function handleBrand(name) {
+    const current = modal;
+    if (current.saving) return;
+    if (name === 'b') return closeModal();
+    if (name === 'up') { current.row = Math.max(0, current.row - 1); current.error = ''; return renderModal(); }
+    if (name === 'down') { current.row = Math.min(2, current.row + 1); current.error = ''; return renderModal(); }
+    if (name === 'left' || name === 'right') {
+      const d = name === 'left' ? -1 : 1;
+      current.error = '';
+      if (current.row === 0) current.logoIdx = (current.logoIdx + d + current.logos.length) % current.logos.length;
+      else if (current.row === 1) current.iconIdx = (current.iconIdx + d + current.icons.length) % current.icons.length;
+      else current.choice = current.choice === 0 ? 1 : 0;
+      return renderModal();
+    }
+    if (name === 'a') {
+      if (current.row === 2 && current.choice === 0) return closeModal();
+      return saveBrand();
+    }
+  }
+
+  function renderBrand() {
+    const B = typeof window !== 'undefined' ? window.GN_BRAND : null;
+    const cur = (data && data.brand) || { logo: 'precision', icon: 'ring' };
+    const selLogo = modal.logos[modal.logoIdx] || modal.logos[0];
+    const selIcon = modal.icons[modal.iconIdx] || modal.icons[0];
+    const logoBtns = modal.logos.map((item, i) => {
+      const focused = modal.row === 0 && modal.logoIdx === i;
+      const picked = modal.logoIdx === i;
+      const art = B ? B.logoSvg(item.id, { className: 'ob-logo-svg' }) : '';
+      return `<button type="button" class="brand-choice${picked ? ' selected' : ''}${focused ? ' focus' : ''}" data-brand-logo="${i}"${modal.saving ? ' disabled' : ''}>` +
+        `<span class="brand-choice-art">${art}</span>` +
+        `<span class="brand-choice-name">${esc(item.label)}</span>` +
+        `<span class="brand-choice-tag">${item.id === cur.logo ? 'Current' : picked ? 'Preview' : ''}</span></button>`;
+    }).join('');
+    const iconBtns = modal.icons.map((item, i) => {
+      const focused = modal.row === 1 && modal.iconIdx === i;
+      const picked = modal.iconIdx === i;
+      const art = B ? B.iconSvg(item.id, { className: 'ob-icon-svg' }) : '';
+      return `<button type="button" class="brand-choice${picked ? ' selected' : ''}${focused ? ' focus' : ''}" data-brand-icon="${i}"${modal.saving ? ' disabled' : ''}>` +
+        `<span class="brand-choice-art">${art}</span>` +
+        `<span class="brand-choice-name">${esc(item.label)}</span>` +
+        `<span class="brand-choice-tag">${item.id === cur.icon ? 'Current' : picked ? 'Preview' : ''}</span></button>`;
+    }).join('');
+    const savedChoice = modal.choice;
+    if (modal.row !== 2) modal.choice = -1;
+    const actions = `<div class="modal-actions${modal.row === 2 ? ' active' : ''}">${button('Cancel', 0)}${button('Keep', 1, true)}</div>`;
+    modal.choice = savedChoice;
+    return `<h3>Logo &amp; Icon</h3>` +
+      `<p>Preview the Obsidian logo lockup and icon mark. Press A to keep, or B to cancel.</p>` +
+      `<div class="brand-preview">` +
+      `<div class="brand-preview-logo">${B ? B.logoSvg(selLogo.id, { className: 'ob-logo-svg' }) : ''}</div>` +
+      `<div class="brand-preview-icon">${B ? B.iconSvg(selIcon.id, { className: 'ob-icon-svg' }) : ''}</div>` +
+      `</div>` +
+      `<div class="brand-section-label">Logo style</div><div class="brand-grid">${logoBtns}</div>` +
+      `<div class="brand-section-label">Icon style</div><div class="brand-grid">${iconBtns}</div>` +
+      (modal.saving ? '<p role="status">Saving logo and icon…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '') +
+      actions;
+  }
+
   function openTheme(themes) {
     if (!Array.isArray(themes) || !themes.length) return;
     modal = { kind: 'theme', themes, choice: Math.max(0, themes.findIndex(t => t.id === data.theme)),
@@ -1945,6 +2127,46 @@
       closeModal();
       return load();
     }, () => failed());
+  }
+
+  function openSteamCatalog() {
+    modal = { kind: 'steamchoice', choice: 0 };
+    renderModal();
+  }
+  function startSteamPhone() {
+    const current = modal = { kind: 'steamqr', choice: 0, starting: true };
+    renderModal();
+    return bridge().steam_setup_start().then(r => {
+      if (modal !== current) { if (r.ok) bridge().steam_setup_cancel(r.url); return; }
+      current.starting = false;
+      if (!r.ok) { current.error = 'Could not start LAN setup. Check your network.'; return renderModal(); }
+      current.url = r.url; current.svg = r.svg;
+      renderModal();
+      const poll = () => bridge().steam_setup_status(current.url).then(status => {
+        if (modal !== current) return;
+        if (status.state === 'complete') {
+          ownedGames = []; libraryOwned = false; ownedRequest++;
+          closeModal(); toast('Steam Library connected.'); return load();
+        }
+        if (status.state === 'waiting' || status.state === 'submitting') {
+          current.timer = setTimeout(poll, 1000); return;
+        }
+        current.error = status.state === 'expired' ? 'Setup expired. Start again.' : 'Setup ended. Start again.';
+        renderModal();
+      }).catch(() => { if (modal === current) { current.error = 'Could not check setup status.'; renderModal(); } });
+      current.timer = setTimeout(poll, 1000);
+    }).catch(() => { if (modal === current) { current.starting = false; current.error = 'Could not start LAN setup.'; renderModal(); } });
+  }
+  function steamCatalogError(code) {
+    return ({ secure_storage_unavailable: 'Windows secure storage is unavailable; no key was saved.',
+      invalid_account: 'Enter a valid SteamID64.', invalid_key: 'Enter a valid Steam Web API key.',
+      unauthorized: 'Steam rejected the connection.', rate_limited: 'Steam is rate limiting requests. Try again later.',
+      ambiguous_empty: 'Steam did not return a usable catalog. Check game visibility.', offline: 'Steam could not be reached.',
+      not_connected: 'Connect Steam Library first.' })[code] || 'Could not update Steam Library.';
+  }
+  function steamCatalogAction(action) {
+    return bridge()[action]().then(r => { if (r.ok) { ownedGames = []; ownedRequest++; libraryOwned = false; } toast(r.ok ? 'Steam Library updated.' : steamCatalogError(r.error)); return load(); })
+      .catch(() => toast('Could not update Steam Library.'));
   }
 
   function openKey() {
@@ -2122,6 +2344,8 @@
 
   function closeModal() {
     if (modal?.kind === 'theme' && modal.saving && modal.themes[modal.choice]?.id !== data?.theme) return;
+    if (modal?.kind === 'brand' && modal.saving) return;
+    if (modal && modal.kind === 'steamqr') { clearTimeout(modal.timer); if (modal.url) bridge().steam_setup_cancel(modal.url); }
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
@@ -2172,6 +2396,11 @@
       title: 'Add Steam game', text: 'Use the App ID from the store page, or paste a Steam link.', submit: 'Add',
       fields: [{ id: 'appid', label: 'Steam App ID or link', placeholder: '1245620' },
         { id: 'name', label: 'Name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
+    steamcatalog: {
+      title: 'Connect Steam Library', submit: 'Connect',
+      text: 'Read your owned Steam games. Enter your SteamID64 and Steam Web API key.',
+      fields: [{ id: 'account', label: 'SteamID64' }, { id: 'key', label: 'Steam Web API key', secret: true }],
     },
     key: {
       title: 'SteamGridDB', submit: 'Save',
@@ -2382,6 +2611,19 @@
         toast(r.message);
         if (r.ok) { openProfiles(r.profiles); load(); }
       });
+    }
+    if (modal.step === 'steamcatalog') {
+      const current = modal;
+      if (current.saving) return;
+      current.saving = true;
+      return bridge().steam_catalog_connect(f.account || '', f.key || '').then(r => {
+        if (modal !== current) return;
+        current.fields.key = '';
+        toast(r.ok ? 'Steam Library connected.' : steamCatalogError(r.error));
+        if (r.ok) { ownedGames = []; libraryOwned = false; ownedRequest++; closeModal(); return load(); }
+        renderModal();
+      }).catch(() => { if (modal === current) { current.fields.key = ''; toast('Could not connect Steam Library.'); renderModal(); } })
+        .finally(() => { current.saving = false; });
     }
     if (modal.step === 'key') {
       return bridge().set_griddb_key(f.key).then((r) => {
@@ -2727,7 +2969,7 @@
   function remoteLaunch(id) {
     if (!data || splashName || (window.ov && window.ov.isOpen())) return;
     wake();
-    const it = SEARCH.collect(data.items).find((x) => x.id === id);
+    const it = SEARCH.collect(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items).find((x) => x.id === id);
     if (!it) return;
     if (modal) closeModal();
     openResult(it);
@@ -3128,8 +3370,8 @@
   }
 
   function searchResults() {
-    if (!modal.query.trim()) return SEARCH.suggestions(data.items, 8);
-    return SEARCH.search(SEARCH.collect(data.items), modal.query, 30);
+    if (!modal.query.trim()) return SEARCH.suggestions(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items, 8);
+    return SEARCH.search(SEARCH.collect(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items), modal.query, 30);
   }
 
   function handleSearch(name) {
@@ -3215,7 +3457,10 @@
     }
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'steamchoice') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
+    if (modal.kind === 'steamqr') return [['b', 'Cancel']];
     if (modal.kind === 'theme') return modal.saving ? [] : [['updown', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
+    if (modal.kind === 'brand') return modal.saving ? [] : [['updown', 'Row'], ['leftright', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
@@ -3242,8 +3487,18 @@
   function renderModal() {
     const card = $('modalCard');
     paintTheme();
+    paintBrand();
     let body = '';
-    if (modal.kind === 'options') {
+    if (modal.kind === 'steamchoice') {
+      body = '<h3>Connect Steam Library</h3><p>Choose how to enter your Steam details.</p><div class="options">' +
+        ['Setup via Phone QR', 'Enter on this device', 'Cancel'].map((label, i) =>
+          `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}"><span>${label}</span></button>`).join('') + '</div>';
+    } else if (modal.kind === 'steamqr') {
+      body = '<h3>Setup via Phone QR</h3><p>Scan with a phone on the same trusted network. Credentials are sent over local HTTP without encryption. Expires after five minutes.</p>' +
+        (modal.svg ? `<div style="width: min(220px, 50vw); margin: 1em auto">${modal.svg}</div><p style="overflow-wrap:anywhere">${esc(modal.url)}</p>` : '') +
+        (modal.error ? `<p role="alert">${esc(modal.error)}</p>` : modal.starting ? '<p>Starting?</p>' : '<p>Waiting for phone?</p>') +
+        `<div class="modal-actions">${button('Cancel', 0)}</div>`;
+    } else if (modal.kind === 'options') {
       const it = findItem(modal.id);
       const rows = optionEntries().map((en, i) =>
         `<button type="button" data-choice="${i}" class="option${en.danger ? ' danger' : ''}${modal.choice === i ? ' focus' : ''}">` +
@@ -3266,6 +3521,8 @@
       body = '<h3>Theme</h3><p>Move up or down to preview. Keep the highlighted theme, or go back to cancel.</p>' +
         `<div class="options">${rows}</div>` +
         (modal.saving ? '<p role="status">Saving theme…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '');
+    } else if (modal.kind === 'brand') {
+      body = renderBrand();
     } else if (modal.kind === 'clock') {
       const rows = clockRows().map((r, i) =>
         `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
@@ -3343,7 +3600,7 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'artpicker');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'artpicker' || modal.kind === 'brand');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
     card.querySelectorAll('button[data-art-slot]').forEach((btn) => {
@@ -3354,6 +3611,26 @@
     });
     card.querySelectorAll('button[data-art-reset]').forEach((btn) => {
       btn.addEventListener('click', () => resetArtSlot());
+    });
+    card.querySelectorAll('button[data-brand-logo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (modal && modal.kind === 'brand' && !modal.saving) {
+          modal.row = 0;
+          modal.logoIdx = Number(btn.dataset.brandLogo);
+          modal.error = '';
+          renderModal();
+        }
+      });
+    });
+    card.querySelectorAll('button[data-brand-icon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (modal && modal.kind === 'brand' && !modal.saving) {
+          modal.row = 1;
+          modal.iconIdx = Number(btn.dataset.brandIcon);
+          modal.error = '';
+          renderModal();
+        }
+      });
     });
     card.querySelectorAll('button[data-game]').forEach((btn) => {
       btn.addEventListener('click', () => { modal.onButtons = false; modal.index = Number(btn.dataset.game); handleImport('a'); });
@@ -3376,6 +3653,7 @@
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = Number(btn.dataset.choice);
+        if (modal.kind === 'steamchoice' || modal.kind === 'steamqr') { modal.choice = next; return handleModal('a'); }
         if (modal.kind === 'theme' && next !== modal.choice) {
           modal.choice = next;
           modal.error = '';
@@ -3384,6 +3662,7 @@
         modal.choice = next;
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
+        if (modal.kind === 'brand') { modal.row = 2; modal.choice = next; return handleBrand('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
         if (modal.kind === 'youtubesetup') return handleYoutubeSetup('a');
@@ -3419,6 +3698,18 @@
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
     if (modal.tree) return handleTree(name);
+    if (modal.kind === 'steamqr') return (name === 'a' || name === 'b') ? closeModal() : undefined;
+    if (modal.kind === 'steamchoice') {
+      if (name === 'b') return closeModal();
+      if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+      else if (name === 'down') modal.choice = Math.min(2, modal.choice + 1);
+      else if (name === 'a') {
+        if (modal.choice === 0) return startSteamPhone();
+        if (modal.choice === 1) { modal = {kind: 'steamcatalog', fields: {account: '', key: ''}}; return startForm('steamcatalog'); }
+        return closeModal();
+      } else return;
+      return renderModal();
+    }
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);
@@ -3437,6 +3728,7 @@
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.kind === 'clock') return handleClock(name);
     if (modal.kind === 'theme') return handleTheme(name);
+    if (modal.kind === 'brand') return handleBrand(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -3463,6 +3755,7 @@
     if (modal.kind === 'mouse') return handleMouse('a');
     if (modal.kind === 'clock') return handleClock('a');
     if (modal.kind === 'theme') return handleTheme('a');
+    if (modal.kind === 'brand') return handleBrand('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;
@@ -3610,6 +3903,16 @@
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
+    const steam = img.closest('.art[data-steam-art]');
+    if (steam) {
+      const id = steam.dataset.steamArt;
+      const step = Number(steam.dataset.artStep || 0);
+      steam.dataset.artStep = String(step + 1);
+      if (step === 0) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_600x900_2x.jpg`;
+      else if (step === 1) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
+      else steam.innerHTML = `<span class="glyph">${esc(steam.dataset.initials)}</span>`;
+      return;
+    }
     const square = img.closest('.pod-square[data-initials]');
     if (square) {
       square.innerHTML = `<span class="glyph">${esc(square.dataset.initials)}</span>`;

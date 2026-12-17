@@ -45,11 +45,149 @@ class LibraryMixin:
                       f"{len(result['items'][sections.APPS])} apps)")
         return result
 
+    def steam_catalog_status(self) -> dict:
+        status = self._steam_catalog.status()
+        account = status.pop("account", None)
+        if account:
+            status["account"] = "?" * (len(account) - 4) + account[-4:]
+        return status
+
+    def _steam_catalog_operation(self, operation, *args) -> dict:
+        from ..steam_catalog import CatalogError
+        try:
+            getattr(self._steam_catalog, operation)(*args)
+            return {"ok": True, "status": self.steam_catalog_status()}
+        except (CatalogError, OSError) as exc:
+            code = exc.code if isinstance(exc, CatalogError) else "storage_error"
+            return {"ok": False, "error": code, "status": self.steam_catalog_status()}
+
+    def steam_catalog_connect(self, account, key) -> dict:
+        return self._steam_catalog_operation("connect", account, key)
+
+    def steam_setup_start(self) -> dict:
+        from ..steam_setup import Setup
+        with self._steam_setup_lock:
+            if self._shutdown.is_set():
+                return {"ok": False}
+            if self._steam_setup:
+                self._steam_setup.cancel()
+            try:
+                self._steam_setup = Setup(self._steam_catalog)
+            except OSError:
+                self._steam_setup = None
+                return {"ok": False}
+            return {"ok": True, "url": self._steam_setup.url, "svg": self._steam_setup.svg}
+
+    def steam_setup_status(self, url="") -> dict:
+        with self._steam_setup_lock:
+            return {"state": self._steam_setup.status() if self._steam_setup and self._steam_setup.url == url else "cancelled"}
+
+    def steam_setup_cancel(self, url=None) -> dict:
+        with self._steam_setup_lock:
+            if self._steam_setup and (url is None or self._steam_setup.url == url):
+                self._steam_setup.cancel()
+                self._steam_setup = None
+        return {"ok": True}
+
+    def steam_catalog_refresh(self, automatic: bool = False) -> dict:
+        return self._steam_catalog_operation("refresh", automatic is True)
+
+    def steam_catalog_disconnect(self) -> dict:
+        return self._steam_catalog_operation("disconnect")
+
+    def _owned_steam_game(self, appid):
+        if not isinstance(appid, str) or not appid.isascii() or not appid.isdigit() or appid.startswith("0") or len(appid) > 10:
+            return None
+        hidden = (v.split(":", 1)[1] for v in self.settings["hidden_games"] if v.startswith("steam:"))
+        if any(v.isascii() and v.isdigit() and int(v) == int(appid) for v in hidden):
+            return None
+        return next((g for g in self._steam_catalog.games() if str(g["appid"]) == appid), None)
+
+    def _steam_install_states(self):
+        root = win.steam_path()
+        return steam_library.install_states(root) if root else {}
+
+    def steam_install(self, appid) -> dict:
+        with self._steam_install_lock:
+            if not self._owned_steam_game(appid):
+                return {"ok": False, "error": "Invalid or unavailable game."}
+            state = self._steam_install_states().get(appid, {}).get("state")
+            if state in ("installed", "queued", "downloading", "finishing"):
+                return {"ok": False, "error": "Check the current Steam download."}
+            sent = self._steam_install_sent.get(appid)
+            if sent is not None and time.monotonic() - sent < 30:
+                return {"ok": False, "error": "Already sent to Steam."}
+            self._steam_install_sent[appid] = time.monotonic()
+            try:
+                win.open_uri("steam://install/" + appid)
+            except (OSError, ValueError):
+                self._steam_install_sent.pop(appid, None)
+                return {"ok": False, "error": "Could not open Steam."}
+            return {"ok": True}
+
+    def steam_install_play(self, appid) -> dict:
+        with self._steam_install_lock:
+            game = self._owned_steam_game(appid)
+            if not game or self._steam_install_states().get(appid, {}).get("state") != "installed":
+                return {"message": "Steam installation is not ready.", "refresh": False}
+            tile = config.Tile(kind=config.STEAM, target=appid, name=game["name"], id="owned-steam:" + appid)
+            with self._activate_lock:
+                if self._activating or self.launching is not None or self.hidden or self.web_mode:
+                    return {"refresh": False}
+                self._activating = True
+            try:
+                return self._activate_tile(tile.id, tile)
+            finally:
+                with self._activate_lock:
+                    self._activating = False
+
+    def steam_downloads_open(self) -> dict:
+        try:
+            win.open_uri("steam://open/downloads")
+            return {"ok": True}
+        except (OSError, ValueError):
+            return {"ok": False}
+
+    def steam_catalog_games(self) -> dict:
+        games = self._steam_catalog.games()
+        visible = [tile for tile in self._visible_tiles() if tile.kind == config.STEAM]
+        by_appid = {int(t.target): t for t in visible if str(t.target).isdigit() and int(t.target) > 0}
+        hidden = {int(v.split(":", 1)[1]) for v in self.settings["hidden_games"]
+                  if v.startswith("steam:") and v.split(":", 1)[1].isdigit()}
+        states = self._steam_install_states()
+        cards = []
+        for game in games:
+            appid = game["appid"]
+            if appid in hidden:
+                continue
+            key = str(appid)
+            info = states.get(key, {})
+            state = info.get("state")
+            if state == "installed" and appid in by_appid:
+                cards.append({**self._tile_item(by_appid[appid]), "steamAppid": key, "subtitle": "Installed \u00b7 Play"})
+                continue
+            sent = self._steam_install_sent.get(key)
+            if not state and sent is not None:
+                state = "sent" if time.monotonic() - sent < 30 else "retry"
+            state = state or "not_installed"
+            labels = {"not_installed": "Owned on Steam \u00b7 Install", "sent": "Sent to Steam",
+                      "retry": "Check Steam \u00b7 Retry", "queued": "Queued \u00b7 View download",
+                      "downloading": "Downloading \u00b7 View download", "finishing": "Finishing \u00b7 View download",
+                      "installed": "Installed \u00b7 Play"}
+            subtitle = labels[state]
+            if state in ("queued", "downloading") and "percent" in info:
+                subtitle = subtitle.replace(" \u00b7", f" {info['percent']}% \u00b7")
+            cards.append({"id": "owned-steam:" + key, "kind": "owned-steam", "name": by_appid[appid].name if appid in by_appid else game["name"],
+                          "subtitle": subtitle, "installState": state, "steamAppid": key,
+                          "kicker": "Steam", "glyph": "S", "color": "#1a9fff"})
+        return {"items": cards, "status": self.steam_catalog_status()}
+
     def _elapsed(self) -> str:
         return f"{time.monotonic() - self._t0:.1f}s"
 
     def _state(self) -> dict:
         return {
+            "steamCatalog": self.steam_catalog_status(),
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
             "shelves": self._compact_shelves(self._home_shelves()),
@@ -68,6 +206,7 @@ class LibraryMixin:
             "bgIntensity": self.settings["bg_intensity"], "artFit": self.settings["art_fit"],
             "textSize": self.settings["text_size"],
             "clock": dict(self.settings["clock"]),
+            "brand": dict(self.settings["brand"]),
             "highContrast": self.settings["high_contrast"],
             "reduceMotion": self.settings["reduce_motion"],
             "swapAB": self.settings["swap_ab"],

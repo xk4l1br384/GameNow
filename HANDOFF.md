@@ -1,10 +1,23 @@
 # GameNow - Obsidian handoff
 
+## Pending: Steam phone setup
+
+Detached worktree at baseline `a60c5df`: Settings offers a five-minute, single-use LAN phone setup alongside on-device entry. The local HTTP form uses the catalog store and fails closed if DPAPI is unavailable. Credentials travel unencrypted over the LAN; use a trusted network. Local verification: Node 202 passed; Python 890 run, 1 known Bluetooth failure and 7 skipped. Changes are unmerged; Windows firewall, phone scanning, controller focus and physical TV playtesting remain to be checked.
+
+
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
 ## Separate portrait/wide/hero artwork & SteamGridDB picker (candidate PR)
 
 Branch `gemini/artwork-picker-and-shapes` synced with `ui-obsidian-chatgpt` at `098d8a4`. Owner feedback on build 36 TV playtest + Dotto's PR #55 review fixes: `griddb.py` fetches three highest-resolution slots (`grid` portrait `600×900`, `wide` landscape `920×430`, `hero` `3840×1240`/`1920×620`) and stores shared ownership (`source: "auto" | "custom"`), per-slot generation counters, and `schema = 2` in `art/artwork_meta.json` beside the shared artwork files. Downloads run outside the per-directory commit lock; commit-time checks verify ownership and slot generation so in-flight refreshes or stale work after a reset cannot overwrite newer picks, and failed downloads/writes roll back cleanly leaving prior art and metadata truthful. Existing pre-D-87 automatic non-portrait Games covers (`schema < 2`, validated `width >= height` from PNG/JPEG headers, never custom) automatically upgrade `grid` to a verified portrait when keyed and online (preserving existing art if offline or no portrait exists, stamping already-portrait covers locally, and never repeating once `schema == 2`). `services/artwork.py` + `services/library.py` expose separate `icon`, `wide`, `hero`, `customArt` (with Steam `header.jpg` fallback) and serve the picker via existing `PageApi.item_action` (`art:list:*`, `art:pick:<token>:<idx>`, `art:reset:*`) with bounded server-side session tokens. `app.js`/`nav.js`/`style.css`/`mock.js` route Home cards to `it.wide`, Games cards to `it.icon`, and add the controller-first Artwork Picker modal. Decision D-87.
+
+## Obsidian Brutalist logo & icon picker (candidate PR)
+
+Branch `gemini/obsidian-brutalist-brand` from `ui-obsidian-chatgpt` at `098d8a4` (Build 50, D-89). Incorporates the owner's five Obsidian Brutalist logo/icon designs (`Precision` dark & archival light, `Plate`, `Tokyo Masthead`, `Compact`, plus the four square 8-segment icons `Obsidian Ring`, `Signal Plate`, `Archival Core`, `Target Reticle`) as theme-aware vector SVGs (`gamenow/web/brand.js`, `gamenow/web/brand.css`) applied across Classic (`.brand`), Orbit (`.o-brand`), Spines (`.sp-brand`), boot splash (`.boot-logo`), and dynamic SVG favicon. Pure preference validation lives in `gamenow/brandprefs.py` under `settings["brand"]`; **Settings → Appearance → Logo & Icon** opens a live-preview controller picker wired through existing `activate` (`action:brand`, `action:brand-apply:<logo>:<icon>`) with atomic save and rollback on failure (zero new bridge methods). Tests: `tests/test_brand.py`, `tests/js/brand.test.js`. Pending: independent review, Windows CI, and physical TV/controller playtest ([VALIDATION.md](VALIDATION.md)).
+
+## Orbit filters, tabs, Start hold and tip (D-88, candidate PR)
+
+Branch `claude/orbit-filters-tabs-start-hold` from `ui-obsidian-chatgpt` at `098d8a4` (Build 50). Owner TV feedback on Orbit. Filters move to LT/RT in the order Most played (new default), A to Z, Favourites (only while a favourite exists; falls back to Most played) and Colour (`orbitcore.arrangements`, `resolveArrangement`, `visibleGames`, `nextArrangement`). LB/RB return false from Orbit so app.js switches tabs on its Classic path, except while the dial is open. Start in Orbit: `navinput.StartHold` in the input loop (only while `layout-input:on`) sends `start` on a tap release and `start-hold` at 2 s, and a press that began while the page wasn't reading Start never counts. The page's `orbitcore.route` maps them to the Control Centre, the dial or closing the dial. Keyboard M sends `start-hold`. The bottom-left tip fades after 7 s (`LEGEND_MS`) and hides while Details is open (`.legend-gone`, `.deton` in `orbit.css`). The `.o-brand` element is unchanged for the separate brand-module PR. Decision D-88 (D-87 is PR #55's). Tests: `tests/test_layouts.py` (`StartHoldTests`, `StartInputLoopTests`), `tests/js/orbitcore.test.js`, `tests/js/layouts.test.js` (Orbit on a stand-in DOM). Windows local: see the PR. Not yet run on Windows with a controller or in WebView2; see [VALIDATION.md](VALIDATION.md).
 
 ## Launch and update restart race (candidate)
 
@@ -203,3 +216,8 @@ The [pre-consolidation documentation at the verified delivery commit](https://gi
 ## Header branding polish
 
 The top-left header displays the GameNow icon and wordmark without the model badge. This is a visual-only change; the internal preview flag, data isolation, executable filename and release workflow are unchanged. Verify the PR check and resulting executable before Windows playtesting.
+
+
+## Steam catalog worktree (unreleased)
+
+Read-only Steam catalog work is in progress on the detached 56af9ba worktree. Steam credentials require DPAPI, and the catalog is fetched on demand. No install dispatch or release is included. Real-account visibility and physical controller testing remain unverified.

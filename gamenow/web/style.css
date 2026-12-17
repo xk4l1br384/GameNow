@@ -1008,6 +1008,9 @@ body[data-contrast="high"] .status .np { border: 2px solid #fff; background: #00
    screen and the Control Centre stay above it. */
 .layout-host { position: fixed; inset: 0; z-index: 6; overflow: hidden; background: var(--bg); }
 .layout-host.hidden { display: none; }
+/* Mounted layouts share the host; only the active one may paint. */
+body:not([data-layout="orbit"]) #orbit,
+body:not([data-layout="spines"]) #spines { display: none; }
 body[data-layout]:not([data-layout="classic"]) #stage,
 body[data-layout]:not([data-layout="classic"]) .topbar,
 body[data-layout]:not([data-layout="classic"]) .hintbar,
