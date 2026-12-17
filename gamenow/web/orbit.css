@@ -95,7 +95,9 @@ body[data-theme="light"] .o-amb, body[data-contrast="high"] .o-amb, .orbit.lite 
 .o-brand { display: flex; align-items: center; gap: var(--o-gap-s); font-weight: 800; font-size: calc(32px * var(--ts, 1)); letter-spacing: .01em; white-space: nowrap; }
 .o-brand svg { width: 40px; height: 40px; stroke: none; }
 .o-status { margin-left: auto; display: flex; align-items: center; gap: var(--o-gap-m); font-weight: 700; font-size: calc(30px * var(--ts, 1)); font-variant-numeric: tabular-nums; }
-.o-status .o-hint { display: flex; align-items: center; font-size: var(--o-fs-small); color: var(--o-ink2); }
+.o-hints { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; gap: var(--o-gap-m); font-weight: 700; font-size: var(--o-fs-small); color: var(--o-ink2); }
+.o-hints .o-hint { display: flex; align-items: center; }
+.orbit.deton .o-hints { visibility: hidden; }
 .o-gl { display: inline-grid; place-items: center; flex: none; min-width: calc(40px * var(--ts, 1)); height: calc(40px * var(--ts, 1));
   border-radius: 20px; padding: 0 10px; margin-right: 12px; background: var(--o-ink); color: var(--o-wall);
   font-weight: 800; font-size: calc(20px * var(--ts, 1)); line-height: 1; }
@@ -128,7 +130,7 @@ body[data-theme="light"] .o-logo img { filter: drop-shadow(0 0 2px rgba(0, 0, 0,
 .o-det.on { display: grid; }
 .o-det span { color: var(--o-ink2); font-weight: 600; }
 .o-det b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.o-legend { position: absolute; left: 0; bottom: 0; display: flex; flex-direction: column; gap: 12px; font-size: var(--o-fs-small); font-weight: 600; color: var(--o-ink2); }
+.o-legend { position: absolute; left: 0; bottom: calc(40px * var(--ts, 1) + 20px); display: flex; flex-direction: column; gap: 12px; font-size: var(--o-fs-small); font-weight: 600; color: var(--o-ink2); }
 .o-legend div { display: flex; align-items: center; gap: var(--o-gap-s); }
 .o-legend svg { width: calc(40px * var(--ts, 1)); height: calc(40px * var(--ts, 1)); flex: none; }
 body[data-text="larger"] .o-legend { display: none; }   /* room for the larger name and details */

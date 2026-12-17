@@ -77,6 +77,7 @@
                 <div>${ic('rings')}<span>The middle is now. The further out a game sits, the longer since you played it.</span></div>
                 <div>${ic('lens')}<span>Left stick moves the lens. The D-pad steps to the next game.</span></div>
               </div>
+              <div class="o-hints"></div>
             </div>
             <div class="o-field">
               <div class="o-table"></div>
@@ -344,7 +345,8 @@
     const day = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
     $('.o-disc b').textContent = parts.time;
     $('.o-disc span').textContent = parts.date || day;
-    $('.o-status').innerHTML = `<span class="o-hint">${G('start')}Control Centre</span><span class="o-hint">Hold ${G('start')}Menu</span>${st.running ? `<span>${esc(parts.time)}</span>` : ''}`;
+    $('.o-hints').innerHTML = `<span class="o-hint">${G('start')}Control Centre</span><span class="o-hint">Hold ${G('start')}Menu</span>`;
+    $('.o-status').innerHTML = st.running ? `<span>${esc(parts.time)}</span>` : '';
   }
 
   // --- cover colour --------------------------------------------------------------------------
