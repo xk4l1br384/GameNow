@@ -345,7 +345,7 @@
     const day = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
     $('.o-disc b').textContent = parts.time;
     $('.o-disc span').textContent = parts.date || day;
-    $('.o-hints').innerHTML = `<span class="o-hint">${G('start')}Control Centre</span><span class="o-hint">Hold ${G('start')}Menu</span>`;
+    $('.o-hints').innerHTML = `<span class="o-hint">${G('start')}Control Centre</span><span class="o-hint"><span>Hold</span>${G('start')}Menu</span>`;
     $('.o-status').innerHTML = st.running ? `<span>${esc(parts.time)}</span>` : '';
   }
 
