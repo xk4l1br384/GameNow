@@ -2078,8 +2078,32 @@
   }
 
   function openSteamCatalog() {
-    modal = { kind: 'steamcatalog', fields: { account: '', key: '' } };
-    startForm('steamcatalog');
+    modal = { kind: 'steamchoice', choice: 0 };
+    renderModal();
+  }
+  function startSteamPhone() {
+    const current = modal = { kind: 'steamqr', choice: 0, starting: true };
+    renderModal();
+    return bridge().steam_setup_start().then(r => {
+      if (modal !== current) { if (r.ok) bridge().steam_setup_cancel(r.url); return; }
+      current.starting = false;
+      if (!r.ok) { current.error = 'Could not start LAN setup. Check your network.'; return renderModal(); }
+      current.url = r.url; current.svg = r.svg;
+      renderModal();
+      const poll = () => bridge().steam_setup_status(current.url).then(status => {
+        if (modal !== current) return;
+        if (status.state === 'complete') {
+          ownedGames = []; libraryOwned = false; ownedRequest++;
+          closeModal(); toast('Steam Library connected.'); return load();
+        }
+        if (status.state === 'waiting' || status.state === 'submitting') {
+          current.timer = setTimeout(poll, 1000); return;
+        }
+        current.error = status.state === 'expired' ? 'Setup expired. Start again.' : 'Setup ended. Start again.';
+        renderModal();
+      }).catch(() => { if (modal === current) { current.error = 'Could not check setup status.'; renderModal(); } });
+      current.timer = setTimeout(poll, 1000);
+    }).catch(() => { if (modal === current) { current.starting = false; current.error = 'Could not start LAN setup.'; renderModal(); } });
   }
   function steamCatalogError(code) {
     return ({ secure_storage_unavailable: 'Windows secure storage is unavailable; no key was saved.',
@@ -2119,6 +2143,7 @@
   function closeModal() {
     if (modal?.kind === 'theme' && modal.saving && modal.themes[modal.choice]?.id !== data?.theme) return;
     if (modal?.kind === 'brand' && modal.saving) return;
+    if (modal && modal.kind === 'steamqr') { clearTimeout(modal.timer); if (modal.url) bridge().steam_setup_cancel(modal.url); }
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
@@ -3223,6 +3248,8 @@
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
+    if (modal.kind === 'steamchoice') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
+    if (modal.kind === 'steamqr') return [['b', 'Cancel']];
     if (modal.kind === 'theme') return modal.saving ? [] : [['updown', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'brand') return modal.saving ? [] : [['updown', 'Row'], ['leftright', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'capture') return [];
@@ -3253,7 +3280,16 @@
     paintTheme();
     paintBrand();
     let body = '';
-    if (modal.kind === 'options') {
+    if (modal.kind === 'steamchoice') {
+      body = '<h3>Connect Steam Library</h3><p>Choose how to enter your Steam details.</p><div class="options">' +
+        ['Setup via Phone QR', 'Enter on this device', 'Cancel'].map((label, i) =>
+          `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}"><span>${label}</span></button>`).join('') + '</div>';
+    } else if (modal.kind === 'steamqr') {
+      body = '<h3>Setup via Phone QR</h3><p>Scan with a phone on the same trusted network. Credentials are sent over local HTTP without encryption. Expires after five minutes.</p>' +
+        (modal.svg ? `<div style="width: min(220px, 50vw); margin: 1em auto">${modal.svg}</div><p style="overflow-wrap:anywhere">${esc(modal.url)}</p>` : '') +
+        (modal.error ? `<p role="alert">${esc(modal.error)}</p>` : modal.starting ? '<p>Starting?</p>' : '<p>Waiting for phone?</p>') +
+        `<div class="modal-actions">${button('Cancel', 0)}</div>`;
+    } else if (modal.kind === 'options') {
       const it = findItem(modal.id);
       const rows = optionEntries().map((en, i) =>
         `<button type="button" data-choice="${i}" class="option${en.danger ? ' danger' : ''}${modal.choice === i ? ' focus' : ''}">` +
@@ -3397,6 +3433,7 @@
     card.querySelectorAll('button[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = Number(btn.dataset.choice);
+        if (modal.kind === 'steamchoice' || modal.kind === 'steamqr') { modal.choice = next; return handleModal('a'); }
         if (modal.kind === 'theme' && next !== modal.choice) {
           modal.choice = next;
           modal.error = '';
@@ -3441,6 +3478,18 @@
   function handleModal(name) {
     if (modal.osk) return handleOsk(name);
     if (modal.tree) return handleTree(name);
+    if (modal.kind === 'steamqr') return (name === 'a' || name === 'b') ? closeModal() : undefined;
+    if (modal.kind === 'steamchoice') {
+      if (name === 'b') return closeModal();
+      if (name === 'up') modal.choice = Math.max(0, modal.choice - 1);
+      else if (name === 'down') modal.choice = Math.min(2, modal.choice + 1);
+      else if (name === 'a') {
+        if (modal.choice === 0) return startSteamPhone();
+        if (modal.choice === 1) { modal = {kind: 'steamcatalog', fields: {account: '', key: ''}}; return startForm('steamcatalog'); }
+        return closeModal();
+      } else return;
+      return renderModal();
+    }
     if (modal.kind === 'search') return handleSearch(name);
     if (modal.kind === 'stats' || modal.kind === 'storage') return (name === 'a' || name === 'b') ? closeModal() : undefined;
     if (modal.kind === 'safe') return handleSafe(name);

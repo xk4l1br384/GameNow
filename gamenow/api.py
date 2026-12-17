@@ -48,6 +48,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._close_lock = threading.Lock()
         self.path = config_path
         self._steam_catalog = steam_catalog.CatalogStore(Path(config_path).parent / "steam_catalog.json")
+        self._steam_setup = None
+        self._steam_setup_lock = threading.RLock()
         # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
         # (no artwork, Plex, updates, phone remote or library checks) and the page offers ways out.
         self.safe_mode = safe_mode
@@ -154,6 +156,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
     def on_launcher_closing(self) -> None:
         """Stop input, new window creation, and any pending menu close before the main window is destroyed."""
         self._shutdown.set()
+        self.steam_setup_cancel()
         self._retire_menu_generation()
 
     def _close_auxiliary_windows(self) -> None:

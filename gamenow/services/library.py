@@ -64,6 +64,31 @@ class LibraryMixin:
     def steam_catalog_connect(self, account, key) -> dict:
         return self._steam_catalog_operation("connect", account, key)
 
+    def steam_setup_start(self) -> dict:
+        from ..steam_setup import Setup
+        with self._steam_setup_lock:
+            if self._shutdown.is_set():
+                return {"ok": False}
+            if self._steam_setup:
+                self._steam_setup.cancel()
+            try:
+                self._steam_setup = Setup(self._steam_catalog)
+            except OSError:
+                self._steam_setup = None
+                return {"ok": False}
+            return {"ok": True, "url": self._steam_setup.url, "svg": self._steam_setup.svg}
+
+    def steam_setup_status(self, url="") -> dict:
+        with self._steam_setup_lock:
+            return {"state": self._steam_setup.status() if self._steam_setup and self._steam_setup.url == url else "cancelled"}
+
+    def steam_setup_cancel(self, url=None) -> dict:
+        with self._steam_setup_lock:
+            if self._steam_setup and (url is None or self._steam_setup.url == url):
+                self._steam_setup.cancel()
+                self._steam_setup = None
+        return {"ok": True}
+
     def steam_catalog_refresh(self, automatic: bool = False) -> dict:
         return self._steam_catalog_operation("refresh", automatic is True)
 

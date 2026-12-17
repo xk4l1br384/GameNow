@@ -83,6 +83,7 @@ def fetch(steamid, key, opener=None):
 # The file contains only DPAPI-encrypted credentials and a validated catalog snapshot.
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from . import safeio, secret
 
@@ -144,20 +145,25 @@ class CatalogStore:
             current = self._read()
             return list(current[3]) if current else []
 
-    def connect(self, account, key):
+    def connect(self, account, key, expected_generation=None, commit_lock=None, on_commit=None):
         validate_account(account, key)
         protected_account, protected_key = self._protect(account), self._protect(key)
         with self._lock:
             generation = self._generation
-        games = fetch(account, key)
-        with self._lock:
-            if generation != self._generation:
+            if expected_generation is not None and generation != expected_generation:
                 raise CatalogError("cancelled")
-            safeio.write_json(self.path, {"account": protected_account, "key": protected_key,
-                                          "games": games, "synced": time.time()})
-            self._generation += 1
-            self._error = None
-            self._reset_backoff()
+        games = fetch(account, key)
+        with commit_lock if commit_lock is not None else nullcontext():
+            with self._lock:
+                if generation != self._generation:
+                    raise CatalogError("cancelled")
+                safeio.write_json(self.path, {"account": protected_account, "key": protected_key,
+                                              "games": games, "synced": time.time()})
+                self._generation += 1
+                self._error = None
+                self._reset_backoff()
+                if on_commit:
+                    on_commit()
         return self.status()
 
     def refresh(self, automatic=False):
