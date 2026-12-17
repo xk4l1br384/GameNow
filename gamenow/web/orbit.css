@@ -132,6 +132,11 @@ body[data-theme="light"] .o-logo img { filter: drop-shadow(0 0 2px rgba(0, 0, 0,
 .o-legend div { display: flex; align-items: center; gap: var(--o-gap-s); }
 .o-legend svg { width: calc(40px * var(--ts, 1)); height: calc(40px * var(--ts, 1)); flex: none; }
 body[data-text="larger"] .o-legend { display: none; }   /* room for the larger name and details */
+/* The tip fades after 7 s on screen (orbit.js) and goes at once while Details is open, so the
+   details box never sits over it (D-88). Reduce motion makes the fade instant (rules above). */
+.o-legend { transition: opacity var(--o-tm) var(--o-ease), visibility 0s; }
+.orbit.legend-gone .o-legend, .orbit.deton .o-legend { opacity: 0; visibility: hidden;
+  transition: opacity var(--o-tm) var(--o-ease), visibility 0s linear var(--o-tm); }
 
 /* The field: one round table, the middle is now */
 .o-field { position: absolute; left: 860px; top: 100px; width: 920px; height: 920px; z-index: 3; }

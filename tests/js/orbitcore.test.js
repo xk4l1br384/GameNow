@@ -87,10 +87,72 @@ test('the D-pad steps to the nearest game in that direction', () => {
   assert.equal(O.centreMost(pts), 0);
 });
 
-test('LB and RB go round the three arrangements', () => {
-  assert.equal(O.nextArrangement('colour', 1), 'az');
-  assert.equal(O.nextArrangement('played', 1), 'colour');
-  assert.equal(O.nextArrangement('colour', -1), 'played');
+test('filters: Most played first and the default, then A to Z, Favourites, Colour (D-88)', () => {
+  assert.deepEqual(O.ARRANGEMENTS, ['played', 'az', 'favourites', 'colour']);
+  assert.equal(O.DEFAULT_ARRANGEMENT, 'played');
+  for (const a of O.ARRANGEMENTS) {
+    assert.equal(typeof O.ARR_LABEL[a], 'string');
+    assert.equal(typeof O.ARR_SAY[a], 'string');
+  }
+});
+
+test('Favourites is offered only while at least one game is a favourite', () => {
+  const none = [game('a'), game('b')];
+  const some = [game('a'), game('b', { favorite: true })];
+  assert.deepEqual(O.arrangements(none), ['played', 'az', 'colour']);
+  assert.deepEqual(O.arrangements(some), ['played', 'az', 'favourites', 'colour']);
+  assert.deepEqual(O.arrangements([]), ['played', 'az', 'colour']);
+  assert.deepEqual(O.visibleGames(some, 'favourites').map((g) => g.id), ['b']);
+  assert.deepEqual(O.visibleGames(some, 'az').map((g) => g.id), ['a', 'b']);
+});
+
+test('a saved filter that cannot apply falls back to Most played', () => {
+  const none = [game('a')];
+  const some = [game('a', { favorite: true })];
+  assert.equal(O.resolveArrangement('favourites', none), 'played');   // the last favourite went
+  assert.equal(O.resolveArrangement('favourites', some), 'favourites');
+  assert.equal(O.resolveArrangement('colour', none), 'colour');
+  assert.equal(O.resolveArrangement('bogus', none), 'played');
+  assert.equal(O.resolveArrangement(null, some), 'played');
+});
+
+test('LT and RT go round the filters on offer, skipping Favourites when there are none', () => {
+  const none = [game('a')];
+  const some = [game('a', { favorite: true })];
+  assert.equal(O.nextArrangement('played', 1, none), 'az');
+  assert.equal(O.nextArrangement('az', 1, none), 'colour');
+  assert.equal(O.nextArrangement('colour', 1, none), 'played');
+  assert.equal(O.nextArrangement('played', -1, none), 'colour');
+  assert.equal(O.nextArrangement('az', 1, some), 'favourites');
+  assert.equal(O.nextArrangement('favourites', 1, some), 'colour');
+  assert.equal(O.nextArrangement('colour', -1, some), 'favourites');
+  assert.equal(O.nextArrangement('favourites', 1, none), 'played');   // not on offer: from the start
+  assert.equal(O.nextArrangement('played', 1), 'az');                 // no games given: all four
+});
+
+test('Favourites goes round the circle by hours played, like Most played', () => {
+  const games = [game('a', { playSeconds: 10 }), game('b', { playSeconds: 500 })];
+  assert.deepEqual(O.angles(games, 'favourites'), O.angles(games, 'played'));
+});
+
+test('input routing: Start tap, Start hold, bumpers and triggers (D-88)', () => {
+  assert.equal(O.route('start', false), 'cc');          // tap: the Control Centre
+  assert.equal(O.route('start-hold', false), 'dial');   // 2 s hold (or M): the dial
+  assert.equal(O.route('start', true), 'close');        // dial open: tap closes it, no Control Centre
+  assert.equal(O.route('start-hold', true), 'close');   // M toggles the dial
+  assert.equal(O.route('lb', false), 'tabs');           // tabs, as in Classic
+  assert.equal(O.route('rb', false), 'tabs');
+  assert.equal(O.route('lb', true), 'dial-input');      // never switch tabs behind the dial
+  assert.equal(O.route('rb', true), 'dial-input');
+  assert.equal(O.route('lt', false), 'arr-prev');
+  assert.equal(O.route('rt', false), 'arr-next');
+  assert.equal(O.route('lt', true), 'dial-input');
+  assert.equal(O.route('b', true), 'dial-input');       // B: back or close, in the dial
+  for (const n of ['a', 'b', 'x', 'y', 'view', 'up', 'down', 'left', 'right']) assert.equal(O.route(n, false), 'field');
+});
+
+test('the bottom-left tip goes after seven seconds', () => {
+  assert.equal(O.LEGEND_MS, 7000);
 });
 
 test('the dial: fixed directions, Back to game only while one runs', () => {
