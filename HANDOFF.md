@@ -1,9 +1,12 @@
 # GameNow - Obsidian handoff
 
-## Pending: Steam phone setup
+## Current state (2026-12-17)
 
-Detached worktree at baseline `a60c5df`: Settings offers a five-minute, single-use LAN phone setup alongside on-device entry. The local HTTP form uses the catalog store and fails closed if DPAPI is unavailable. Credentials travel unencrypted over the LAN; use a trusted network. Local verification: Node 202 passed; Python 890 run, 1 known Bluetooth failure and 7 skipped. Changes are unmerged; Windows firewall, phone scanning, controller focus and physical TV playtesting remain to be checked.
+`ui-obsidian-chatgpt` at `ea89b1f` includes merged PRs #72-#80 and #55. Merged: #72 Orbit controls (D-88: LT/RT filters, LB/RB tabs, Start tap vs 2 s hold, tip auto-hide); #73 Obsidian Brutalist logo and icon picker (D-89); #74 brand modal close fix after a successful save; #75 Orbit control hints moved to the bottom left; #76 read-only Steam owned catalog (DPAPI credential store, fails closed; 12 h cache, backoff capped at 1 h; "Owned on Steam" filter); #77 five-minute single-use LAN phone setup with QR for Steam credentials (credentials travel unencrypted over the LAN, so use a trusted network); #78 owned-game cover art and confirmed install handoff (`steam://install/<AppID>` only for owned AppIDs, 30 s debounce, manifest observer, restart recovery, Play once installed); #79 Orbit hint spacing; #80 inactive layout roots hidden so Orbit home does not bleed; #55 separate portrait/wide/hero artwork and SteamGridDB picker (D-87). Items below still labelled "candidate" have merged unless stated otherwise; the merge record is authoritative.
 
+Still untested on physical hardware: Windows firewall and phone scanning for Steam setup, Steam install handoff on the TV, controller focus, and TV playtesting of Orbit, Spines and the brand picker ([VALIDATION.md](VALIDATION.md)). Local checks on the Steam setup PR: Node 202 passed; Python 890 run, 1 known Bluetooth failure (`test_bluetooth.KindTests.test_not_windows`) and 7 skipped.
+
+Design context for agents outside Dispatch: `C:\GameNow\handoff\antigravity-role-and-memory.md` on the mini PC.
 
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
