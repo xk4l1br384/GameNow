@@ -81,3 +81,25 @@ class BrandApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BootSplashImageTests(unittest.TestCase):
+    """The boot splash is the owner's 4A Precision artwork (D-91)."""
+
+    def test_image_ships_with_the_page_and_the_build_self_test_checks_it(self):
+        from gamenow import web_app
+        from gamenow.services.common import WEB_DIR
+        art = WEB_DIR / "boot-logo.jpg"
+        self.assertTrue(art.is_file())
+        self.assertEqual(art.read_bytes()[:2], b"\xff\xd8")   # a JPEG
+        self.assertGreater(art.stat().st_size, 10_000)
+        source = Path(web_app.__file__).read_text(encoding="utf-8")
+        self.assertIn('"boot-logo.jpg"', source[source.index("def self_test"):])
+
+    def test_index_page_shows_the_image_before_any_script(self):
+        from gamenow.services.common import INDEX_HTML
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        boot = html[html.index('<div class="boot hidden" id="boot">'):html.index('<div class="modal hidden"')]
+        self.assertIn('<img src="boot-logo.jpg"', boot)
+        self.assertIn('<video id="bootVideo"', boot)
+        self.assertLess(html.index('<img src="boot-logo.jpg"'), html.index("<script"))

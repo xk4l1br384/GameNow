@@ -10,6 +10,10 @@
 - #77 Short-lived, single-use LAN QR setup for Steam credentials, kept alongside manual entry.
 - #78 Cover art for owned Steam games and a confirmed install handoff to the Steam client.
 - #80 Inactive layout roots are hidden so the Classic or Spines header no longer shows through Orbit home.
+
+## Unreleased - pending merge
+
+- The boot screen now shows the owner's 4A Precision artwork (`web/boot-logo.jpg`) full screen in place of the drawn ring and lockup (D-91). The Logo & Icon setting still changes the top bar and page icon. A custom `boot.mp4` still replaces it.
 - #55 Separate portrait, wide and hero artwork plus the SteamGridDB artwork picker (D-87).
 
 ## Unreleased (Steam phone setup, merged in #77)
