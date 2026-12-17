@@ -3,8 +3,9 @@
  * 1920 x 1080 screen and scaled to the real one in one transform (see docs/design/orbit.md).
  *
  * The field is a circle. The middle is now: the nearer a game sits to the middle, the more
- * recently it was played. Round the circle the games go by cover colour, A to Z, or hours
- * played (the three arrangements). A lens follows the left stick and games near it swell.
+ * recently it was played. Round the circle the games go by hours played, A to Z, or cover
+ * colour, or only the favourites show (the filters, D-88). A lens follows the left stick and
+ * games near it swell.
  */
 (function (root) {
   'use strict';
@@ -18,9 +19,16 @@
   const FISH_D = 520, FISH_M = 2.6;   // the lens's reach and strength
   const NEVER_DAYS = 400; // a game never played sits on the outer ring
   const MAX_GAMES = 240;  // more than this and the field would be a carpet; see orbit.md
-  const ARRANGEMENTS = ['colour', 'az', 'played'];
-  const ARR_LABEL = { colour: 'Colour', az: 'A to Z', played: 'Most played' };
-  const ARR_SAY = { colour: 'Round the circle by cover colour', az: 'Round the circle from A to Z', played: 'Round the circle by hours played' };
+  // The filters LT and RT step through, in this order (D-88). Favourites shows only while at
+  // least one game is a favourite; Most played is the default.
+  const ARRANGEMENTS = ['played', 'az', 'favourites', 'colour'];
+  const DEFAULT_ARRANGEMENT = 'played';
+  const ARR_LABEL = { played: 'Most played', az: 'A to Z', favourites: 'Favourites', colour: 'Colour' };
+  const ARR_SAY = {
+    played: 'Round the circle by hours played', az: 'Round the circle from A to Z',
+    favourites: 'Your favourites, by hours played', colour: 'Round the circle by cover colour',
+  };
+  const LEGEND_MS = 7000;   // the tip at the bottom left goes after this long on screen
   const DAY = 86400;
   const SPILL_IN = 110, SPILL_OUT = 450;   // how far a crowded ring may spill from RMIN..RMAX
 
@@ -105,7 +113,7 @@
         const n = sortKey(g.name), c0 = letterIndex(g.name), c1 = /[A-Z]/.test(n[1] || '') ? n.charCodeAt(1) - 65 : 0;
         out[g.id] = (c0 + 0.15 + c1 / 26 * 0.7) / 26 * 360;
       });
-    } else if (arr === 'played') {
+    } else if (arr === 'played' || arr === 'favourites') {
       [...games].sort((x, y) => (y.playSeconds || 0) - (x.playSeconds || 0) || sortKey(x.name).localeCompare(sortKey(y.name)))
         .forEach((g, i) => { out[g.id] = 6 + (games.length > 1 ? i / games.length : 0) * 336; });
     } else {
@@ -204,9 +212,49 @@
   // Lens speed for a stick vector (px per second), with a curve that gives fine control.
   const lensSpeed = (mag) => 1150 * Math.pow(Math.min(1, mag), 1.6);
 
-  function nextArrangement(arr, dir) {
-    const i = Math.max(0, ARRANGEMENTS.indexOf(arr));
-    return ARRANGEMENTS[(i + (dir > 0 ? 1 : ARRANGEMENTS.length - 1)) % ARRANGEMENTS.length];
+  // The filters on offer for these games: Favourites only when one of them is a favourite.
+  function arrangements(games) {
+    const fav = (games || []).some((g) => g && g.favorite);
+    return ARRANGEMENTS.filter((a) => a !== 'favourites' || fav);
+  }
+  // A saved or current filter that can't apply (unknown, or Favourites with none) becomes Most played.
+  function resolveArrangement(arr, games) {
+    return arrangements(games).includes(arr) ? arr : DEFAULT_ARRANGEMENT;
+  }
+  // The games on the field for a filter: Favourites keeps only the favourites.
+  function visibleGames(games, arr) {
+    const list = games || [];
+    return arr === 'favourites' ? list.filter((g) => g && g.favorite) : list;
+  }
+  // LT (dir -1) and RT (dir +1) go round the filters on offer.
+  function nextArrangement(arr, dir, games) {
+    const list = games === undefined ? ARRANGEMENTS : arrangements(games);
+    const i = list.indexOf(arr);
+    if (i < 0) return dir > 0 ? list[0] : list[list.length - 1];
+    return list[(i + (dir > 0 ? 1 : list.length - 1)) % list.length];
+  }
+
+  // What a controller input does in Orbit (D-88), before the field sees it:
+  //   'cc'        Start tapped with the dial closed: the Control Centre
+  //   'dial'      Start held 2 s (or M on a keyboard) with the dial closed: open the dial
+  //   'close'     Start tapped, or Start held / M, with the dial open: close the dial
+  //   'tabs'      LB / RB with the dial closed: not Orbit's; the launcher switches tabs
+  //   'arr-prev' / 'arr-next'   LT / RT with the dial closed: the previous / next filter
+  //   'dial-input'  anything else while the dial is open
+  //   'field'     anything else: the field handles it
+  function route(name, dialOpen) {
+    if (dialOpen) {
+      if (name === 'start' || name === 'start-hold') return 'close';
+      return 'dial-input';
+    }
+    switch (name) {
+      case 'start': return 'cc';
+      case 'start-hold': return 'dial';
+      case 'lb': case 'rb': return 'tabs';
+      case 'lt': return 'arr-prev';
+      case 'rt': return 'arr-next';
+      default: return 'field';
+    }
   }
 
   // --- the dial: eight directions that never move -------------------------------------------
@@ -260,9 +308,11 @@
   }
 
   const api = {
-    C, RMIN, RMAX, ITW, ITH, BASE, MIN_GAP, NEVER_DAYS, MAX_GAMES, ARRANGEMENTS, ARR_LABEL, ARR_SAY, RI, RO,
+    C, RMIN, RMAX, ITW, ITH, BASE, MIN_GAP, NEVER_DAYS, MAX_GAMES, ARRANGEMENTS, DEFAULT_ARRANGEMENT,
+    ARR_LABEL, ARR_SAY, LEGEND_MS, RI, RO,
     ringR, polar, dist, daysSince, lastText, hexHue, rgbHue, hueFromPixels, colourName, sortKey, letterIndex,
-    angles, spacing, layout, placeOne, pickNearest, step, centreMost, lensSpeed, nextArrangement,
+    angles, spacing, layout, placeOne, pickNearest, step, centreMost, lensSpeed,
+    arrangements, resolveArrangement, visibleGames, nextArrangement, route,
     dialSlots, DIAL_PARENT, DIAL_TITLE, dialStart, dialIndex, dialMove, wedgePath,
   };
   root.GN_ORBIT_CORE = api;

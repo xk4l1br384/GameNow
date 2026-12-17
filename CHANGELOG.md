@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- **Obsidian Orbit controls** (D-88, from the owner's TV playtest): **LT** and **RT** now change the filter, in the order **Most played** (now the default), **A to Z**, **Favourites** (shown only while you have a favourite; shows just your favourites) and **Colour**. If you unfavourite your last favourite while on Favourites, Orbit goes back to Most played. **LB** and **RB** switch tabs (Home, Games, Media & Apps, Utilities, Settings) as on Classic, except while the dial is open. **Start** opens the Control Centre; **hold Start for two seconds** for Orbit's dial, and tap Start or press B to close it. The tip at the bottom left fades after seven seconds and hides when **X** shows details, so they no longer overlap. `gamenow/navinput.py` (`StartHold`), `services/inputloop.py`, `web/orbitcore.js`, `web/orbit.js`, `web/orbit.css`, `web/app.js`; tests in `tests/test_layouts.py`, `tests/js/orbitcore.test.js` and `tests/js/layouts.test.js`. Not yet tried on Windows with a controller.
+
 - Fixed a race between launching a game and restarting to install an update. If launch preparation is already in progress, the updater waits. Once a restart is reserved, a new game launch is declined.
 
 - Obsidian Orbit follows the **Night Shift** and **Signal Run** themes: its room, text, lines and focus ring take the theme's colours, and the current arrangement is outlined in the theme's accent. High contrast still wins. `gamenow/web/orbit.css` (D-85).

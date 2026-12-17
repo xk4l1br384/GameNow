@@ -1,6 +1,6 @@
 # Obsidian Orbit: design spec
 
-Orbit is a Home layout for the Obsidian launcher (decision D-85). Every game sits on one round field. The middle is now, and the further out a game sits, the longer since it was played. The left stick moves a lens across the field and games near it swell. LB and RB rearrange the same games round the circle by cover colour, A to Z or hours played. Start opens a dial of eight directions that never move.
+Orbit is a Home layout for the Obsidian launcher (decision D-85). Every game sits on one round field. The middle is now, and the further out a game sits, the longer since it was played. The left stick moves a lens across the field and games near it swell. LT and RT change the filter: the same games round the circle by hours played, A to Z or cover colour, or only the favourites. LB and RB switch the launcher's tabs as on Classic. Start opens the Control Centre; holding Start for two seconds opens a dial of eight directions that never move (D-88).
 
 Turn it on in **Settings → Layout** (Appearance). Classic, the tabs and rows, stays the default.
 
@@ -70,7 +70,7 @@ The selected game gets a ring that isn't colour alone: a 4 px dark gap, a `--o-r
 | `--o-tm` | 360 ms | Panel text swapping |
 | `--o-tf` | 520 ms | Room light fading |
 
-Rearranging (LB/RB) glides each cover round the circle over 760 ms, staggered by angle. The lens follows the stick with a short ease. **Reduce motion** (Settings, or Windows' own setting) turns every transition and the glide off: covers jump to their places and the lens moves with the stick exactly. **Dynamic background off** (or Light on resources) turns off the room light, the lens glass and cover shadows, and also stops the glide.
+Changing the filter (LT/RT) glides each cover round the circle over 760 ms, staggered by angle. The lens follows the stick with a short ease. **Reduce motion** (Settings, or Windows' own setting) turns every transition and the glide off: covers jump to their places and the lens moves with the stick exactly. **Dynamic background off** (or Light on resources) turns off the room light, the lens glass and cover shadows, and also stops the glide.
 
 ### Variants
 
@@ -82,11 +82,13 @@ Rearranging (LB/RB) glides each cover round the circle over 760 ms, staggered by
 ## Behaviour
 
 - **Rings**: a game's distance from the middle comes from how long since it was last played (log scale, today about 150 px out, five months and more at 420 px). Never-played games sit on the outer edge. The running game takes the middle and the clock steps aside.
-- **Arrangements** (LB/RB, remembered on this PC): Colour (the cover's main colour round the hue circle), A to Z ("The" skipped, digits first), Most played (most hours at the top, going clockwise).
+- **Filters** (LT/RT, remembered on this PC, D-88), in this order: **Most played** (the default: most hours at the top, going clockwise), **A to Z** ("The" skipped, digits first), **Favourites** (only the favourite games, by hours played; the pill shows only while at least one game is a favourite), **Colour** (the cover's main colour round the hue circle). A saved filter that can't apply (Favourites with no favourites left, or an unknown value) becomes Most played, so unfavouriting the last favourite while on Favourites never leaves the field empty. The filter bar shows the LT and RT badges either side of the pills.
 - **Cover colour**: read from the cover's own pixels on a small canvas. A `file://` cover the page can't read is sent once as a data URI by Python (`action:cover-sample:<id>`, only that tile's own cover file, pictures only, 4 MB at most). The result is kept per cover in `localStorage`. A grey cover, or one that can't be read, keeps its tile colour.
 - **Crowding**: covers shrink and pack closer as the library grows. Orbit shows the 240 most recently played games; the rest are in All games.
 - **Lens**: the stick's position goes from Python to the page about 30 times a second while Orbit shows (`window.gn.stick`). When the stick is let go, the lens settles on the game under it. The D-pad steps to the nearest game in that direction.
-- **Buttons**: A plays (or switches back to a running game). X shows details. Y favourites. View opens the game's options. B closes details, else goes to the game nearest the middle. Start opens the dial.
+- **Buttons**: A plays (or switches back to a running game). X shows details. Y favourites. View opens the game's options. B closes details, else goes to the game nearest the middle. LB and RB switch to the launcher's other tabs (Games, Media & Apps, Utilities, Settings) by the same path as Classic; coming back to Home shows Orbit again. Start tapped (let go within two seconds) opens the Control Centre. Start held for two seconds opens the dial, and letting go after that does nothing more. On a keyboard, M opens and closes the dial and Escape tapped opens the Control Centre.
+- **Start, tap or hold** (D-88): Python times the hold (`navinput.StartHold`, `START_HOLD` = 2 s) only while Orbit wants Start (`layout-input:on`), and sends the page `start` when a tap is let go or `start-hold` once at two seconds. A press that began while Orbit wasn't reading Start (a dialog, the Control Centre, a game in front) counts for nothing until it is let go. `orbitcore.route` decides what each input does: with the dial open, Start (tap or hold) and B close it, and LB, RB, LT and RT do nothing, so no tab changes behind the dial.
+- **Tip**: the two-line tip at the bottom left (rings and lens) shows when Orbit comes on screen and fades after seven seconds (instantly with Reduce motion). It goes at once when X opens Details, so the details box never sits over it.
 - **Dial**: eight fixed directions. Up: Back to game (only while one runs). Clockwise: Search, Media & Apps, Wi-Fi and Bluetooth (a second dial), Control Centre (power, sound, closing a game), Settings, Utilities, All games. Point with the stick or step with the D-pad; A chooses, B goes back or closes.
 - **Other sections**: Orbit is Home only. The dial opens Games, Media & Apps, Utilities and Settings in their Classic look; B from their tabs comes back to Orbit.
 
