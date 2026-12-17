@@ -178,7 +178,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['layout', 'theme', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'brand', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -627,6 +627,7 @@
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'clock') return openClock();
         if (r.open === 'theme') return openTheme(r.themes);
+        if (r.open === 'brand') return openBrand(r.brand);
         if (r.open === 'import') return openImport();
         if (r.open === 'scanfolder') return openFolderScan();
         if (r.open === 'plexlink') return openPlexLink(r.code, r.url);
@@ -807,6 +808,7 @@
     renderRow();
     renderHint();
     syncLayout();
+    paintBrand();
   }
 
   // --- Home layouts (D-85, layouts.js) -----------------------------------------------------
@@ -1898,6 +1900,123 @@
     document.body.dataset.theme = preview || data?.theme || 'obsidian';
   }
 
+  function paintBrand() {
+    if (typeof window === 'undefined' || !window.GN_BRAND) return;
+    const preview = modal?.kind === 'brand'
+      ? { logo: modal.logos[modal.logoIdx]?.id, icon: modal.icons[modal.iconIdx]?.id }
+      : (data && data.brand);
+    window.GN_BRAND.apply(preview);
+  }
+
+  function openBrand(opts) {
+    const B = typeof window !== 'undefined' ? window.GN_BRAND : null;
+    const logos = (opts && Array.isArray(opts.logo) && opts.logo.length)
+      ? opts.logo : (B ? B.LOGO_IDS.map((id) => ({ id, label: B.LOGO_LABELS[id] })) : []);
+    const icons = (opts && Array.isArray(opts.icon) && opts.icon.length)
+      ? opts.icon : (B ? B.ICON_IDS.map((id) => ({ id, label: B.ICON_LABELS[id] })) : []);
+    if (!logos.length || !icons.length) return;
+    const cur = (data && data.brand) || { logo: 'precision', icon: 'ring' };
+    modal = {
+      kind: 'brand',
+      logos,
+      icons,
+      logoIdx: Math.max(0, logos.findIndex((x) => x.id === cur.logo)),
+      iconIdx: Math.max(0, icons.findIndex((x) => x.id === cur.icon)),
+      row: 0,
+      choice: 1,
+      saving: false,
+      error: '',
+    };
+    renderModal();
+  }
+
+  function saveBrand() {
+    const current = modal;
+    if (!current || current.kind !== 'brand' || current.saving) return;
+    const logo = current.logos[current.logoIdx]?.id;
+    const icon = current.icons[current.iconIdx]?.id;
+    if (!logo || !icon) return;
+    current.saving = true;
+    current.error = '';
+    renderModal();
+    const failed = (message) => {
+      if (modal !== current) return;
+      current.saving = false;
+      current.error = message || 'Could not save the logo and icon choice. Your previous choice is still selected.';
+      renderModal();
+    };
+    return bridge().activate(`action:brand-apply:${logo}:${icon}`).then((r) => {
+      if (modal !== current) return;
+      if (!r?.ok) return failed(r?.message);
+      data.brand = { logo, icon };
+      const brandCard = findItem('action:brand');
+      if (brandCard) {
+        brandCard.subtitle = `${current.logos[current.logoIdx].label} · ${current.icons[current.iconIdx].label}`;
+      }
+      closeModal();
+      return load();
+    }, () => failed());
+  }
+
+  function handleBrand(name) {
+    const current = modal;
+    if (current.saving) return;
+    if (name === 'b') return closeModal();
+    if (name === 'up') { current.row = Math.max(0, current.row - 1); current.error = ''; return renderModal(); }
+    if (name === 'down') { current.row = Math.min(2, current.row + 1); current.error = ''; return renderModal(); }
+    if (name === 'left' || name === 'right') {
+      const d = name === 'left' ? -1 : 1;
+      current.error = '';
+      if (current.row === 0) current.logoIdx = (current.logoIdx + d + current.logos.length) % current.logos.length;
+      else if (current.row === 1) current.iconIdx = (current.iconIdx + d + current.icons.length) % current.icons.length;
+      else current.choice = current.choice === 0 ? 1 : 0;
+      return renderModal();
+    }
+    if (name === 'a') {
+      if (current.row === 2 && current.choice === 0) return closeModal();
+      return saveBrand();
+    }
+  }
+
+  function renderBrand() {
+    const B = typeof window !== 'undefined' ? window.GN_BRAND : null;
+    const cur = (data && data.brand) || { logo: 'precision', icon: 'ring' };
+    const selLogo = modal.logos[modal.logoIdx] || modal.logos[0];
+    const selIcon = modal.icons[modal.iconIdx] || modal.icons[0];
+    const logoBtns = modal.logos.map((item, i) => {
+      const focused = modal.row === 0 && modal.logoIdx === i;
+      const picked = modal.logoIdx === i;
+      const art = B ? B.logoSvg(item.id, { className: 'ob-logo-svg' }) : '';
+      return `<button type="button" class="brand-choice${picked ? ' selected' : ''}${focused ? ' focus' : ''}" data-brand-logo="${i}"${modal.saving ? ' disabled' : ''}>` +
+        `<span class="brand-choice-art">${art}</span>` +
+        `<span class="brand-choice-name">${esc(item.label)}</span>` +
+        `<span class="brand-choice-tag">${item.id === cur.logo ? 'Current' : picked ? 'Preview' : ''}</span></button>`;
+    }).join('');
+    const iconBtns = modal.icons.map((item, i) => {
+      const focused = modal.row === 1 && modal.iconIdx === i;
+      const picked = modal.iconIdx === i;
+      const art = B ? B.iconSvg(item.id, { className: 'ob-icon-svg' }) : '';
+      return `<button type="button" class="brand-choice${picked ? ' selected' : ''}${focused ? ' focus' : ''}" data-brand-icon="${i}"${modal.saving ? ' disabled' : ''}>` +
+        `<span class="brand-choice-art">${art}</span>` +
+        `<span class="brand-choice-name">${esc(item.label)}</span>` +
+        `<span class="brand-choice-tag">${item.id === cur.icon ? 'Current' : picked ? 'Preview' : ''}</span></button>`;
+    }).join('');
+    const savedChoice = modal.choice;
+    if (modal.row !== 2) modal.choice = -1;
+    const actions = `<div class="modal-actions${modal.row === 2 ? ' active' : ''}">${button('Cancel', 0)}${button('Keep', 1, true)}</div>`;
+    modal.choice = savedChoice;
+    return `<h3>Logo &amp; Icon</h3>` +
+      `<p>Preview the Obsidian logo lockup and icon mark. Press A to keep, or B to cancel.</p>` +
+      `<div class="brand-preview">` +
+      `<div class="brand-preview-logo">${B ? B.logoSvg(selLogo.id, { className: 'ob-logo-svg' }) : ''}</div>` +
+      `<div class="brand-preview-icon">${B ? B.iconSvg(selIcon.id, { className: 'ob-icon-svg' }) : ''}</div>` +
+      `</div>` +
+      `<div class="brand-section-label">Logo style</div><div class="brand-grid">${logoBtns}</div>` +
+      `<div class="brand-section-label">Icon style</div><div class="brand-grid">${iconBtns}</div>` +
+      (modal.saving ? '<p role="status">Saving logo and icon…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '') +
+      actions;
+  }
+
   function openTheme(themes) {
     if (!Array.isArray(themes) || !themes.length) return;
     modal = { kind: 'theme', themes, choice: Math.max(0, themes.findIndex(t => t.id === data.theme)),
@@ -1962,6 +2081,7 @@
 
   function closeModal() {
     if (modal?.kind === 'theme' && modal.saving && modal.themes[modal.choice]?.id !== data?.theme) return;
+    if (modal?.kind === 'brand' && modal.saving) return;
     if (modal && modal.kind === 'capture') bridge().activate('action:menukey-cancel');
     if (modal && modal.kind === 'plexlink') bridge().activate('action:plex-cancel');
     if (modal && modal.kind === 'youtubesetup' && !modal.dismissed) {
@@ -3049,6 +3169,7 @@
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'theme') return modal.saving ? [] : [['updown', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
+    if (modal.kind === 'brand') return modal.saving ? [] : [['updown', 'Row'], ['leftright', 'Preview'], ['a', 'Keep'], ['b', 'Cancel']];
     if (modal.kind === 'capture') return [];
     if (modal.kind === 'plexlink') return [['b', 'Cancel']];
     if (modal.kind === 'stats' || modal.kind === 'storage') return [['b', 'Close']];
@@ -3075,6 +3196,7 @@
   function renderModal() {
     const card = $('modalCard');
     paintTheme();
+    paintBrand();
     let body = '';
     if (modal.kind === 'options') {
       const it = findItem(modal.id);
@@ -3099,6 +3221,8 @@
       body = '<h3>Theme</h3><p>Move up or down to preview. Keep the highlighted theme, or go back to cancel.</p>' +
         `<div class="options">${rows}</div>` +
         (modal.saving ? '<p role="status">Saving theme…</p>' : modal.error ? `<p role="alert">${esc(modal.error)}</p>` : '');
+    } else if (modal.kind === 'brand') {
+      body = renderBrand();
     } else if (modal.kind === 'clock') {
       const rows = clockRows().map((r, i) =>
         `<button type="button" data-choice="${i}" class="option${modal.choice === i ? ' focus' : ''}">` +
@@ -3174,9 +3298,29 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'brand');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
+    card.querySelectorAll('button[data-brand-logo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (modal && modal.kind === 'brand' && !modal.saving) {
+          modal.row = 0;
+          modal.logoIdx = Number(btn.dataset.brandLogo);
+          modal.error = '';
+          renderModal();
+        }
+      });
+    });
+    card.querySelectorAll('button[data-brand-icon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (modal && modal.kind === 'brand' && !modal.saving) {
+          modal.row = 1;
+          modal.iconIdx = Number(btn.dataset.brandIcon);
+          modal.error = '';
+          renderModal();
+        }
+      });
+    });
     card.querySelectorAll('button[data-game]').forEach((btn) => {
       btn.addEventListener('click', () => { modal.onButtons = false; modal.index = Number(btn.dataset.game); handleImport('a'); });
     });
@@ -3206,6 +3350,7 @@
         modal.choice = next;
         if (form()) { modal.row = form().fields.length; return handleForm('a'); }
         if (modal.kind === 'import') { modal.onButtons = true; return handleImport('a'); }
+        if (modal.kind === 'brand') { modal.row = 2; modal.choice = next; return handleBrand('a'); }
         if (modal.kind === 'remote') return activateRemote();
         if (modal.kind === 'safe') return handleSafe('a');
         if (modal.kind === 'youtubesetup') return handleYoutubeSetup('a');
@@ -3258,6 +3403,7 @@
     if (modal.kind === 'mouse') return handleMouse(name);
     if (modal.kind === 'clock') return handleClock(name);
     if (modal.kind === 'theme') return handleTheme(name);
+    if (modal.kind === 'brand') return handleBrand(name);
     if (modal.step === 'programs') return handlePrograms(name);
     if (form()) return handleForm(name);
     const count = modalButtonCount();
@@ -3284,6 +3430,7 @@
     if (modal.kind === 'mouse') return handleMouse('a');
     if (modal.kind === 'clock') return handleClock('a');
     if (modal.kind === 'theme') return handleTheme('a');
+    if (modal.kind === 'brand') return handleBrand('a');
     if (modal.kind === 'capture') {
       if (modal.choice === 1) {
         modal = null;

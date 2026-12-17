@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Obsidian Brutalist logo & icon picker (D-89)
+
+- Open **Settings → Appearance → Logo & Icon** with the controller only. Confirm the live preview box and top-bar lockup update immediately as you move Left/Right across **Precision**, **Plate**, **Tokyo Masthead**, and **Compact** on the Logo row, and across **Obsidian Ring**, **Signal Plate**, **Archival Core**, and **Target Reticle** on the Icon row.
+- Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the boot splash and top bar preserve the choice across Classic, Orbit, and Spines.
+- Check readability at 720p, 1080p, and 4K across Obsidian, Light (archival dark-on-light Precision mark), Night Shift, Signal Run, High contrast, and Larger text.
+
 ## Launch and update restart race
 
 - Run `python -m unittest discover -s tests -p test_in_app_updater.py`. Two deterministic cases use a temporary feed and mock process starts and exit. One holds the launch before process tracking and verifies waiting and cancellation. The other resumes tile resolution after restart is reserved and verifies that the launch is refused.

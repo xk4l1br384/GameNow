@@ -4,6 +4,8 @@ Current delivery entries are newest first. Historical release names are retained
 
 ## Unreleased
 
+- New **Obsidian Brutalist** logo lockups and icon marks plus **Settings → Appearance → Logo & Icon** picker (D-89). Replaces the legacy marks across Classic, Orbit, Spines, the boot screen, and page icon with crisp theme-aware vector SVGs of the 8-segment Obsidian ring: four logo styles (**Precision**, **Plate**, **Tokyo Masthead**, **Compact**) and four square icon styles (**Obsidian Ring**, **Signal Plate**, **Archival Core**, **Target Reticle**). Move with the D-pad to preview live, press `A` to keep, or `B` to cancel. Pure validation in `gamenow/brandprefs.py`; rendering in `gamenow/web/brand.js` and `brand.css`; tests in `tests/test_brand.py` and `tests/js/brand.test.js`.
+
 - Fixed a race between launching a game and restarting to install an update. If launch preparation is already in progress, the updater waits. Once a restart is reserved, a new game launch is declined.
 
 - Obsidian Orbit follows the **Night Shift** and **Signal Run** themes: its room, text, lines and focus ring take the theme's colours, and the current arrangement is outlined in the theme's accent. High contrast still wins. `gamenow/web/orbit.css` (D-85).

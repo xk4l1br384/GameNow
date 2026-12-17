@@ -54,6 +54,15 @@
   }
   const themeLabels = new Map([['obsidian', 'Obsidian'], ['light', 'Light'],
     ['night-shift', 'Night Shift'], ['signal-run', 'Signal Run']]);
+  const brandLogoLabels = new Map([['precision', 'Precision'], ['plate', 'Plate'],
+    ['tokyo', 'Tokyo Masthead'], ['compact', 'Compact']]);
+  const brandIconLabels = new Map([['ring', 'Obsidian Ring'], ['signal', 'Signal Plate'],
+    ['archival', 'Archival Core'], ['reticle', 'Target Reticle']]);
+  const brand = {
+    logo: brandLogoLabels.has(query.get('logo')) ? query.get('logo') : 'precision',
+    icon: brandIconLabels.has(query.get('icon')) ? query.get('icon') : 'ring',
+  };
+  const brandSummary = () => `${brandLogoLabels.get(brand.logo)} · ${brandIconLabels.get(brand.icon)}`;
   const theme = query.get('theme');
   const look = { tileSize: query.get('size') === 'small' ? 'small' : 'large', theme: themeLabels.has(theme) ? theme : 'obsidian',
     accent: 'prism', glow: 'balanced', bgIntensity: 'normal', artFit: 'fill',
@@ -193,6 +202,7 @@
       ['layout', 'Layout', LAYOUT_LABELS[look.layout], 'How Home looks: Classic tabs and rows, Orbit or Spines.'],
       ['lightres', 'Light on resources', onoff(look.lightRes), 'Turns off the heavier effects together.', look.lightRes],
       ['theme', 'Theme', themeLabels.get(look.theme), 'Preview and choose a theme.'],
+      ['brand', 'Logo & Icon', brandSummary(), 'Choose the Obsidian logo lockup and icon style.'],
       ['accent', 'Accent colour', titleCase(look.accent), 'Choose the Prism palette.'],
       ['glow', 'Focus glow', titleCase(look.glow), 'Adjust the illuminated edge. The focus outline remains.'],
       ['bgintensity', 'Background intensity', titleCase(look.bgIntensity), 'Adjust the strength of background artwork.'],
@@ -214,6 +224,7 @@
       items,
       ...look,
       clock: { ...clock },
+      brand: { ...brand },
       preview: true,
       running: query.get('running') ? (items.games[0] || {}).id || null : null,
       build: { dev: false, number: 142, commit: 'b2d7d26', time: '2026-12-12T15:40:00Z' },
@@ -325,6 +336,26 @@
           if (!themeLabels.has(theme)) return ok({ ok: false, message: 'Unknown theme.', refresh: false });
           look.theme = theme;
           return ok({ ok: true, refresh: false });
+        }
+        if (id === 'action:brand') return ok({
+          open: 'brand',
+          refresh: false,
+          brand: {
+            logo: Array.from(brandLogoLabels, ([k, label]) => ({ id: k, label })),
+            icon: Array.from(brandIconLabels, ([k, label]) => ({ id: k, label })),
+          },
+        });
+        if (id.startsWith('action:brand-apply:')) {
+          const rest = id.slice('action:brand-apply:'.length);
+          const sep = rest.indexOf(':');
+          const logo = sep >= 0 ? rest.slice(0, sep) : '';
+          const icon = sep >= 0 ? rest.slice(sep + 1) : '';
+          if (!brandLogoLabels.has(logo) || !brandIconLabels.has(icon)) {
+            return ok({ ok: false, message: 'Unknown logo or icon choice.', refresh: false });
+          }
+          brand.logo = logo;
+          brand.icon = icon;
+          return ok({ ok: true, brand: { ...brand }, refresh: false });
         }
         if (id === 'action:size') { look.tileSize = cycle(['large', 'small'], look.tileSize); return ok({ refresh: true }); }
         if (id === 'action:textsize') { look.textSize = cycle(['normal', 'large', 'larger'], look.textSize); return ok({ refresh: true }); }
