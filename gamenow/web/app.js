@@ -106,14 +106,15 @@
   let librarySort = 0;
   let appMovePending = false;
   let libraryFavourites = false;
+  let libraryOwned = false, ownedGames = [], ownedRequest = 0;
   let libraryGames = [];
   const sectionFocus = new Map();
   const gameColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.5
     ? (data.tileSize === 'small' ? 6 : 5) : (data.tileSize === 'small' ? 9 : 7);
   const utilityColumns = () => window.innerWidth / Math.max(1, window.innerHeight) < 1.35 ? 3 : 5;
-  const syncLibrary = () => { libraryGames = NAV.libraryItems(data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
+  const syncLibrary = () => { libraryGames = NAV.libraryItems(libraryOwned ? ownedGames : data.items.games, LIBRARY_SORTS[librarySort][0], libraryFavourites); };
   const navCtx = () => ({ items: { ...data.items, games: libraryGames }, shelves: data.shelves || [], mediaShelves: data.mediaShelves || [],
-    gridCols: gameColumns(), utilityCols: utilityColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites });
+    gridCols: gameColumns(), utilityCols: utilityColumns(), gameTools: true, gameReorder: librarySort === 0 && !libraryFavourites && !libraryOwned });
   const currentItems = () => (data ? NAV.itemsFor(st, navCtx()) : []);
   const currentShelves = () => data ? NAV.shelvesFor(st, navCtx()) : [];
   const reducedMotion = () => Boolean(data && data.reduceMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -182,6 +183,7 @@
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
+    ['Steam Library', ['steamcatalog', 'steamcatalog-refresh', 'steamcatalog-disconnect']],
     ['Apps and media', ['plex', 'youtubetv', 'edgeweb', 'systems', 'sgdb', 'restore']],
     ['Profile and system', ['profiles', 'startup', 'shell', 'exit']],
   ];
@@ -610,6 +612,7 @@
   let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
+      if (String(e.id).startsWith('owned-steam:')) return toast('Open Steam to play or install this game.');
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
       if (activateInFlight) return;
@@ -626,6 +629,9 @@
         if (r.open === 'youtubeplayer') return openYoutubePlayer(r);
         if (r.open === 'add') return openAdd();
         if (r.open === 'sgdb') return openKey();
+        if (r.open === 'steamcatalog') return openSteamCatalog();
+        if (r.open === 'steamcatalog-refresh') return steamCatalogAction('steam_catalog_refresh');
+        if (r.open === 'steamcatalog-disconnect') return openConfirm({ title: 'Disconnect Steam Library?', text: 'Remove the connection and cached owned games.', yes: 'Disconnect', no: 'Cancel' }, () => steamCatalogAction('steam_catalog_disconnect'));
         if (r.open === 'mouse') return openMouse();
         if (r.open === 'clock') return openClock();
         if (r.open === 'theme') return openTheme(r.themes);
@@ -1140,7 +1146,7 @@
     const box = $('libraryTools');
     box.hidden = st.section !== 'games';
     if (box.hidden) return;
-    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryFavourites ? 'Favourites only' : 'All games'];
+    const labels = ['Search', `Sort: ${LIBRARY_SORTS[librarySort][1]}`, libraryOwned ? 'Owned on Steam' : libraryFavourites ? 'Favourites only' : 'All games'];
     const html = labels.map((label, i) => `<button type="button" data-tool="${i}" class="library-tool${st.zone === 'tools' && (st.toolIndex || 0) === i ? ' focus' : ''}">${esc(label)}</button>`).join('');
     if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -1148,7 +1154,18 @@
     if (i === 0) return openSearch();
     const id = currentItems()[st.index] && currentItems()[st.index].id;
     if (i === 1) librarySort = (librarySort + 1) % LIBRARY_SORTS.length;
-    else if (i === 2) libraryFavourites = !libraryFavourites;
+    else if (i === 2) {
+      if (!libraryFavourites && !libraryOwned) libraryFavourites = true;
+      else if (libraryFavourites) {
+        libraryFavourites = false; libraryOwned = true;
+        const request = ++ownedRequest;
+        const refresh = data.steamCatalog?.connected && data.steamCatalog?.stale ? bridge().steam_catalog_refresh(true).catch(() => null) : Promise.resolve();
+        refresh.then(() => bridge().steam_catalog_games()).then(r => {
+          if (request !== ownedRequest || !libraryOwned) return;
+          ownedGames = r.items || []; syncLibrary(); st.index = 0; render();
+        }).catch(() => toast('Could not load the Steam catalog.'));
+      } else { libraryOwned = false; ownedRequest++; }
+    }
     else return;
     syncLibrary();
     const index = libraryGames.findIndex((it) => it.id === id);
@@ -2060,6 +2077,22 @@
     }, () => failed());
   }
 
+  function openSteamCatalog() {
+    modal = { kind: 'steamcatalog', fields: { account: '', key: '' } };
+    startForm('steamcatalog');
+  }
+  function steamCatalogError(code) {
+    return ({ secure_storage_unavailable: 'Windows secure storage is unavailable; no key was saved.',
+      invalid_account: 'Enter a valid SteamID64.', invalid_key: 'Enter a valid Steam Web API key.',
+      unauthorized: 'Steam rejected the connection.', rate_limited: 'Steam is rate limiting requests. Try again later.',
+      ambiguous_empty: 'Steam did not return a usable catalog. Check game visibility.', offline: 'Steam could not be reached.',
+      not_connected: 'Connect Steam Library first.' })[code] || 'Could not update Steam Library.';
+  }
+  function steamCatalogAction(action) {
+    return bridge()[action]().then(r => { if (r.ok) { ownedGames = []; ownedRequest++; libraryOwned = false; } toast(r.ok ? 'Steam Library updated.' : steamCatalogError(r.error)); return load(); })
+      .catch(() => toast('Could not update Steam Library.'));
+  }
+
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
@@ -2136,6 +2169,11 @@
       title: 'Add Steam game', text: 'Use the App ID from the store page, or paste a Steam link.', submit: 'Add',
       fields: [{ id: 'appid', label: 'Steam App ID or link', placeholder: '1245620' },
         { id: 'name', label: 'Name', placeholder: 'Shown on the tile', capitalize: true }],
+    },
+    steamcatalog: {
+      title: 'Connect Steam Library', submit: 'Connect',
+      text: 'Read your owned Steam games. Enter your SteamID64 and Steam Web API key.',
+      fields: [{ id: 'account', label: 'SteamID64' }, { id: 'key', label: 'Steam Web API key', secret: true }],
     },
     key: {
       title: 'SteamGridDB', submit: 'Save',
@@ -2346,6 +2384,19 @@
         toast(r.message);
         if (r.ok) { openProfiles(r.profiles); load(); }
       });
+    }
+    if (modal.step === 'steamcatalog') {
+      const current = modal;
+      if (current.saving) return;
+      current.saving = true;
+      return bridge().steam_catalog_connect(f.account || '', f.key || '').then(r => {
+        if (modal !== current) return;
+        current.fields.key = '';
+        toast(r.ok ? 'Steam Library connected.' : steamCatalogError(r.error));
+        if (r.ok) { ownedGames = []; libraryOwned = false; ownedRequest++; closeModal(); return load(); }
+        renderModal();
+      }).catch(() => { if (modal === current) { current.fields.key = ''; toast('Could not connect Steam Library.'); renderModal(); } })
+        .finally(() => { current.saving = false; });
     }
     if (modal.step === 'key') {
       return bridge().set_griddb_key(f.key).then((r) => {
@@ -2691,7 +2742,7 @@
   function remoteLaunch(id) {
     if (!data || splashName || (window.ov && window.ov.isOpen())) return;
     wake();
-    const it = SEARCH.collect(data.items).find((x) => x.id === id);
+    const it = SEARCH.collect(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items).find((x) => x.id === id);
     if (!it) return;
     if (modal) closeModal();
     openResult(it);
@@ -3092,8 +3143,8 @@
   }
 
   function searchResults() {
-    if (!modal.query.trim()) return SEARCH.suggestions(data.items, 8);
-    return SEARCH.search(SEARCH.collect(data.items), modal.query, 30);
+    if (!modal.query.trim()) return SEARCH.suggestions(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items, 8);
+    return SEARCH.search(SEARCH.collect(libraryOwned && st.section === 'games' ? { ...data.items, games: libraryGames } : data.items), modal.query, 30);
   }
 
   function handleSearch(name) {

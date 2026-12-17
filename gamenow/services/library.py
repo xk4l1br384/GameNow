@@ -45,11 +45,59 @@ class LibraryMixin:
                       f"{len(result['items'][sections.APPS])} apps)")
         return result
 
+    def steam_catalog_status(self) -> dict:
+        status = self._steam_catalog.status()
+        account = status.pop("account", None)
+        if account:
+            status["account"] = "?" * (len(account) - 4) + account[-4:]
+        return status
+
+    def _steam_catalog_operation(self, operation, *args) -> dict:
+        from ..steam_catalog import CatalogError
+        try:
+            getattr(self._steam_catalog, operation)(*args)
+            return {"ok": True, "status": self.steam_catalog_status()}
+        except (CatalogError, OSError) as exc:
+            code = exc.code if isinstance(exc, CatalogError) else "storage_error"
+            return {"ok": False, "error": code, "status": self.steam_catalog_status()}
+
+    def steam_catalog_connect(self, account, key) -> dict:
+        return self._steam_catalog_operation("connect", account, key)
+
+    def steam_catalog_refresh(self, automatic: bool = False) -> dict:
+        return self._steam_catalog_operation("refresh", automatic is True)
+
+    def steam_catalog_disconnect(self) -> dict:
+        return self._steam_catalog_operation("disconnect")
+
+    def steam_catalog_games(self) -> dict:
+        from .. import config, steam_library, win
+        from ..steam_catalog import owned_not_installed
+        games = self._steam_catalog.games()
+        visible = [tile for tile in self._visible_tiles() if tile.kind == config.STEAM]
+        by_appid = {int(t.target): t for t in visible if str(t.target).isdigit() and int(t.target) > 0}
+        hidden = [v.split(":", 1)[1] for v in self.settings["hidden_games"] if v.startswith("steam:")]
+        hidden_ids = {int(v) for v in hidden if v.isdigit()}
+        owned = {g["appid"] for g in games} - hidden_ids
+        installed = [self._tile_item(t) for appid, t in by_appid.items() if appid in owned]
+        root = win.steam_path()
+        local_ids = {int(appid) for appid, _ in steam_library.installed_games(root) if appid.isdigit()} if root else set()
+        local_cards = [{"id": "owned-steam:" + str(g["appid"]), "kind": "owned-steam", "name": g["name"],
+                        "subtitle": "Detected in Steam", "description": "Steam reports this game locally; open Steam to play.",
+                        "kicker": "Steam", "glyph": "S", "color": "#1a9fff"}
+                       for g in games if g["appid"] in local_ids and g["appid"] not in by_appid and g["appid"] not in hidden_ids]
+        extra = owned_not_installed(games, (*by_appid, *local_ids), hidden)
+        cards = [{"id": "owned-steam:" + str(g["appid"]), "kind": "owned-steam", "name": g["name"],
+                  "subtitle": "Owned on Steam", "description": "Install through Steam; installation from GameNow is not available yet.",
+                  "kicker": "Steam", "glyph": "S", "color": "#1a9fff"} for g in extra]
+        return {"items": installed + local_cards + cards, "status": self.steam_catalog_status()}
+
     def _elapsed(self) -> str:
         return f"{time.monotonic() - self._t0:.1f}s"
 
     def _state(self) -> dict:
         return {
+            "steamCatalog": self.steam_catalog_status(),
             "sections": [{"id": s, "title": sections.TITLES[s]} for s in sections.ORDER],
             "items": {s: self._items(s) for s in (*sections.ORDER, sections.RECENT)},
             "shelves": self._compact_shelves(self._home_shelves()),

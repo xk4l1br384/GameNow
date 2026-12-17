@@ -207,3 +207,8 @@ The [pre-consolidation documentation at the verified delivery commit](https://gi
 ## Header branding polish
 
 The top-left header displays the GameNow icon and wordmark without the model badge. This is a visual-only change; the internal preview flag, data isolation, executable filename and release workflow are unchanged. Verify the PR check and resulting executable before Windows playtesting.
+
+
+## Steam catalog worktree (unreleased)
+
+Read-only Steam catalog work is in progress on the detached 56af9ba worktree. Steam credentials require DPAPI, and the catalog is fetched on demand. No install dispatch or release is included. Real-account visibility and physical controller testing remain unverified.

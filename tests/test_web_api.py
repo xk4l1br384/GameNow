@@ -36,7 +36,7 @@ class ApiTests(unittest.TestCase):
         public = {n for n in dir(bridge) if not n.startswith("_")}
         self.assertEqual(public, {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "scan_folder", "import_folder_games", "import_games", "remove", "move", "item_action", "rename_item",
                                   "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add", "menu_state", "menu_action",
-                                  "podcast_status"})
+                                  "podcast_status", "steam_catalog_status", "steam_catalog_connect", "steam_catalog_refresh", "steam_catalog_disconnect", "steam_catalog_games"})
         self.assertEqual(bridge.state()["sections"][0]["id"], "home")
         menu = MenuApi(self.api)
         self.assertEqual({n for n in dir(menu) if not n.startswith("_")}, {"state", "action"})
@@ -224,3 +224,44 @@ class PrismBridgeTests(unittest.TestCase):
         bridge.menu_action("volume","up")
         api.menu_action.assert_called_once_with("volume","up")
 
+
+class SteamCatalogBridgeTests(unittest.TestCase):
+    def test_connect_refresh_disconnect_and_redacted_state(self):
+        from unittest.mock import patch
+        from gamenow import steam_catalog
+        with tempfile.TemporaryDirectory() as folder:
+            api = Api(config_path=Path(folder) / "config.json", start_threads=False)
+            bridge = PageApi(api)
+            account, key = "76561198000000000", "0123456789abcdef" * 2
+            games = [{"appid": 12, "name": "Owned"}, {"appid": 13, "name": "Hidden"}]
+            with patch.object(steam_catalog.secret, "protect", side_effect=lambda value: "dpapi:" + value[::-1]), \
+                 patch.object(steam_catalog.secret, "reveal", side_effect=lambda value: value[6:][::-1]), \
+                 patch.object(steam_catalog, "fetch", return_value=games):
+                self.assertTrue(bridge.steam_catalog_connect(account, key)["ok"])
+                api.add_tile("steam", "12", "Installed alias")
+                api.settings["hidden_games"].append("steam:13")
+                state = bridge.state()
+                self.assertNotIn(key, repr(state))
+                self.assertNotIn(account, repr(state))
+                self.assertNotIn("Owned", repr(state))
+                cards = bridge.steam_catalog_games()["items"]
+                self.assertEqual([card["name"] for card in cards], ["Installed alias"])
+                self.assertTrue(bridge.steam_catalog_refresh()["ok"])
+                self.assertTrue(bridge.steam_catalog_disconnect()["ok"])
+                self.assertFalse(bridge.steam_catalog_status()["connected"])
+
+    def test_catalog_marks_unimported_manifest_without_mutating_library(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "steam"
+            apps = root / "steamapps"
+            apps.mkdir(parents=True)
+            (apps / "appmanifest_12.acf").write_text('"AppState" { "appid" "12" "name" "Local" }')
+            api = Api(config_path=Path(folder) / "config.json", start_threads=False)
+            before = list(api.tiles)
+            with patch("gamenow.win.steam_path", return_value=root), \
+                 patch.object(api._steam_catalog, "games", return_value=[{"appid": 12, "name": "Owned"}, {"appid": 13, "name": "Other"}]):
+                cards = api.steam_catalog_games()["items"]
+            self.assertEqual([(c["name"], c["subtitle"]) for c in cards],
+                             [("Owned", "Detected in Steam"), ("Other", "Owned on Steam")])
+            self.assertEqual(api.tiles, before)
