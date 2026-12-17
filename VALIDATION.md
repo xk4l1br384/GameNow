@@ -1,5 +1,10 @@
 # GameNow - Obsidian validation
 
+## Steam phone setup checks
+
+On a trusted LAN, open Steam Library in Settings, scan the QR from a phone, connect, and verify status refresh. Repeat with Cancel/B and expiry; verify the URL no longer works. Check controller focus and readability at 720p and 1080p, larger text, and high contrast. Verify Windows firewall behavior and real DPAPI storage on the target PC.
+
+
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
 ## Obsidian Brutalist logo & icon picker (D-89)

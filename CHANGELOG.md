@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased ? Steam phone setup
+
+- Added a short-lived, single-use local QR setup for Steam Library, retaining manual entry and the existing protected credential store.
+
+
 Current delivery entries are newest first. Historical release names are retained for traceability. Record completed milestones under Unreleased. When released, record the exact delivery commit, CI run and prerelease.
 
 ## Unreleased

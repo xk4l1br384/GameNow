@@ -1,5 +1,10 @@
 # GameNow architecture
 
+## Steam phone setup
+
+`steam_setup.Setup` binds an ephemeral port on the selected private IPv4 interface and serves a token-scoped, one-use form for five minutes. The Settings bridge starts, polls and cancels the session; cancellation and expiry invalidate in-flight catalog commits. The existing QR encoder renders the URL and `CatalogStore` validates, fetches and protects credentials. HTTP is unencrypted on the local network.
+
+
 How GameNow is built: processes, threads, data, the build pipeline, and where each piece lives.
 User-facing behaviour is described in `README.md`. Why things are built this way is in `DECISIONS.md`.
 

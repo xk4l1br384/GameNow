@@ -1,5 +1,10 @@
 # GameNow - Obsidian handoff
 
+## Pending: Steam phone setup
+
+Detached worktree at baseline `a60c5df`: Settings offers a five-minute, single-use LAN phone setup alongside on-device entry. The local HTTP form uses the catalog store and fails closed if DPAPI is unavailable. Credentials travel unencrypted over the LAN; use a trusted network. Local verification: Node 202 passed; Python 890 run, 1 known Bluetooth failure and 7 skipped. Changes are unmerged; Windows firewall, phone scanning, controller focus and physical TV playtesting remain to be checked.
+
+
 Start with [AGENTS.md](AGENTS.md). GameNow is the parent brand and repository name. GameNow - Obsidian is the Windows product. GameNow - Delta is a potential future mobile companion outside active development. New builds use GameNow Obsidian Preview; see the branding milestone below. Use `ui-obsidian-chatgpt` as the current isolated delivery base and open scoped PRs against it. The proposed unified branch structure in AGENTS.md awaits owner approval and migration validation.
 
 ## Obsidian Brutalist logo & icon picker (candidate PR)

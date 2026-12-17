@@ -23,6 +23,15 @@ class PageApi:
     def steam_catalog_connect(self, account: str, key: str) -> dict:
         return self._api.steam_catalog_connect(account, key)
 
+    def steam_setup_start(self) -> dict:
+        return self._api.steam_setup_start()
+
+    def steam_setup_status(self, url: str) -> dict:
+        return self._api.steam_setup_status(url)
+
+    def steam_setup_cancel(self, url: str) -> dict:
+        return self._api.steam_setup_cancel(url)
+
     def steam_catalog_refresh(self, automatic: bool = False) -> dict:
         return self._api.steam_catalog_refresh(automatic is True)
 
