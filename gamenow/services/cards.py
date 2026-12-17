@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from .. import (
+    brandprefs,
     clockprefs,
     config,
     griddb,
@@ -124,6 +125,12 @@ class CardsMixin:
              "subtitle": config.THEME_LABELS.get(self.settings["theme"], "Obsidian"), "kicker": "Setting",
              "glyph": "\u2600" if self.settings["theme"] == "light" else "\u263E",
              "description": "Preview a theme, then choose whether to keep it.", "color": "#5b6b8c"},
+            {"id": "action:brand", "kind": "action", "name": "Logo & Icon",
+             "subtitle": brandprefs.brand_summary(self.settings["brand"]), "kicker": "Setting",
+             "glyph": "\u25C8",
+             "description": "Choose the Obsidian logo lockup and icon style shown across the launcher "
+                            "and startup screen. Move to preview, press A to keep, or B to cancel.",
+             "color": "#e63322"},
             {"id": "action:accent", "kind": "action", "name": "Accent colour",
              "subtitle": self.settings["accent"].title(), "kicker": "Setting", "glyph": "\u25C8",
              "description": "Choose the Prism palette.", "color": "#818cf8"},

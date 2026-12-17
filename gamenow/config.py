@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import preview_mode
+from .brandprefs import brand_prefs
 from .clockprefs import clock_prefs
 from .folders import drive_letter as _drive_letter
 
@@ -183,6 +184,8 @@ DEFAULT_SETTINGS = {
     "mouse": {"stick": "left", "speed": "normal", "deadzone": "normal", "curve": "balanced"},
     # Clock: hour style, day and date, size (clockprefs.CLOCK_CHOICES; D-84)
     "clock": {"format": "auto", "date": "off", "size": "normal"},
+    # Brand: Obsidian brutalist logo lockup and icon badge (brandprefs.BRAND_CHOICES; D-89)
+    "brand": {"logo": "precision", "icon": "ring"},
     # Home screen layout: "classic" (tabs and rows) or another one drawn by the page (layouts.py; D-85)
     "layout": "classic",
     # Legacy (version 2) per-item maps. Version 3 keeps this under "items" (items.ItemStore);
@@ -256,6 +259,8 @@ def settings_from(data) -> dict:
         settings["mouse"] = mouse_prefs(stored["mouse"])
     if isinstance(stored.get("clock"), dict):
         settings["clock"] = clock_prefs(stored["clock"])
+    if isinstance(stored.get("brand"), dict):
+        settings["brand"] = brand_prefs(stored["brand"])
     from . import layouts   # pure, no imports of its own
     settings["layout"] = layouts.layout_from(stored.get("layout"))
     volume = stored.get("podcast_volume")

@@ -1,0 +1,173 @@
+/* Obsidian Brutalist brand tokens, top-bar lockups, boot splash and picker swatches (D-89). */
+:root {
+  --ob-red: #E63322;
+  --ob-ink: #EFECE2;
+  --ob-dark: #121315;
+  --ob-cream: #EFECE2;
+  --ob-rule: rgba(239, 236, 226, 0.72);
+}
+
+body[data-theme="light"] {
+  --ob-ink: #121315;
+  --ob-dark: #121315;
+  --ob-cream: #EAE5D7;
+  --ob-rule: rgba(18, 19, 21, 0.68);
+}
+
+body[data-theme="night-shift"] {
+  --ob-ink: #F1F1EA;
+  --ob-dark: #101112;
+  --ob-cream: #EFECE2;
+  --ob-rule: rgba(241, 241, 234, 0.7);
+}
+
+body[data-theme="signal-run"] {
+  --ob-ink: #F4EFE4;
+  --ob-dark: #14171A;
+  --ob-cream: #F4EFE4;
+  --ob-rule: rgba(244, 239, 228, 0.7);
+}
+
+body[data-contrast="high"] {
+  --ob-red: #FFE600;
+  --ob-ink: #FFFFFF;
+  --ob-dark: #000000;
+  --ob-cream: #FFFFFF;
+  --ob-rule: #FFFFFF;
+}
+
+/* Top-bar brand lockup across Classic (.brand), Orbit (.o-brand) and Spines (.sp-brand). */
+.brand, .o-brand, .sp-brand {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+.ob-lockup {
+  display: inline-flex;
+  align-items: center;
+}
+.brand .ob-logo-svg,
+.o-brand .ob-logo-svg,
+.sp-brand .ob-logo-svg {
+  height: calc(34 * var(--px, 1px));
+  width: auto;
+  display: block;
+}
+.brand .ob-lockup-tokyo .ob-logo-svg,
+.o-brand .ob-lockup-tokyo .ob-logo-svg,
+.sp-brand .ob-lockup-tokyo .ob-logo-svg {
+  height: calc(40 * var(--px, 1px));
+}
+.brand .ob-lockup-plate .ob-logo-svg,
+.o-brand .ob-lockup-plate .ob-logo-svg,
+.sp-brand .ob-lockup-plate .ob-logo-svg {
+  height: calc(32 * var(--px, 1px));
+}
+.brand .ob-lockup-compact .ob-logo-svg,
+.o-brand .ob-lockup-compact .ob-logo-svg,
+.sp-brand .ob-lockup-compact .ob-logo-svg {
+  height: calc(28 * var(--px, 1px));
+}
+
+/* Boot splash showcase. */
+.boot-logo {
+  flex-direction: column;
+  gap: calc(26 * var(--px, 1px));
+}
+.ob-boot-icon .ob-icon-svg {
+  width: calc(96 * var(--px, 1px));
+  height: calc(96 * var(--px, 1px));
+  display: block;
+}
+.ob-boot-lockup .ob-logo-svg {
+  height: calc(112 * var(--px, 1px));
+  width: auto;
+  display: block;
+}
+
+/* Settings -> Logo & Icon controller picker. */
+.brand-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  margin: var(--s-2) 0 var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+.brand-preview-logo .ob-logo-svg {
+  height: calc(64 * var(--px, 1px));
+  width: auto;
+  display: block;
+}
+.brand-preview-icon .ob-icon-svg {
+  width: calc(64 * var(--px, 1px));
+  height: calc(64 * var(--px, 1px));
+  display: block;
+}
+.brand-section-label {
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  margin: var(--s-2) 0 var(--s-1);
+}
+.brand-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+.brand-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  border-radius: var(--r-2);
+  border: 2px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  min-height: calc(86 * var(--px, 1px));
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+.brand-choice.selected {
+  border-color: var(--accent);
+}
+.brand-choice.focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--focus);
+  background: var(--raised, rgba(255, 255, 255, 0.09));
+}
+.brand-choice-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(44 * var(--px, 1px));
+}
+.brand-choice-art .ob-logo-svg {
+  max-height: calc(36 * var(--px, 1px));
+  max-width: calc(120 * var(--px, 1px));
+  width: auto;
+}
+.brand-choice-art .ob-icon-svg {
+  width: calc(42 * var(--px, 1px));
+  height: calc(42 * var(--px, 1px));
+}
+.brand-choice-name {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+.brand-choice-tag {
+  font-size: calc(11 * var(--px, 1px));
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

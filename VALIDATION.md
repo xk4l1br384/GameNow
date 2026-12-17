@@ -2,6 +2,12 @@
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Obsidian Brutalist logo & icon picker (D-89)
+
+- Open **Settings → Appearance → Logo & Icon** with the controller only. Confirm the live preview box and top-bar lockup update immediately as you move Left/Right across **Precision**, **Plate**, **Tokyo Masthead**, and **Compact** on the Logo row, and across **Obsidian Ring**, **Signal Plate**, **Archival Core**, and **Target Reticle** on the Icon row.
+- Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the boot splash and top bar preserve the choice across Classic, Orbit, and Spines.
+- Check readability at 720p, 1080p, and 4K across Obsidian, Light (archival dark-on-light Precision mark), Night Shift, Signal Run, High contrast, and Larger text.
+
 ## Orbit filters, tabs, Start hold and tip (D-88)
 
 - Automated: `python -B -m unittest tests.test_layouts` (`StartHoldTests`, and `StartInputLoopTests` driving the real controller loop with a fake clock: tap, 2 s hold, Classic unchanged, a press begun behind a dialog). `node --test tests/js/orbitcore.test.js tests/js/layouts.test.js` (filter order, Favourites only with favourites, fallback, input routing, and Orbit itself on a stand-in page: LT/RT badges, filters, LB/RB, Start tap/hold/close, the 7 s tip and Details).
