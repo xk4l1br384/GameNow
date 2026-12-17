@@ -1,5 +1,9 @@
 # GameNow - Obsidian validation
 
+## Merged 2026-12-16/17 (#72-#80, #55): hardware status
+
+All merged with passing CI. Not yet verified on the TV: Orbit controls and hints (#72, #75, #79, #80), brand picker (#73, #74), Steam catalog, QR setup and install handoff (#76-#78) including Windows firewall and phone scanning, and the artwork picker (#55). Record results by commit, as below.
+
 ## Steam phone setup checks
 
 On a trusted LAN, open Steam Library in Settings, scan the QR from a phone, connect, and verify status refresh. Repeat with Cancel/B and expiry; verify the URL no longer works. Check controller focus and readability at 720p and 1080p, larger text, and high contrast. Verify Windows firewall behavior and real DPAPI storage on the target PC.

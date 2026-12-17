@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased ? Steam phone setup
+## Unreleased - merged 2026-12-16/17
+
+- #72 Orbit controls: LT/RT filters (Most played default, A to Z, Favourites, Colour), LB/RB tab switching, Start tap vs 2 s hold, auto-hiding tip (D-88).
+- #73 Obsidian Brutalist logo and icon picker in Settings > Appearance (D-89).
+- #74 Fixed the brand modal staying stuck after a successful save.
+- #75, #79 Orbit Control Centre and Menu hints moved to the bottom left, with corrected spacing.
+- #76 Read-only Steam owned catalog with DPAPI-protected credentials and an "Owned on Steam" library filter.
+- #77 Short-lived, single-use LAN QR setup for Steam credentials, kept alongside manual entry.
+- #78 Cover art for owned Steam games and a confirmed install handoff to the Steam client.
+- #80 Inactive layout roots are hidden so the Classic or Spines header no longer shows through Orbit home.
+- #55 Separate portrait, wide and hero artwork plus the SteamGridDB artwork picker (D-87).
+
+## Unreleased (Steam phone setup, merged in #77)
 
 - Added a short-lived, single-use local QR setup for Steam Library, retaining manual entry and the existing protected credential store.
 
