@@ -209,3 +209,8 @@ CI passed for every commit below, and the last one (`61f6588`) passed build and 
 - Added a per-profile **Add new games automatically** switch, off by default. Store scans still update availability. Manual imports, saved shortcuts and their metadata remain available.
 
 - Combined the owner playtest fixes and optional importing in the ChatGPT playtest candidate. Updated the exact launcher bridge contract test for shortcut renaming.
+
+
+### Unreleased: Steam catalog
+
+- Add opt-in, read-only Steam owned-games browsing with protected credentials and a profile-local cache.

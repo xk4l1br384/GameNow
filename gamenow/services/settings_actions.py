@@ -48,6 +48,10 @@ class SettingsMixin:
             return {"open": "import", "refresh": False}
         if action == "add":
             return {"open": "add", "refresh": False}
+        if action == "steamcatalog":
+            return {"open": "steamcatalog", "refresh": False}
+        if action in ("steamcatalog-refresh", "steamcatalog-disconnect"):
+            return {"open": action, "refresh": False}
         if action == "sgdb":
             return {"open": "sgdb", "refresh": False}
         if action == "art":

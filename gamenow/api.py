@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sys
 
-from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamcover, steamstore, stock, supervision, system, updater, win
+from . import config, hotkey, launcher, log, preview_mode, profiles, providers, steamcover, steamstore, steam_catalog, stock, supervision, system, updater, win
 from .build_info import BUILD_ID
 from .services.common import INDEX_HTML
 from .services.facades import MenuApi, PageApi  # noqa: F401  (re-exported)
@@ -47,6 +47,7 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._shutdown = threading.Event()
         self._close_lock = threading.Lock()
         self.path = config_path
+        self._steam_catalog = steam_catalog.CatalogStore(Path(config_path).parent / "steam_catalog.json")
         # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
         # (no artwork, Plex, updates, phone remote or library checks) and the page offers ways out.
         self.safe_mode = safe_mode

@@ -42,6 +42,7 @@ class ProfilesMixin:
             data, error = profiles.switch(data, profile_id)
             if error:
                 return {"message": error, "refresh": False}
+            self._steam_catalog.cancel_pending()
             self._save()                       # this profile's state, before leaving it
             profiles.save(data, self.profiles_file)
             log.write("profiles: switching profile; restarting")
