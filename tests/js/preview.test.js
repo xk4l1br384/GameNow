@@ -143,6 +143,33 @@ test('preview: explicit non-Steam entry goes to Games and does not duplicate', a
   assert.equal(state.shelves[0].items.at(-1).id, 'nav:games');
 });
 
+test('preview: games expose distinct portrait, wide and hero art and support Change artwork slots', async () => {
+  const api = preview('').api;
+  const before = (await api.state()).items.games.find(x => x.id === 't2');
+  assert.ok(before.icon && before.wide && before.hero);
+  assert.notEqual(before.wide, before.hero, 'Home wide card artwork is distinct from Hero backdrop');
+  assert.notEqual(before.icon, before.wide, 'Games portrait cover is distinct from Home wide card');
+  assert.equal(before.canPickArt, true);
+
+  const listed = await api.item_action('t2', 'art:list:wide');
+  assert.equal(listed.ok, true);
+  assert.equal(listed.slot, 'wide');
+  assert.ok(listed.items.length >= 3);
+  const picked = await api.item_action('t2', `art:pick:${listed.token}:2`);
+  assert.equal(picked.ok, true);
+  const after = (await api.state()).items.games.find(x => x.id === 't2');
+  assert.notEqual(after.wide, before.wide);
+  assert.equal(after.icon, before.icon);
+  assert.equal(after.hero, before.hero);
+  assert.deepEqual(Array.from(after.customArt), ['wide']);
+
+  const reset = await api.item_action('t2', 'art:reset:wide');
+  assert.equal(reset.ok, true);
+  const restored = (await api.state()).items.games.find(x => x.id === 't2');
+  assert.equal(restored.wide, before.wide);
+  assert.deepEqual(Array.from(restored.customArt), []);
+});
+
 test('preview: Light on resources turns the look settings off and puts them back', async () => {
   const api = preview('?games=1').api;
   let state = await api.state();

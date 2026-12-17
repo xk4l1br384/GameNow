@@ -203,6 +203,233 @@ class ApiTests(unittest.TestCase):
     def test_unknown_tile_activation_is_safe(self):
         self.assertIn("message", self.api.activate("nope"))
 
+    def test_artwork_picker_lists_validates_saves_and_resets_via_item_action(self):
+        import struct
+        from unittest.mock import patch
+        from gamenow import griddb
+
+        def png(w, h, tag=b""):
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00\x00\x00\x00" + tag
+
+        self.assertTrue(self.api.add_tile("steam", "1245620", "Sea of Stars")["ok"])
+        tile = next(t for t in self.api.tiles if t.name == "Sea of Stars")
+        bridge = PageApi(self.api)
+        art_dir = self.path.parent / "art"
+        art_dir.mkdir()
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), patch("gamenow.griddb.read_key", return_value=""):
+            missing = bridge.item_action(tile.id, "art:list:grid")
+            self.assertFalse(missing["ok"])
+            self.assertEqual(missing["open"], "sgdb")
+
+        candidates = [
+            {"id": 11, "url": "https://cdn/portrait1.png", "thumb": "https://cdn/t1.png",
+             "mime": "image/png", "width": 600, "height": 900, "score": 25, "style": "official"},
+            {"id": 12, "url": "https://cdn/portrait2.jpg", "thumb": "https://cdn/t2.jpg",
+             "mime": "image/jpeg", "width": 600, "height": 900, "score": 10, "style": "alternate"},
+        ]
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb.list_candidates", return_value=candidates), \
+                patch("gamenow.griddb._download_bytes", return_value=png(600, 900, b"CUSTOM-P2")) as dl_mock:
+            listed = bridge.item_action(tile.id, "art:list:grid")
+            self.assertTrue(listed["ok"])
+            self.assertEqual(listed["slot"], "grid")
+            self.assertEqual(len(listed["items"]), 2)
+            self.assertNotIn("url", listed["items"][0])  # page only gets thumb + index, never raw download URL
+            token = listed["token"]
+
+            # Reject bad tokens, wrong tile, and out-of-range indices.
+            self.assertFalse(bridge.item_action(tile.id, "art:pick:bogus:0")["ok"])
+            self.assertFalse(bridge.item_action(tile.id, f"art:pick:{token}:9")["ok"])
+            self.assertFalse(bridge.item_action("stock-plex", f"art:pick:{token}:0")["ok"])
+
+            picked = bridge.item_action(tile.id, f"art:pick:{token}:1")
+            self.assertTrue(picked["ok"])
+            self.assertTrue(picked["refresh"])
+            dl_mock.assert_called_once_with("https://cdn/portrait2.jpg")
+
+            # Shared ownership survives reload and exposes separate icon/wide/hero slots.
+            reloaded = Api(config_path=self.path, start_threads=False)
+            self.assertEqual(griddb.custom_slots(tile.id, art_dir), ["grid"])
+            game_card = next(x for x in reloaded.state()["items"]["games"] if x["id"] == tile.id)
+            self.assertNotEqual(game_card.get("canPickArt"), False)
+            self.assertEqual(game_card["customArt"], ["grid"])
+            self.assertIn(f"{tile.id}.grid.jpg", game_card["icon"])
+            plex_card = next(x for x in reloaded.state()["items"]["apps"] if x["id"] == "stock-plex")
+            self.assertIs(plex_card.get("canPickArt"), False)
+
+            reset = PageApi(reloaded).item_action(tile.id, "art:reset:grid")
+            self.assertTrue(reset["ok"])
+            self.assertEqual(griddb.custom_slots(tile.id, art_dir), [])
+            self.assertIsNone(griddb.art_path(tile.id, "grid", art_dir))
+
+    def test_profile_a_custom_pick_survives_profile_b_forced_refresh(self):
+        import struct
+        from unittest.mock import patch
+        from gamenow import griddb
+
+        def png(w, h, tag=b""):
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00\x00\x00\x00" + tag
+
+        art_dir = self.path.parent / "shared-art"
+        art_dir.mkdir()
+        prof_a = Api(config_path=self.path.parent / "profile_a" / "config.json", start_threads=False)
+        prof_b = Api(config_path=self.path.parent / "profile_b" / "config.json", start_threads=False)
+        tile_a = config.Tile(config.STEAM, "Sea of Stars", "1245620", id="steam-1245620")
+        tile_b = config.Tile(config.STEAM, "Sea of Stars", "1245620", id="steam-1245620")
+        prof_a.tiles.append(tile_a)
+        prof_b.tiles.append(tile_b)
+        self.assertEqual(tile_a.id, tile_b.id)
+
+        custom_bytes = png(600, 900, b"PROFILE-A-CUSTOM")
+        wide_bytes = png(920, 430, b"PROFILE-B-WIDE")
+        hero_bytes = png(3840, 1240, b"PROFILE-B-HERO")
+
+        def fake_get(url, key):
+            if "dimensions=600x900" in url:
+                return [{"id": 1, "url": "https://cdn/auto-grid.png", "mime": "image/png", "width": 600, "height": 900, "score": 10}]
+            if "dimensions=920x430" in url:
+                return [{"id": 2, "url": "https://cdn/auto-wide.png", "mime": "image/png", "width": 920, "height": 430, "score": 10}]
+            if "/heroes/" in url:
+                return [{"id": 3, "url": "https://cdn/auto-hero.png", "mime": "image/png", "width": 3840, "height": 1240, "score": 10}]
+            return []
+
+        def fake_dl(url):
+            if "custom" in url:
+                return custom_bytes
+            if "wide" in url:
+                return wide_bytes
+            if "hero" in url:
+                return hero_bytes
+            return png(600, 900, b"SHOULD-NOT-OVERWRITE")
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb._get_json", side_effect=fake_get), \
+                patch("gamenow.griddb._download_bytes", side_effect=fake_dl), \
+                patch("gamenow.griddb.list_candidates", return_value=[
+                    {"id": 99, "url": "https://cdn/custom-pick.png", "thumb": "https://cdn/t.png",
+                     "mime": "image/png", "width": 600, "height": 900, "score": 50, "style": "official"},
+                ]):
+            listed = PageApi(prof_a).item_action(tile_a.id, "art:list:grid")
+            self.assertTrue(PageApi(prof_a).item_action(tile_a.id, f"art:pick:{listed['token']}:0")["ok"])
+
+            # Profile B forces a full artwork refresh; A's custom grid must survive while B gets wide/hero.
+            got = prof_b._fetch_art_for_tile(tile_b, force=True, key="test-key")
+            self.assertEqual(got, {"grid": False, "wide": True, "hero": True})
+            self.assertEqual(griddb.art_path(tile_a.id, "grid", art_dir).read_bytes(), custom_bytes)
+            self.assertEqual(griddb.art_path(tile_a.id, "wide", art_dir).read_bytes(), wide_bytes)
+            self.assertEqual(griddb.art_path(tile_a.id, "hero", art_dir).read_bytes(), hero_bytes)
+
+            card_a = next(x for x in prof_a.state()["items"]["games"] if x["id"] == tile_a.id)
+            card_b = next(x for x in prof_b.state()["items"]["games"] if x["id"] == tile_b.id)
+            self.assertEqual(card_a["customArt"], ["grid"])
+            self.assertEqual(card_b["customArt"], ["grid"])
+
+    def test_legacy_square_games_cover_upgrades_safely_and_does_not_repeat(self):
+        import struct
+        from unittest.mock import patch
+        from gamenow import griddb
+
+        def png(w, h, tag=b""):
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00\x00\x00\x00" + tag
+
+        art_dir = self.path.parent / "upgrade-art"
+        art_dir.mkdir()
+        self.assertTrue(self.api.add_tile("steam", "100", "Legacy Square Game")["ok"])
+        self.assertTrue(self.api.add_tile("steam", "200", "Manual Square Game")["ok"])
+        self.assertTrue(self.api.add_tile("steam", "300", "Already Portrait Game")["ok"])
+        g_auto = next(t for t in self.api.tiles if t.target == "100")
+        g_manual = next(t for t in self.api.tiles if t.target == "200")
+        g_portrait = next(t for t in self.api.tiles if t.target == "300")
+
+        old_square = png(512, 512, b"OLD-SQUARE")
+        manual_square = png(512, 512, b"MANUAL-SQUARE")
+        existing_portrait = png(600, 900, b"ALREADY-PORTRAIT")
+        existing_wide = png(920, 430, b"KEEP-WIDE")
+        existing_hero = png(3840, 1240, b"KEEP-HERO")
+        new_portrait = png(600, 900, b"UPGRADED-PORTRAIT")
+
+        # Seed Game 1: legacy pre-D-79 square automatic cover + wide + hero.
+        (art_dir / f"{g_auto.id}.grid.png").write_bytes(old_square)
+        (art_dir / f"{g_auto.id}.wide.png").write_bytes(existing_wide)
+        (art_dir / f"{g_auto.id}.hero.png").write_bytes(existing_hero)
+
+        # Seed Game 2: manual custom square cover + wide + hero.
+        griddb.save_record(
+            g_manual.id, "grid",
+            {"url": "https://cdn/m.png", "mime": "image/png", "width": 512, "height": 512},
+            art_dir=art_dir, download=lambda u, p: p.write_bytes(manual_square), source="custom",
+        )
+        (art_dir / f"{g_manual.id}.wide.png").write_bytes(existing_wide)
+        (art_dir / f"{g_manual.id}.hero.png").write_bytes(existing_hero)
+
+        # Seed Game 3: legacy portrait cover + wide + hero (should stamp schema=2 without any download).
+        (art_dir / f"{g_portrait.id}.grid.png").write_bytes(existing_portrait)
+        (art_dir / f"{g_portrait.id}.wide.png").write_bytes(existing_wide)
+        (art_dir / f"{g_portrait.id}.hero.png").write_bytes(existing_hero)
+
+        # Missing key: nothing queued, existing cover preserved.
+        with patch("gamenow.griddb.ART_DIR", art_dir), patch("gamenow.griddb.read_key", return_value=""):
+            self.assertFalse(self.api._queue_art(g_auto, force=False))
+            self.assertEqual((art_dir / f"{g_auto.id}.grid.png").read_bytes(), old_square)
+
+        # Offline / API failure: existing cover preserved, upgrade still pending for later retry.
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb._get_json", side_effect=griddb.GridDBError("offline")):
+            with self.assertRaises(griddb.GridDBError):
+                self.api._fetch_art_for_tile(g_auto, force=False, key="test-key")
+            self.assertEqual((art_dir / f"{g_auto.id}.grid.png").read_bytes(), old_square)
+            self.assertTrue(griddb.portrait_upgrade_needed(g_auto.id, art_dir))
+
+        # Online with no portrait available (only square returned): existing cover preserved.
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb._get_json", return_value=[{"url": "https://cdn/sq.png", "width": 512, "height": 512}]), \
+                patch("gamenow.griddb._download_bytes", return_value=old_square):
+            got_none = self.api._fetch_art_for_tile(g_auto, force=False, key="test-key")
+            self.assertEqual(got_none, {"grid": False, "wide": False, "hero": False})
+            self.assertEqual((art_dir / f"{g_auto.id}.grid.png").read_bytes(), old_square)
+
+        # Online with portrait available: Game 1 upgrades grid ONLY; Game 2 & 3 untouched; second run skips all.
+        calls = []
+
+        def fake_get(url, key):
+            calls.append(url)
+            if "/grids/steam/100" in url and "dimensions=600x900" in url:
+                return [{"id": 1, "url": "https://cdn/new-portrait.png", "mime": "image/png", "width": 600, "height": 900, "score": 20}]
+            return []
+
+        with patch("gamenow.griddb.ART_DIR", art_dir), \
+                patch("gamenow.griddb.read_key", return_value="test-key"), \
+                patch("gamenow.griddb._get_json", side_effect=fake_get), \
+                patch("gamenow.griddb._download_bytes", return_value=new_portrait):
+            self.assertTrue(self.api._queue_art(g_auto, force=False))
+            self.assertFalse(self.api._queue_art(g_manual, force=False))
+            self.assertFalse(self.api._queue_art(g_portrait, force=False))
+
+            got = self.api._fetch_art_for_tile(g_auto, force=False, key="test-key")
+            self.assertEqual(got, {"grid": True, "wide": False, "hero": False})
+            self.assertEqual((art_dir / f"{g_auto.id}.grid.png").read_bytes(), new_portrait)
+            self.assertEqual((art_dir / f"{g_auto.id}.wide.png").read_bytes(), existing_wide)
+            self.assertEqual((art_dir / f"{g_auto.id}.hero.png").read_bytes(), existing_hero)
+            self.assertEqual((art_dir / f"{g_manual.id}.grid.png").read_bytes(), manual_square)
+            self.assertEqual((art_dir / f"{g_portrait.id}.grid.png").read_bytes(), existing_portrait)
+
+            # Second run must NOT repeat migration or make any SteamGridDB calls.
+            calls.clear()
+            self.api._art_attempted.clear()
+            self.assertFalse(self.api._queue_art(g_auto, force=False))
+            self.assertEqual(self.api._fetch_art_for_tile(g_auto, force=False, key="test-key"),
+                             {"grid": False, "wide": False, "hero": False})
+            self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

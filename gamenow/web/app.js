@@ -1108,8 +1108,9 @@
     const img = (src, cls) => `<img${cls ? ` class="${cls}"` : ''} src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
     if (logo) return `<div class="art logo">${img(it.icon)}${progress}</div>`;
     if (portrait && it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
-    if (it.hero) return `<div class="art">${img(it.hero, 'cover')}${progress}</div>`;
+    if (!portrait && it.wide) return `<div class="art">${img(it.wide, 'cover')}${progress}</div>`;
     if (it.icon && it.fullArt) return `<div class="art">${img(it.icon, 'cover')}${progress}</div>`;
+    if (it.hero) return `<div class="art">${img(it.hero, 'cover')}${progress}</div>`;
     if (it.icon) return `<div class="art icon">${img(it.icon)}${progress}</div>`;
     return `<div class="art glyph-art"><span class="glyph">${esc(it.glyph || initials(it.name))}</span>${progress}</div>`;
   }
@@ -1838,6 +1839,10 @@
     if (it && it.kind === 'tile') {
       entries.push({ act: 'favorite', label: it.favorite ? 'Remove from favourites' : 'Add to favourites' });
       entries.push({ act: 'rename', label: 'Rename' });
+      if (it.canPickArt !== false) {
+        const customCount = Array.isArray(it.customArt) ? it.customArt.length : 0;
+        entries.push({ act: 'artwork', label: 'Change artwork', value: customCount ? 'Custom' : 'SteamGridDB' });
+      }
       entries.push({ act: 'category', label: 'Shelf', value: CATEGORY_LABELS[it.category] || 'App' });
       if (!it.padModeLocked) {
         entries.push({ act: 'padmode', label: 'Controller works as', value: PAD_LABELS[it.padMode] || 'Controller' });
@@ -1880,6 +1885,11 @@
       startForm('rename');
       modal.row = 0;
       return renderModal();
+    }
+    if (entry.act === 'artwork') {
+      const it = findItem(modal.id);
+      if (!it) return closeModal();
+      return openArtPicker(it, st.section === 'games' ? 'grid' : 'wide');
     }
     if (entry.act === 'move') {
       closeModal();
@@ -2162,6 +2172,156 @@
   function openKey() {
     modal = { kind: 'key', fields: { key: '' } };
     startForm('key');
+  }
+
+  // --- Artwork picker: pick Games cover (2:3), Home card (wide), or Hero backdrop from SteamGridDB ---
+
+  const ART_SLOTS = [
+    { id: 'grid', label: 'Games cover (2:3)', cols: 5 },
+    { id: 'wide', label: 'Home card (Wide)', cols: 3 },
+    { id: 'hero', label: 'Hero backdrop', cols: 2 },
+  ];
+  let artPickerSeq = 0;
+
+  function artSlotMeta(slot) {
+    return ART_SLOTS.find((s) => s.id === slot) || ART_SLOTS[0];
+  }
+
+  function openArtPicker(it, initialSlot) {
+    const slot = ART_SLOTS.some((s) => s.id === initialSlot) ? initialSlot : 'grid';
+    modal = {
+      kind: 'artpicker', id: it.id, name: it.name, slot,
+      loading: true, saving: false, error: '', token: '', custom: false, items: [], index: 0,
+    };
+    renderModal();
+    loadArtSlot(slot);
+  }
+
+  function loadArtSlot(slot) {
+    if (!modal || modal.kind !== 'artpicker') return;
+    const req = ++artPickerSeq;
+    modal.slot = slot;
+    modal.loading = true;
+    modal.saving = false;
+    modal.error = '';
+    modal.token = '';
+    modal.items = [];
+    modal.index = 0;
+    renderModal();
+    bridge().item_action(modal.id, `art:list:${slot}`).then((r) => {
+      if (!modal || modal.kind !== 'artpicker' || req !== artPickerSeq) return;
+      modal.loading = false;
+      if (r && r.open === 'sgdb') {
+        toast(r.message || 'Add a SteamGridDB API key first.');
+        return openKey();
+      }
+      if (!r || !r.ok) {
+        modal.error = (r && r.message) || 'Could not load artwork from SteamGridDB.';
+        return renderModal();
+      }
+      modal.token = r.token || '';
+      modal.custom = Boolean(r.custom);
+      modal.items = Array.isArray(r.items) ? r.items : [];
+      modal.index = 0;
+      renderModal();
+    }).catch(() => {
+      if (!modal || modal.kind !== 'artpicker' || req !== artPickerSeq) return;
+      modal.loading = false;
+      modal.error = 'Could not load artwork from SteamGridDB.';
+      renderModal();
+    });
+  }
+
+  function applyArtPick(item) {
+    if (!modal || modal.kind !== 'artpicker' || modal.saving || !modal.token || !item) return;
+    modal.saving = true;
+    renderModal();
+    const id = modal.id;
+    const slot = modal.slot;
+    bridge().item_action(id, `art:pick:${modal.token}:${item.index}`).then((r) => {
+      if (modal && modal.kind === 'artpicker') modal.saving = false;
+      if (r && r.message) toast(r.message);
+      if (r && r.ok) {
+        if (modal && modal.kind === 'artpicker' && modal.slot === slot) modal.custom = true;
+        return load().then(() => { if (modal && modal.kind === 'artpicker') renderModal(); });
+      }
+      if (modal && modal.kind === 'artpicker') renderModal();
+    }).catch(() => {
+      if (modal && modal.kind === 'artpicker') { modal.saving = false; renderModal(); }
+      toast('Could not save artwork.');
+    });
+  }
+
+  function resetArtSlot() {
+    if (!modal || modal.kind !== 'artpicker' || modal.saving) return;
+    modal.saving = true;
+    renderModal();
+    const id = modal.id;
+    const slot = modal.slot;
+    bridge().item_action(id, `art:reset:${slot}`).then((r) => {
+      if (modal && modal.kind === 'artpicker') modal.saving = false;
+      if (r && r.message) toast(r.message);
+      if (r && r.ok) {
+        if (modal && modal.kind === 'artpicker' && modal.slot === slot) modal.custom = false;
+        return load().then(() => { if (modal && modal.kind === 'artpicker') renderModal(); });
+      }
+      if (modal && modal.kind === 'artpicker') renderModal();
+    }).catch(() => {
+      if (modal && modal.kind === 'artpicker') { modal.saving = false; renderModal(); }
+      toast('Could not reset artwork.');
+    });
+  }
+
+  function renderArtPicker() {
+    const meta = artSlotMeta(modal.slot);
+    const tabs = ART_SLOTS.map((s) =>
+      `<button type="button" class="art-slot${modal.slot === s.id ? ' on' : ''}" data-art-slot="${s.id}">${esc(s.label)}</button>`
+    ).join('');
+    const note = modal.saving ? 'Applying highest-resolution artwork…'
+      : modal.custom ? 'Custom artwork active for this slot. Press Y to reset to automatic.'
+      : 'Sorted by highest resolution and SteamGridDB score. Press LB / RB to switch artwork type.';
+    let content = '';
+    if (modal.loading) {
+      content = '<p class="combo-note"><span class="spin"></span> Loading artwork from SteamGridDB…</p>';
+    } else if (modal.error) {
+      content = `<p class="picker-empty">${esc(modal.error)}</p>`;
+    } else if (!modal.items.length) {
+      content = '<p class="picker-empty">No matching artwork found on SteamGridDB for this slot.</p>';
+    } else {
+      const cells = modal.items.map((item, i) => {
+        const dims = item.width && item.height ? `${item.width}×${item.height}` : '';
+        const metaText = [dims, item.score > 0 ? `★ ${item.score}` : ''].filter(Boolean).join(' · ');
+        return `<button type="button" class="art-choice picker-item${modal.index === i ? ' focus' : ''}" data-art-idx="${i}">` +
+          `<span class="art-thumb slot-${modal.slot}"><img src="${esc(item.thumb)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>` +
+          `<span class="art-meta">${esc(metaText || 'SteamGridDB')}</span></button>`;
+      }).join('');
+      content = `<div class="art-grid slot-${modal.slot}" style="--art-cols:${meta.cols}">${cells}</div>`;
+    }
+    const resetBtn = modal.custom && !modal.loading
+      ? '<button type="button" class="art-reset" data-art-reset="1">Reset slot</button>' : '';
+    return `<div class="art-picker-head"><h3>Artwork · ${esc(modal.name)}</h3>${resetBtn}</div>` +
+      `<div class="art-slots">${tabs}</div><p class="art-note">${esc(note)}</p>${content}`;
+  }
+
+  function handleArtPicker(name) {
+    if (name === 'b') return closeModal();
+    if (modal.saving) return;
+    if (name === 'lb' || name === 'rb') {
+      const cur = ART_SLOTS.findIndex((s) => s.id === modal.slot);
+      const next = (cur + (name === 'rb' ? 1 : ART_SLOTS.length - 1)) % ART_SLOTS.length;
+      return loadArtSlot(ART_SLOTS[next].id);
+    }
+    if (name === 'y' && !modal.loading) return resetArtSlot();
+    if (modal.loading || !modal.items.length) return;
+    const cols = artSlotMeta(modal.slot).cols;
+    const n = modal.items.length;
+    if (name === 'left') modal.index = Math.max(0, modal.index - 1);
+    else if (name === 'right') modal.index = Math.min(n - 1, modal.index + 1);
+    else if (name === 'up' || name === 'lt') modal.index = Math.max(0, modal.index - cols);
+    else if (name === 'down' || name === 'rt') modal.index = Math.min(n - 1, modal.index + cols);
+    else if (name === 'a') return applyArtPick(modal.items[modal.index]);
+    else return;
+    renderModal();
   }
 
   // Recording quick menu buttons. The controller goes to Python while this is open; the
@@ -3288,6 +3448,13 @@
       return [['updown', 'Move'], ['a', field ? 'Type' : 'Select'], ['b', 'Cancel']];
     }
     if (modal.kind === 'options') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Close']];
+    if (modal.kind === 'artpicker') {
+      const parts = [['lbrb', 'Type']];
+      if (!modal.loading && modal.items.length) parts.push(['a', 'Apply']);
+      if (!modal.loading) parts.push(['y', 'Reset']);
+      parts.push(['b', 'Close']);
+      return parts;
+    }
     if (modal.kind === 'mouse') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'clock') return [['updown', 'Choose'], ['leftright', 'Change'], ['b', 'Close']];
     if (modal.kind === 'steamchoice') return [['updown', 'Choose'], ['a', 'Select'], ['b', 'Cancel']];
@@ -3413,6 +3580,8 @@
       body = renderRemote();
     } else if (modal.kind === 'pick') {
       body = renderPick();
+    } else if (modal.kind === 'artpicker') {
+      body = renderArtPicker();
     } else if (modal.kind === 'plexlink') {
       body = `<h3>Link Plex</h3><p>On your phone or computer, go to <b>${esc(modal.url)}</b>, ` +
         `sign in and enter this code:</p><div class="combo live plex-code">${esc(modal.code)}</div>` +
@@ -3431,9 +3600,18 @@
         `<span class="h">${padBadge(key)}${esc(label)}</span>`).join('') + `</div>`;
     }
     card.innerHTML = body;
-    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'brand');
+    card.classList.toggle('wide', Boolean(modal.osk) || Boolean(modal.tree) || modal.step === 'programs' || modal.kind === 'search' || modal.kind === 'import' || modal.kind === 'stats' || modal.kind === 'storage' || modal.kind === 'pick' || modal.kind === 'podcasts' || modal.kind === 'artpicker' || modal.kind === 'brand');
     card.classList.toggle('search', modal.kind === 'search');
     $('modal').classList.remove('hidden');
+    card.querySelectorAll('button[data-art-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => { if (!modal.saving && btn.dataset.artSlot !== modal.slot) loadArtSlot(btn.dataset.artSlot); });
+    });
+    card.querySelectorAll('button[data-art-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => { modal.index = Number(btn.dataset.artIdx); applyArtPick(modal.items[modal.index]); });
+    });
+    card.querySelectorAll('button[data-art-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => resetArtSlot());
+    });
     card.querySelectorAll('button[data-brand-logo]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (modal && modal.kind === 'brand' && !modal.saving) {
@@ -3544,6 +3722,7 @@
     if (modal.kind === 'podsetup') return handlePodSetup(name);
     if (modal.kind === 'profiles') return handleProfiles(name);
     if (modal.kind === 'pick') return handlePick(name);
+    if (modal.kind === 'artpicker') return handleArtPicker(name);
     if (modal.kind === 'remote') return handleRemote(name);
     if (modal.kind === 'import') return handleImport(name);
     if (modal.kind === 'mouse') return handleMouse(name);

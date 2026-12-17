@@ -646,6 +646,48 @@ body[data-theme="light"] .pad { background: rgba(15, 23, 42, .06); }
 .tick.on { background: var(--accent); border-color: var(--accent); }
 .picker-item.added .tick { border-style: dashed; }
 
+/* SteamGridDB artwork picker (X -> Options -> Change artwork) */
+.art-picker-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-2); }
+.art-picker-head h3 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-reset {
+  border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--raised); color: var(--text);
+  padding: calc(6 * var(--px)) var(--s-2); font-size: var(--fs-meta); font-weight: 600; cursor: pointer; flex: none;
+}
+.art-slots { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-bottom: var(--s-2); }
+.art-slot {
+  border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: transparent; color: var(--text-2);
+  padding: calc(6 * var(--px)) var(--s-2); font-size: var(--fs-meta); font-weight: 600; cursor: pointer;
+}
+.art-slot.on { background: var(--button-bg); color: var(--button-text); border-color: var(--button-bg); }
+.art-note { margin: 0 0 var(--s-2) !important; font-size: var(--fs-meta) !important; color: var(--text-2) !important; }
+.art-grid {
+  display: grid; grid-template-columns: repeat(var(--art-cols, 5), minmax(0, 1fr)); gap: var(--s-2);
+  max-height: calc(520 * var(--px)); overflow-y: auto; scrollbar-width: none;
+  padding: calc(8 * var(--px)); margin: 0 calc(-8 * var(--px));
+}
+.art-grid::-webkit-scrollbar { display: none; }
+.art-choice {
+  display: flex; flex-direction: column; align-items: stretch; gap: calc(6 * var(--px));
+  padding: calc(6 * var(--px)); min-height: 0; border-radius: var(--r-3);
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer;
+}
+.art-choice.focus { background: var(--raised); transform: scale(1.03); z-index: 1; }
+.art-thumb {
+  display: block; width: 100%; border-radius: var(--r-2); overflow: hidden; background: var(--surface);
+  aspect-ratio: 2 / 3;
+}
+.art-thumb.slot-wide { aspect-ratio: 920 / 430; }
+.art-thumb.slot-hero { aspect-ratio: 1920 / 620; }
+.art-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.art-meta {
+  font-size: max(11px, calc(13 * var(--px))); font-weight: 600; color: var(--text-2); text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.art-choice.focus .art-meta { color: var(--text); }
+body[data-contrast="high"] .art-choice { border: 2px solid #fff; }
+body[data-motion="reduce"] .art-choice.focus { transform: none; }
+@media (prefers-reduced-motion: reduce) { .art-choice.focus { transform: none; } }
+
 /* Recording quick menu buttons; Plex link code */
 .combo { margin: var(--s-1) 0; padding: var(--s-3); border-radius: var(--r-3); text-align: center;
   font-size: calc(40 * var(--px)); font-weight: 700; background: var(--bg); border: 2px dashed var(--line-strong); }

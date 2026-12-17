@@ -334,8 +334,12 @@ class LibraryMixin:
             description += " — reconnect the drive or check the installation."
         if tile.id == "stock-plex":
             subtitle, description, kicker = "App", "Opens Plex HTPC.", "App"
-        portrait = self._steam_art(tile, "portrait") if tile.kind == config.STEAM and not self._art_uri(tile, "grid") else None
-        return {
+        sgdb_grid = self._art_uri(tile, "grid")
+        sgdb_wide = self._art_uri(tile, "wide")
+        portrait = sgdb_grid or (self._steam_art(tile, "portrait") if tile.kind == config.STEAM else None)
+        wide = sgdb_wide or (self._steam_art(tile, "header") if tile.kind == config.STEAM else None)
+        custom_art = griddb.custom_slots(tile.id) if self._wants_art(tile) else []
+        card = {
             "id": tile.id, "kind": "tile", "name": self._display_name(tile),
             "originalName": tile.name, "installationMissing": installation_missing,
             "subtitle": subtitle, "description": description, "kicker": kicker,
@@ -343,12 +347,19 @@ class LibraryMixin:
             "tagline": stock.BY_ID[tile.id].tagline if tile.id in stock.BY_ID else "",
             "icon": portrait or self._tile_icon(tile),
             # Artwork with its own background fills the tile (stock logos, SteamGridDB grids).
-            "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None or self._art_uri(tile, "grid") is not None,
+            "fullArt": bool(portrait) or stock.icon_file(tile.id) is not None,
             "hero": self._art_uri(tile, "hero") or self._steam_art(tile, "hero"),
             "logo": self._art_uri(tile, "logo") or self._steam_art(tile, "logo"),
             "color": tile.color, "glyph": None,
             **self._item_fields(tile),
         }
+        if wide:
+            card["wide"] = wide
+        if custom_art:
+            card["customArt"] = list(custom_art)
+        if not self._wants_art(tile):
+            card["canPickArt"] = False
+        return card
 
     def _display_name(self, tile: config.Tile) -> str:
         return self.item_state.get(tile.id).custom_name or tile.name
@@ -407,6 +418,8 @@ class LibraryMixin:
             return {"ok": False, "message": "That item no longer exists.", "refresh": True}
         if action == "hide":
             return self._hide_library_item(tile)
+        if action.startswith("art:"):
+            return self._art_action(tile, action)
         state = self.item_state
         if action == "favorite":
             favorite = not state.get(tile.id).favorite

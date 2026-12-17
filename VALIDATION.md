@@ -7,6 +7,11 @@ On a trusted LAN, open Steam Library in Settings, scan the QR from a phone, conn
 
 Track results by executable commit, Windows build, controller, resolution, DPI and GameNow text size. Record pass, fail or untested with repro steps. Linux and Chromium check logic and rendering. Windows Actions tests packaging. The owner verifies actual WebView2, TV output and physical input.
 
+## Separate portrait/wide/hero artwork & SteamGridDB picker (D-87)
+
+- With a SteamGridDB API key configured privately on an existing install that has legacy square `.grid` files, launch GameNow (no manual refresh required) and confirm legacy automatic Games covers upgrade to crisp `2:3` portraits (e.g. Sea of Stars, Phantom Blade Zero), **Home** cards fetch wide landscape capsules distinct from the hero backdrop behind them (e.g. Queen's Domain), and existing `wide`, `hero`, or already-portrait covers stay untouched.
+- Press `X` on a Steam title and a non-Steam title (from **Games** or **Home → Jump Back In**) and choose **Change artwork**. Confirm the picker opens on **Games cover (2:3)** from Games or **Home card (Wide)** from Home, `LB`/`RB` switches cleanly across **Games cover (2:3)**, **Home card (Wide)**, and **Hero backdrop**, D-pad navigates with visible focus rings and resolution badges, `A` applies the chosen artwork without altering the other two slots, `Y` resets one slot to automatic, `B` closes, and picks persist after restart and across **Utilities → Refresh artwork** (and across profiles). Repeat at 720p/1080p with Larger text, Light theme, and High contrast. Never include the API key in logs or evidence.
+
 ## Obsidian Brutalist logo & icon picker (D-89)
 
 - Open **Settings → Appearance → Logo & Icon** with the controller only. Confirm the live preview box and top-bar lockup update immediately as you move Left/Right across **Precision**, **Plate**, **Tokyo Masthead**, and **Compact** on the Logo row, and across **Obsidian Ring**, **Signal Plate**, **Archival Core**, and **Target Reticle** on the Icon row.
