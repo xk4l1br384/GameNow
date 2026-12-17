@@ -609,10 +609,50 @@
     if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
+  let steamPollBusy = false;
+  function refreshOwnedGames() {
+    if (steamPollBusy || !libraryOwned || st.section !== 'games' || document.hidden || coveredName) return Promise.resolve();
+    steamPollBusy = true;
+    const request = ownedRequest;
+    return bridge().steam_catalog_games().then(r => {
+      if (request !== ownedRequest || !libraryOwned || st.section !== 'games' || document.hidden || coveredName) return;
+      const selected = currentItems()[st.index];
+      const id = selected?.id, appid = selected?.steamAppid;
+      ownedGames = r.items || [];
+      syncLibrary();
+      const index = libraryGames.findIndex(it => it.id === id || (appid && it.steamAppid === appid));
+      if (index >= 0) st.index = index;
+      render();
+    }).catch(() => {}).finally(() => { steamPollBusy = false; });
+  }
+  setInterval(refreshOwnedGames, 3000);
+
+  function activateOwnedSteam(id) {
+    const item = ownedGames.find(it => it.id === id);
+    if (!item) return;
+    const appid = id.slice('owned-steam:'.length);
+    if (item.installState === 'installed') {
+      return bridge().steam_install_play(appid).then(r => {
+        if (r?.splash) splash(r.splash);
+        else if (r?.message) toast(r.message);
+      });
+    }
+    if (['queued', 'downloading', 'finishing'].includes(item.installState)) {
+      return bridge().steam_downloads_open().then(r => { if (!r?.ok) toast('Could not open Steam downloads.'); });
+    }
+    if (item.installState === 'sent') return;
+    openConfirm({title: `Install ${item.name}?`, text: 'Install on this PC. Steam may ask you to confirm the installation location.', yes: 'Install', no: 'Cancel', choice: 1}, () => {
+      bridge().steam_install(appid).then(r => {
+        if (!r?.ok) toast(r?.error || 'Could not open Steam.');
+        return refreshOwnedGames();
+      }).catch(() => toast('Could not open Steam.'));
+    });
+  }
+
   let activateInFlight = false;
   function runEffect(e) {
     if (e.type === 'activate') {
-      if (String(e.id).startsWith('owned-steam:')) return toast('Open Steam to play or install this game.');
+      if (String(e.id).startsWith('owned-steam:')) return activateOwnedSteam(e.id);
       // The episode already loaded: A pauses or resumes it here, without asking Python again.
       if (pod && e.id === pod.card) return podToggle();
       if (activateInFlight) return;
@@ -1060,6 +1100,8 @@
   function artHtml(it, portrait = false) {
     if (it.kind === 'action') return actionArt(it);
     if (it.kind === 'podcast') return podCardArt(it);
+    const steamArt = /^owned-steam:([1-9][0-9]*)$/.exec(String(it.id));
+    if (steamArt) return `<div class="art" data-steam-art="${steamArt[1]}" data-initials="${esc(it.glyph || initials(it.name))}"><img class="cover" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamArt[1]}/library_600x900_2x.jpg" alt="" loading="lazy" decoding="async"></div>`;
     const progress = (it.favorite ? '<span class="card-favourite" aria-label="Favourite">★</span>' : '') + (it.progress > 0
       ? `<i class="progress"><b style="width:${Math.round(Math.min(1, it.progress) * 100)}%"></b></i>` : '');
     const logo = typeof it.icon === 'string' && it.icon.startsWith('stock/');
@@ -3682,6 +3724,16 @@
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
+    const steam = img.closest('.art[data-steam-art]');
+    if (steam) {
+      const id = steam.dataset.steamArt;
+      const step = Number(steam.dataset.artStep || 0);
+      steam.dataset.artStep = String(step + 1);
+      if (step === 0) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_600x900_2x.jpg`;
+      else if (step === 1) img.src = `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
+      else steam.innerHTML = `<span class="glyph">${esc(steam.dataset.initials)}</span>`;
+      return;
+    }
     const square = img.closest('.pod-square[data-initials]');
     if (square) {
       square.innerHTML = `<span class="glyph">${esc(square.dataset.initials)}</span>`;

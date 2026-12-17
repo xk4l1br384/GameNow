@@ -63,3 +63,41 @@ test('connect submits masked form values and clears the key after success', asyn
   assert.equal(ctx.libraryOwned, false);
   assert.equal(ctx.ownedGames.length, 0);
 });
+
+test('owned Steam artwork uses a validated AppID and falls back through CDN images', () => {
+  const begin = app.indexOf('  function artHtml(');
+  const end = app.indexOf('  function cardHtml(', begin);
+  const ctx = {esc: x => String(x), initials: () => 'O'};
+  vm.createContext(ctx);
+  vm.runInContext(app.slice(begin, end) + '\nthis.artHtml = artHtml;', ctx);
+  const html = ctx.artHtml({id: 'owned-steam:123', name: 'Owned'});
+  assert.match(html, /shared\.fastly\.steamstatic\.com\/store_item_assets\/steam\/apps\/123\/library_600x900_2x\.jpg/);
+  assert.doesNotMatch(ctx.artHtml({id: 'owned-steam:123/evil', name: 'Owned'}), /steamstatic/);
+  assert.match(app, /cdn\.akamai\.steamstatic\.com\/steam\/apps\/\$\{id\}\/header\.jpg/);
+});
+
+test('owned install waits for confirmation and B cancellation never dispatches', async () => {
+  const begin = app.indexOf('  function activateOwnedSteam(');
+  const end = app.indexOf('  let activateInFlight', begin);
+  let confirm, calls = [];
+  const ctx = {ownedGames: [{id: 'owned-steam:12', name: 'Game', installState: 'not_installed'}],
+    openConfirm: (opts, yes) => { confirm = {opts, yes}; }, toast() {}, splash() {},
+    refreshOwnedGames: async () => {}, bridge: () => ({steam_install: async id => { calls.push(id); return {ok: true}; }})};
+  vm.createContext(ctx);
+  vm.runInContext(app.slice(begin, end) + '\nthis.activate = activateOwnedSteam;', ctx);
+  ctx.activate('owned-steam:12');
+  assert.equal(confirm.opts.choice, 1);
+  assert.match(confirm.opts.text, /this PC/);
+  const modalStart = app.indexOf('  function handleModal(name)');
+  const modalEnd = app.indexOf('  function modalButtonCount()', modalStart);
+  const modalCtx = {modal: {kind: 'confirm', choice: 1, onYes: confirm.yes},
+    closeModal() { modalCtx.modal = null; }, form: () => false, modalButtonCount: () => 2};
+  vm.createContext(modalCtx);
+  vm.runInContext(app.slice(modalStart, modalEnd) + '\nthis.handle = handleModal;', modalCtx);
+  modalCtx.handle('b');
+  assert.equal(modalCtx.modal, null);
+  assert.deepEqual(calls, []);
+  confirm.yes();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['12']);
+});

@@ -48,6 +48,8 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         self._close_lock = threading.Lock()
         self.path = config_path
         self._steam_catalog = steam_catalog.CatalogStore(Path(config_path).parent / "steam_catalog.json")
+        self._steam_install_lock = threading.RLock()
+        self._steam_install_sent = {}
         self._steam_setup = None
         self._steam_setup_lock = threading.RLock()
         # Safe mode: started by the supervisor after repeated crashes. Only the essentials run
