@@ -41,6 +41,15 @@ class PageApi:
     def steam_catalog_games(self) -> dict:
         return self._api.steam_catalog_games()
 
+    def steam_install(self, appid: str) -> dict:
+        return self._api.steam_install(appid)
+
+    def steam_install_play(self, appid: str) -> dict:
+        return self._api.steam_install_play(appid)
+
+    def steam_downloads_open(self) -> dict:
+        return self._api.steam_downloads_open()
+
     def menu_state(self) -> dict:
         return self._api.menu_state() if self._api.menu_open and self._api._inline_menu else {}
 

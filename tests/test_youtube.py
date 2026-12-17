@@ -493,7 +493,7 @@ class LaunchTests(unittest.TestCase):
             {"state", "activate", "add_tile", "pick_exe", "programs", "icons", "scan_games", "scan_folder",
              "import_folder_games", "import_games", "remove", "move", "item_action", "rename_item",
              "set_griddb_key", "status", "wifi_networks", "wifi_connect", "profile_add", "menu_state",
-             "menu_action", "podcast_status", "steam_catalog_status", "steam_catalog_connect", "steam_setup_start", "steam_setup_status", "steam_setup_cancel", "steam_catalog_refresh", "steam_catalog_disconnect", "steam_catalog_games"},
+             "menu_action", "podcast_status", "steam_catalog_status", "steam_catalog_connect", "steam_setup_start", "steam_setup_status", "steam_setup_cancel", "steam_catalog_refresh", "steam_catalog_disconnect", "steam_catalog_games", "steam_install", "steam_install_play", "steam_downloads_open"},
         )
         self.assertEqual({n for n in dir(MenuApi(self.api)) if not n.startswith("_")}, {"state", "action"})
         self.assertEqual([s.id for s in stock.STOCK],

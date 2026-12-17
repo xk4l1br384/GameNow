@@ -224,3 +224,34 @@ def library_art(steam_root: Path, appid: str, kind: str) -> Path | None:
         if nested:
             return nested[0]
     return None
+
+
+def install_states(steam_root: Path) -> dict[str, dict]:
+    """Best-effort install state; a manifest alone never proves an install is playable."""
+    result = {}
+    for library, state in _manifests(steam_root):
+        appid = str(state['appid'])
+        flags = _int(state.get('StateFlags'))
+        folder = str(state.get('installdir', '')).strip()
+        safe_folder = bool(folder and folder not in ('.', '..') and '/' not in folder and '\\' not in folder and ':' not in folder)
+        path = library / 'steamapps' / 'common' / folder if safe_folder else None
+        busy = flags & (STATE_UPDATE_REQUIRED | STATE_UPDATE_RUNNING | STATE_UPDATE_PAUSED | STATE_UPDATE_STARTED | STATE_DOWNLOADING)
+        raw_done, raw_total = state.get('BytesDownloaded'), state.get('BytesToDownload')
+        reliable = isinstance(raw_done, str) and raw_done.isascii() and raw_done.isdigit() and isinstance(raw_total, str) and raw_total.isascii() and raw_total.isdigit()
+        done, total = _int(raw_done), _int(raw_total)
+        if flags == 4 and path and path.is_dir():
+            result[appid] = {'state': 'installed'}
+        elif busy:
+            if reliable and total > 0 and done == total:
+                kind = 'finishing'
+            elif flags & (STATE_UPDATE_RUNNING | STATE_UPDATE_STARTED | STATE_DOWNLOADING):
+                kind = 'downloading'
+            else:
+                kind = 'queued'
+            item = {'state': kind}
+            if reliable and total > 0 and 0 <= done <= total:
+                item['percent'] = round(done * 100 / total)
+            result[appid] = item
+        elif flags:
+            result[appid] = {'state': 'finishing'}
+    return result
