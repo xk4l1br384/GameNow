@@ -3,6 +3,7 @@
 Mapping while GameNow is on screen:
   A select/launch · B back · X item options · Y search · LB/RB sections · LT/RT page
   Start quick menu · View settings (and back) · D-pad or left stick move
+  (In Orbit, StartHold below splits Start: a tap opens the Control Centre, a 2 s hold the dial.)
 
 Buttons that are part of the quick menu combination (View + LB + RB by default) act when
 they are let go, and only if no other button of the combination was held meanwhile, so
@@ -103,6 +104,42 @@ class NavInput:
             self._stick_next = now + REPEAT_EVERY
             return direction
         return None
+
+
+START_HOLD = 2.0              # seconds: Start held this long in Orbit opens its dial (D-88)
+
+
+class StartHold:
+    """Start while a page layout reads it itself (Orbit, D-88): a tap (let go before
+    START_HOLD) gives "start" when it is let go; holding it START_HOLD seconds gives
+    "start-hold" once, and letting go after that gives nothing, so one press never does both.
+    `cancel` spoils a press already under way (it began while GameNow wasn't reading the page's
+    input, or a layout stopped wanting Start): it gives nothing until Start is let go.
+    Pure, so it is tested anywhere."""
+
+    def __init__(self) -> None:
+        self._down_at: float | None = None
+        self._fired = False
+        self._spoiled = False
+
+    def step(self, held: bool, now: float) -> str | None:
+        if not held:
+            tap = self._down_at is not None and not self._fired and not self._spoiled
+            self.__init__()
+            return "start" if tap else None
+        if self._spoiled:
+            return None
+        if self._down_at is None:
+            self._down_at = now
+            return None
+        if not self._fired and now - self._down_at >= START_HOLD:
+            self._fired = True
+            return "start-hold"
+        return None
+
+    def cancel(self, held: bool) -> None:
+        self.__init__()
+        self._spoiled = held
 
 
 STICK_DEADZONE = 0.2          # radial; the rest of the travel is rescaled to 0..1

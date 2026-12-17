@@ -70,6 +70,105 @@ class StickTests(unittest.TestCase):
         self.assertIsNone(nav.step(pad, 5.0))
 
 
+class StartHoldTests(unittest.TestCase):
+    """Orbit's Start (D-88): a tap gives "start" on release, a 2 s hold gives "start-hold" once."""
+
+    def test_a_tap_is_reported_when_it_is_let_go(self):
+        h = navinput.StartHold()
+        self.assertIsNone(h.step(False, 0.0))
+        self.assertIsNone(h.step(True, 1.0))     # pressed: nothing yet
+        self.assertIsNone(h.step(True, 2.9))     # 1.9 s: still a tap
+        self.assertEqual(h.step(False, 2.95), "start")
+        self.assertIsNone(h.step(False, 3.0))    # once
+
+    def test_a_two_second_hold_fires_once_and_its_release_does_nothing(self):
+        h = navinput.StartHold()
+        h.step(True, 10.0)
+        self.assertIsNone(h.step(True, 11.99))
+        self.assertEqual(h.step(True, 12.0), "start-hold")
+        self.assertEqual(navinput.START_HOLD, 2.0)
+        self.assertIsNone(h.step(True, 13.0))    # still held: not again
+        self.assertIsNone(h.step(True, 30.0))
+        self.assertIsNone(h.step(False, 30.1))   # let go after the hold: no Control Centre
+        h.step(True, 31.0)                       # the next press starts afresh
+        self.assertEqual(h.step(False, 31.2), "start")
+
+    def test_a_cancelled_press_gives_nothing_until_let_go(self):
+        h = navinput.StartHold()
+        h.step(True, 0.0)
+        h.cancel(True)                           # e.g. a dialog opened over Orbit
+        self.assertIsNone(h.step(True, 5.0))     # no hold
+        self.assertIsNone(h.step(False, 5.1))    # no tap
+        h.step(True, 6.0)
+        self.assertEqual(h.step(False, 6.5), "start")
+        h.cancel(False)                          # nothing held: nothing spoiled
+        h.step(True, 7.0)
+        self.assertEqual(h.step(False, 7.1), "start")
+
+
+class StartInputLoopTests(unittest.TestCase):
+    """The real controller loop with Orbit wanting Start: one pad reading per second."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.api = Api(config_path=Path(self.tmp.name) / "config.json", start_threads=False)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_loop(self, frames, layout_input=True):
+        from gamenow import win
+        from gamenow.services import inputloop
+        start = win.BUTTON["start"]
+        frames = iter(frames)
+        emitted, menus = [], []
+
+        def read():
+            frame = next(frames, None)
+            if frame is None:
+                self.api._shutdown.set()
+                return win.Pad(0, 0, 0)
+            held, hook = frame if isinstance(frame, tuple) else (frame, None)
+            if hook:
+                hook()
+            return win.Pad(start if held else 0, 0, 0)
+
+        controller = mock.Mock(read=read, connected=1, guide=False)
+        self.api._layout_input = layout_input
+        clock = iter(range(1000))
+        with mock.patch.object(inputloop.gamepads.Controllers, "open", return_value=controller), \
+                mock.patch.object(inputloop.time, "sleep"), \
+                mock.patch.object(inputloop.time, "monotonic", side_effect=lambda: float(next(clock))), \
+                mock.patch.object(self.api, "_emit", side_effect=emitted.append), \
+                mock.patch.object(self.api, "_open_menu", side_effect=lambda: menus.append("menu")):
+            self.api._input_loop()
+        return emitted, menus
+
+    def test_orbit_tap_sends_start_on_release_only(self):
+        emitted, menus = self.run_loop([0, 1, 0, 0])
+        self.assertEqual(emitted, ["start"])     # the page opens the Control Centre (or closes the dial)
+        self.assertEqual(menus, [])
+
+    def test_orbit_hold_sends_the_dial_once_and_nothing_on_release(self):
+        emitted, menus = self.run_loop([0, 1, 1, 1, 1, 1, 0, 0])
+        self.assertEqual(emitted, ["start-hold"])
+        self.assertEqual(menus, [])
+
+    def test_classic_start_still_opens_the_menu_at_once(self):
+        emitted, menus = self.run_loop([0, 1, 1, 1, 0, 0], layout_input=False)
+        self.assertEqual(emitted, [])
+        self.assertEqual(menus, ["menu"])
+
+    def test_a_press_that_began_behind_a_dialog_never_counts(self):
+        # Orbit stops wanting Start (a dialog), Start goes down, then Orbit is back while it
+        # is still held: neither the hold nor the release may act.
+        def orbit_back():
+            self.api._layout_input = True
+        emitted, menus = self.run_loop([0, 1, (1, orbit_back), 1, 1, 1, 0, 0], layout_input=False)
+        self.assertEqual(emitted, [])
+        self.assertEqual(menus, ["menu"])        # Classic's own press, before Orbit came back
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

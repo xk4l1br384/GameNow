@@ -304,12 +304,14 @@
     if (wake() || !data) return;
     if (splashName) return;   // Python handles B while launching
     if (modal) {
+      if (name === 'start-hold') return;   // Orbit's own (D-88); nothing in a dialog
       if (name === 'start') return bridge().activate('action:controlcentre');
       sound(name === 'b' ? 'back' : name === 'a' ? 'select' : 'move');
       return handleModal(name);
     }
     // A Home layout other than Classic (D-85) takes input first while it is on screen.
     if (typeof layoutShown !== 'undefined' && layoutShown && layoutShown.onInput(name)) return syncLayoutInput();
+    if (name === 'start-hold') return;   // Start held 2 s is only Orbit's dial (D-88)
     if (name === 'start') return bridge().activate('action:controlcentre');
     if (appMovePending && st.moving && (name === 'left' || name === 'right')) return;
     const before = JSON.stringify(st);
@@ -716,9 +718,10 @@
       ev.preventDefault();
       return handle(ev.shiftKey ? 'lb' : 'rb');
     }
+    // M opens and closes a layout's dial, like holding Start (D-88); Escape tapped is the Control Centre.
     if (typeof layoutShown !== 'undefined' && layoutShown && !modal && (ev.key === 'm' || ev.key === 'M')) {
       ev.preventDefault();
-      return handle('start');
+      return handle('start-hold');
     }
     const name = KEY_MAP[ev.key];
     if (name) {
