@@ -14,6 +14,7 @@ MENU_HTML = WEB_DIR / "menu.html"   # quick menu drawer
 MENU_TITLE = f"{preview_mode.TITLE} Menu" if preview_mode.ENABLED else "GameNow Menu"
 LAUNCHER_TITLE = preview_mode.TITLE if preview_mode.ENABLED else "GameNow"
 BOOT_VIDEO = config.APP_DIR / "boot.mp4"   # optional custom startup video
+INTRO_VIDEO = WEB_DIR / "intro.mp4"         # the bundled Obsidian intro (D-92)
 
 INPUT_LOOP_HIDDEN = 0.03  # seconds, while an app is in front (watching for the quick menu)
 INPUT_LOOP_MOUSE = 0.008  # while the controller drives the mouse, for a smooth cursor
@@ -108,6 +109,21 @@ def boot_info(enabled: bool, video: Path) -> dict:
     if video.is_file():
         return {"mode": "video", "video": video.as_uri()}
     return {"mode": "intro"}
+
+
+def intro_state(settings: dict, video: Path = INTRO_VIDEO) -> str:
+    """Whether the next start plays the bundled Obsidian intro (D-92): "always" (the Intro
+    video every start setting), "first" (it has not played on this profile yet) or "no".
+    Like boot_info, the page keeps this for the next start. Reduce motion stops the one-time
+    play; an explicit Every start still plays it. The intro does not depend on the Startup
+    animation switch: when it does not play, that switch decides as before."""
+    if not video.is_file():
+        return "no"
+    if settings.get("intro_video") == "always":
+        return "always"
+    if settings.get("intro_seen") or settings.get("reduce_motion"):
+        return "no"
+    return "first"
 
 
 def played_label(stamp: float, now: float) -> str:

@@ -27,6 +27,7 @@ from .common import (
     RECENT_COUNT,
     arrange,
     boot_info,
+    intro_state,
     played_label,
 )
 
@@ -214,6 +215,7 @@ class LibraryMixin:
             "recallLabel": hotkey.RECALL_LABEL,
             "sounds": self.settings["sounds"],
             "boot": boot_info(self.settings["boot_animation"], BOOT_VIDEO),
+            "intro": intro_state(self.settings),
             "dimMinutes": self.settings["dim_minutes"],
             "notice": self._config_notice,
             "safeMode": ({"rollback": self._can_roll_back()} if self.safe_mode else None),

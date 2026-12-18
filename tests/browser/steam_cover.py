@@ -40,7 +40,7 @@ def check(browser, url, width, height, text):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
-        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}')""")
+        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}'); localStorage.setItem('gn.intro', '"no"')""")
         page.goto(f"{url}/preview.html?text={text}")
         page.wait_for_function("window.gn && document.querySelector('.card')")
         # Start a podcast through the real page path (the mock answers with a playable file).

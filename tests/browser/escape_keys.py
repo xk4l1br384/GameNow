@@ -30,7 +30,7 @@ def check(browser, url, width, height, query):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
-        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}')""")
+        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}'); localStorage.setItem('gn.intro', '"no"')""")
         page.goto(f"{url}/preview.html?{query}")
         page.wait_for_function("window.gn && document.querySelector('.card')")
         page.evaluate("""() => {
