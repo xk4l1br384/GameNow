@@ -2,6 +2,7 @@
  * Pure SVG generators so Node tests and the browser share the exact same marks.
  * Four logo lockups (precision, plate, tokyo, compact) and four square icon marks
  * (ring, signal, archival, reticle) built around the 8-segment faceted Obsidian ring.
+ * They draw the top-bar lockups and the page icon; the boot splash is a fixed image (D-91).
  */
 (function (root) {
   'use strict';
@@ -141,17 +142,13 @@
       body.dataset.brandIcon = p.icon;
     }
     const lockup = logoSvg(p.logo, { className: 'ob-logo-svg' });
-    const icon = iconSvg(p.icon, { className: 'ob-icon-svg' });
     d.querySelectorAll('.brand, .o-brand, .sp-brand').forEach((el) => {
       el.setAttribute('aria-label', 'Obsidian');
       el.dataset.brandStyle = p.logo;
       el.innerHTML = `<span class="ob-lockup ob-lockup-${p.logo}">${lockup}</span>`;
     });
-    const boot = d.querySelector('.boot-logo');
-    if (boot) {
-      boot.setAttribute('aria-label', 'Obsidian');
-      boot.innerHTML = `<span class="ob-boot-icon">${icon}</span><span class="ob-boot-lockup ob-lockup-${p.logo}">${lockup}</span>`;
-    }
+    // The boot splash is the owner's 4A Precision artwork (boot-logo.jpg, D-91), set in
+    // index.html so it shows before any script runs. The Logo & Icon choice never touches it.
     if (d.head) {
       let link = d.head.querySelector('link[rel="icon"]');
       if (!link) {

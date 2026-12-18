@@ -32,12 +32,12 @@ test('brand: all four logo SVGs and all four icon SVGs render distinct 8-segment
   assert.match(BRAND.faviconUri('reticle'), /^data:image\/svg\+xml,/);
 });
 
-test('brand: apply updates classic, orbit, spines, boot and favicon elements', () => {
+test('brand: apply updates classic, orbit, spines and favicon, and leaves the boot splash image alone', () => {
   const nodes = {
     '.brand': { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, innerHTML: '' },
     '.o-brand': { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, innerHTML: '' },
     '.sp-brand': { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, innerHTML: '' },
-    '.boot-logo': { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, innerHTML: '' },
+    '.boot-logo': { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, innerHTML: '<img src="boot-logo.jpg" alt="">' },
   };
   let favicon = null;
   const fakeDoc = {
@@ -56,7 +56,8 @@ test('brand: apply updates classic, orbit, spines, boot and favicon elements', (
   assert.match(nodes['.brand'].innerHTML, /オブシディアン/);
   assert.match(nodes['.o-brand'].innerHTML, /オブシディアン/);
   assert.match(nodes['.sp-brand'].innerHTML, /オブシディアン/);
-  assert.match(nodes['.boot-logo'].innerHTML, /ob-boot-icon/);
+  assert.equal(nodes['.boot-logo'].innerHTML, '<img src="boot-logo.jpg" alt="">');
+  assert.deepEqual(nodes['.boot-logo'].attrs, {});
   assert.ok(favicon && favicon.href.startsWith('data:image/svg+xml,'));
 });
 
@@ -129,4 +130,23 @@ test('brand: failed save keeps the modal open and allows retry', async () => {
   assert.equal(ctx.loads, 0);
   ctx.api.closeModal();
   assert.equal(ctx.api.getModal(), null);
+});
+
+test('boot splash: index.html and preview.html show the 4A Precision image, which ships with the page', () => {
+  const path = require('node:path');
+  const web = path.join(__dirname, '../../gamenow/web');
+  for (const page of ['index.html', 'preview.html']) {
+    const html = fs.readFileSync(path.join(web, page), 'utf8');
+    const boot = html.match(/<div class="boot hidden" id="boot">([\s\S]*?)<\/div>\s*<div class="modal/);
+    assert.ok(boot, `${page} has the boot splash`);
+    assert.match(boot[1], /<div class="boot-logo ob-boot-art"[^>]*><img src="boot-logo\.jpg" alt=""[^>]*><\/div>/, page);
+    assert.match(boot[1], /<video id="bootVideo"/, `${page} keeps the custom boot video`);
+    assert.doesNotMatch(boot[1], /GameNow<\/div>/, `${page} drops the old drawn mark`);
+  }
+  const jpg = fs.readFileSync(path.join(web, 'boot-logo.jpg'));
+  assert.equal(jpg[0], 0xff);
+  assert.equal(jpg[1], 0xd8, 'boot-logo.jpg is a JPEG');
+  const css = fs.readFileSync(path.join(web, 'brand.css'), 'utf8');
+  assert.match(css, /\.ob-boot-art img \{[^}]*object-fit: contain;/, 'the whole picture shows on any screen shape');
+  assert.match(css, /\.boot:not\(\.video\) \{[^}]*var\(--ob-boot-bg\)/, 'a boot video keeps its black background');
 });
