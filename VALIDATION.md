@@ -22,6 +22,15 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the boot splash and top bar preserve the choice across Classic, Orbit, and Spines.
 - Check readability at 720p, 1080p, and 4K across Obsidian, Light (archival dark-on-light Precision mark), Night Shift, Signal Run, High contrast, and Larger text.
 
+## Intro video on the first start (D-92)
+
+- Update to a build with the intro. On the next start the Obsidian intro plays full screen with sound, then fades to Home. Note whether the sound plays (WebView2 may start it muted).
+- Restart: the intro does not play again; the Startup animation (logo, your `boot.mp4`, or nothing) shows as before.
+- Settings → Appearance → **Intro video every start** on, restart: it plays. Restart again: it plays again. Turn it off, restart: it does not.
+- While it plays, press A, B and Start (one per start): each skips it straight to Home. Watch for it skipping by itself in the first second with the Steam Controller (the startup input burst seen on Dec 13).
+- With Startup animation off and Every start on, the intro still plays; with both off, nothing shows.
+- At 1080p and 4K, note whether the 720p clip looks soft from the sofa.
+
 ## Orbit filters, tabs, Start hold and tip (D-88)
 
 - Automated: `python -B -m unittest tests.test_layouts` (`StartHoldTests`, and `StartInputLoopTests` driving the real controller loop with a fake clock: tap, 2 s hold, Classic unchanged, a press begun behind a dialog). `node --test tests/js/orbitcore.test.js tests/js/layouts.test.js` (filter order, Favourites only with favourites, fallback, input routing, and Orbit itself on a stand-in page: LT/RT badges, filters, LB/RB, Start tap/hold/close, the 7 s tip and Details).

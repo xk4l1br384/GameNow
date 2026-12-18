@@ -17,7 +17,7 @@ def run(browser, origin, size, extra, shot_dir):
     page = browser.new_page(viewport=dict(zip(("width", "height"), size)))
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.add_init_script("""localStorage.setItem('gn.boot','{"mode":"off"}')""")
+    page.add_init_script("""localStorage.setItem('gn.boot','{"mode":"off"}'); localStorage.setItem('gn.intro','"no"')""")
     page.goto(origin + "/preview.html?theme=light&" + extra)
     page.wait_for_function("window.gn && document.querySelector('.card')")
     pad = lambda name: page.evaluate("(name) => window.gn.onInput(name)", name)

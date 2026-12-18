@@ -53,7 +53,7 @@ def check_focus(page, index, *, row_aligned=False):
 def check_grid(browser, url, width, height, text, count):
     page = browser.new_page(viewport={"width": width, "height": height})
     try:
-        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}')""")
+        page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}'); localStorage.setItem('gn.intro', '"no"')""")
         page.goto(f"{url}/preview.html?games={count}&text={text}")
         page.locator('[data-section="games"]').click()
         # Enter library controls, then the game grid, using the keyboard input path.

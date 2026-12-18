@@ -166,6 +166,8 @@ DEFAULT_SETTINGS = {
     "idle_screen": "screensaver",   # what idle shows: "screensaver" (artwork) or "dim"
     "remote": False,           # phone remote server on the home network (remote.py)
     "boot_animation": True,    # startup animation (or boot.mp4 when present)
+    "intro_video": "once",     # the bundled Obsidian intro: "once" (first start) or "always" (D-92)
+    "intro_seen": False,       # set once the intro has played on this profile (D-92)
     "web_in_edge": False,
     "youtube_tv": True,        # YouTube opens its TV interface (Edge); off: the regular site      # websites open in Microsoft Edge (own profile each) instead of GameNow's window
     "youtube_player": "edge_tv",        # "edge_tv", "website" or "vacuumtube"
@@ -205,6 +207,7 @@ THEMES = tuple(THEME_LABELS)
 TEXT_SIZES = ("normal", "large", "larger")
 DIM_CHOICES = (0, 5, 10, 20)
 IDLE_SCREENS = ("screensaver", "dim")
+INTRO_CHOICES = ("once", "always")
 PAD_MODES = ("off", "mouse", "keys")
 
 
@@ -239,7 +242,7 @@ def settings_from(data) -> dict:
     if stored.get("text_size") in TEXT_SIZES:
         settings["text_size"] = stored["text_size"]
     for flag in ("sounds", "boot_animation", "web_in_edge", "system_shelves", "remote", "youtube_tv", "dynamic_bg",
-                 "high_contrast", "reduce_motion", "swap_ab", "auto_import_games"):
+                 "high_contrast", "reduce_motion", "swap_ab", "auto_import_games", "intro_seen"):
         if isinstance(stored.get(flag), bool):
             settings[flag] = stored[flag]
     player = stored.get("youtube_player")
@@ -266,6 +269,8 @@ def settings_from(data) -> dict:
     volume = stored.get("podcast_volume")
     if isinstance(volume, int) and not isinstance(volume, bool) and 0 <= volume <= 100:
         settings["podcast_volume"] = volume
+    if stored.get("intro_video") in INTRO_CHOICES:
+        settings["intro_video"] = stored["intro_video"]
     if stored.get("idle_screen") in IDLE_SCREENS:
         settings["idle_screen"] = stored["idle_screen"]
     if stored.get("dim_minutes") in DIM_CHOICES:

@@ -268,6 +268,7 @@
       recallLabel: 'Ctrl+Alt+G: bring GameNow back',
       sounds: true,
       dimMinutes: 10,
+      intro: 'no',   // the intro video plays once in a new browser profile, then not again
       idleScreen: 'screensaver',
       // Sample backdrops (drawn here, since the preview has no real artwork).
       ambient: [['Neon Drift', 'Played yesterday', '#2de2a6', '#0b3d5c'], ['Iron Hollow', 'Played today', '#ff7a3d', '#3a0d24'],
