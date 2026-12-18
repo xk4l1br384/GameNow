@@ -21,7 +21,7 @@ class CardsMixin:
     """The cards of the Utilities and Settings sections, and their live state (switches, spinners)."""
 
     # Settings that are on/off show a switch on their card.
-    TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot",
+    TOGGLES = {"action:startup": "startup", "action:sounds": "sounds", "action:boot": "boot", "action:intro": "intro",
                "action:shell": "shell", "action:edgeweb": "edgeweb", "action:systems": "systems",
                "action:dynamicbg": "dynamicbg", "action:autoimport": "autoimport",
                "action:lightres": "lightres"}
@@ -256,6 +256,12 @@ class CardsMixin:
              "description": "Plays an intro when GameNow starts. To use your own video, save it as "
                             f"{BOOT_VIDEO}.",
              "color": "#e91e63"},
+            {"id": "action:intro", "kind": "action", "name": "Intro video every start",
+             "subtitle": "On" if self.settings["intro_video"] == "always" else "Off", "kicker": "Setting",
+             "glyph": "\u2726",
+             "description": "Plays the Obsidian intro video each time Obsidian starts. Off: it plays "
+                            "only the first time. Press any button to skip it.",
+             "color": "#e5402b"},
             {"id": "action:edgeweb", "kind": "action", "name": "Websites in Edge",
              "subtitle": "On" if self.settings["web_in_edge"] else "Off", "kicker": "Setting",
              "glyph": "e",

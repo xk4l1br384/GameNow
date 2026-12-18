@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - intro video (pending merge)
+
+- The owner's Obsidian intro video (`web/intro.mp4`, 10 s, used as provided) plays full screen on Obsidian's first start, then not again unless Settings → **Intro video every start** is on (D-92). Any button skips it. If it cannot play, the normal start screen shows instead. Reduce motion stops the one-time play; Every start still plays it.
+
 ## Unreleased - merged 2026-12-16/17
 
 - #72 Orbit controls: LT/RT filters (Most played default, A to Z, Favourites, Colour), LB/RB tab switching, Start tap vs 2 s hold, auto-hiding tip (D-88).

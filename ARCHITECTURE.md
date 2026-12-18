@@ -238,6 +238,7 @@ Manual shortcuts, folder scans, store imports and automatic imports prepare a ca
 | `gamenow/plex.py`, `griddb.py`, `icons.py` + `make_icon.ps1` | Plex API; SteamGridDB; icon extraction |
 | `gamenow/wifi.py`, `bluetooth.py`, `captures.py` | `netsh wlan` + WlanScan; paired Bluetooth devices; capture folders |
 | `gamenow/remote.py` | Phone remote HTTP server (home-network only, 16-connection cap, 10 s timeouts, strict Content-Length) |
+| `gamenow/web/bootplan.js`, `web/intro.mp4`, `services/common.intro_state` | Start screen: the bundled intro video on the first start, or every start (D-92); `gn.intro` in the page's local storage caches Python's answer |
 | `gamenow/lightres.py` | Pure: Settings → Light on resources, the five settings it sets and what it puts back (D-83) |
 | `gamenow/sections.py`, `stats.py`, `qr.py` | Rail sections and Home shelves; play-time stats; pure-Python QR encoder |
 | `gamenow/updater.py`, `build_info.py`, `buildmeta.py`, `log.py` | Updates; build stamp (CI-written) and its checked page form `state().build` (issue #32); `gamenow.log` |

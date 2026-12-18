@@ -193,6 +193,9 @@ the screensaver. Press A, move up and down to a row, and press left or right to 
 **Time format** (Automatic follows your Windows language, or 12-hour, or 24-hour), **Show the date**
 (Off, the day, or the day and date) and **Clock size** (Normal or Large). B closes it.
 
+**Intro video.** The first time Obsidian starts, it plays its intro video. Any button skips it. To see
+it every time, turn on **Settings → Intro video every start**.
+
 **Sounds and dimming.** Navigation clicks can be turned off in Settings. After 10 minutes without input,
 the launcher dims to a drifting clock to protect OLED TVs. Choose Off, 5, 10 or 20 minutes; any
 button wakes it.

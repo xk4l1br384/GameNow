@@ -313,6 +313,20 @@ class SettingsMixin:
                 self.settings[key] = not self.settings[key]
             self._save()
             return {}
+        if action == "intro":
+            with self._state_lock:
+                self.settings["intro_video"] = "once" if self.settings["intro_video"] == "always" else "always"
+            self._save()
+            return {}
+        if action == "intro-seen":
+            # The page played the one-time intro (D-92). Saved once; later reports change nothing.
+            with self._state_lock:
+                if self.settings["intro_seen"]:
+                    return {"refresh": False}
+                self.settings["intro_seen"] = True
+            self._save()
+            log.write("startup: intro video played; it will not play again unless Every start is on")
+            return {"refresh": False}
         if action == "lightres":
             with self._state_lock:
                 message = lightres.toggle(self.settings)

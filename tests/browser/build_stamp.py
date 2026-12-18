@@ -45,7 +45,7 @@ BRIDGE = """(state) => {
   const ok = (v) => Promise.resolve(v);
   window.pywebview = { api: new Proxy({ state: () => ok(state) }, {
     get: (t, k) => (k in t ? t[k] : () => ok({ refresh: false })) }) };
-  localStorage.setItem('gn.boot', '{"mode":"off"}');
+  localStorage.setItem('gn.boot', '{"mode":"off"}'); localStorage.setItem('gn.intro', '"no"');
 }"""
 
 MEASURE = """() => {

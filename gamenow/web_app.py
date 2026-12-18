@@ -76,6 +76,8 @@ def self_test(report: Path) -> int:
     for name in ("index.html", "app.js", "nav.js", "osk.js", "foldertree.js", "clockfmt.js", "brand.js", "brand.css", "boot-logo.jpg", "search.js", "pick.js", "escape.js", "youtube.js", "layouts.js", "orbitcore.js", "orbit.js", "orbit.css", "spines.js", "spinesview.js", "spines.css", "cursor.js", "buildinfo.js", "style.css",
                  "menu.html", "menu.js", "menu.css", "prism.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
+    for name in ("bootplan.js", "intro.mp4"):   # the Obsidian intro video (D-92)
+        check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     if updater.is_frozen():
         if preview_mode.ENABLED:
             check("isolated preview directory", lambda: config.APP_DIR.name == "GameNow-Preview" + (

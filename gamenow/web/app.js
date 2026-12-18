@@ -35,6 +35,7 @@
     sounds: '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     dim: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
     boot: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+    intro: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="m3 7 3.5-4 3 3 3.5-4 3 3 3.5-4"/><path d="m10.5 11 4 2.5-4 2.5z"/>',
     menukey: '<rect x="2.5" y="7" width="19" height="10.5" rx="5"/><path d="M7.5 12.2h3M9 10.7v3"/><circle cx="15.6" cy="11" r=".9"/><circle cx="17.6" cy="13.4" r=".9"/><path d="M9 3.5h6"/>',
     edgeweb: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5s1.3-6.1 3.9-8.5z"/>',
     shell: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
@@ -179,7 +180,7 @@
   // navigation index and what is on screen always agree. Unknown settings go last.
   const SETTING_GROUPS = [
     ['Updates', ['update', 'update-check', 'update-channel']],
-    ['Appearance', ['layout', 'theme', 'brand', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'dim', 'idle']],
+    ['Appearance', ['layout', 'theme', 'brand', 'lightres', 'accent', 'glow', 'dynamicbg', 'bgintensity', 'artfit', 'size', 'clock', 'sounds', 'boot', 'intro', 'dim', 'idle']],
     ['Accessibility', ['textsize', 'contrast', 'motion', 'swapab']],
     ['Controller', ['menukey', 'mouse']],
     ['Network and devices', ['wifi', 'bluetooth', 'remote']],
@@ -226,6 +227,7 @@
       renderBuildStamp(data.build);
       syncLibrary();
       try { if (data.boot) localStorage.setItem('gn.boot', JSON.stringify(data.boot)); } catch (e) { /* optional */ }
+      try { if (data.intro) localStorage.setItem('gn.intro', JSON.stringify(data.intro)); } catch (e) { /* optional */ }
       if (firstLoad) {
         firstLoad = false;
         st = { ...st, section: 'home', zone: 'row', index: 0, shelf: 0 };
@@ -558,55 +560,110 @@
   }
 
   // --- startup animation ------------------------------------------------------------------
-  // mode 'intro' (built-in), 'video' (the user's boot.mp4) or 'off'.
+  // The bundled Obsidian intro video (once, or every start: D-92), then the Startup animation:
+  // mode 'intro' (built-in logo), 'video' (the user's boot.mp4) or 'off'.
 
   // The choice comes from the last run (saved in this profile's local storage), because the
-  // page must decide before the backend answers. First run: the built-in intro.
-  let bootPref = { mode: 'intro' };
-  try { bootPref = JSON.parse(localStorage.getItem('gn.boot')) || bootPref; } catch (e) { /* default */ }
-  const bootParams = new Map([['boot', bootPref.mode], ['video', bootPref.video || '']]);
-  let booting = bootPref.mode === 'intro' || (bootPref.mode === 'video' && !!bootPref.video);
+  // page must decide before the backend answers. First run: the intro video (bootplan.js).
+  function stored(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  const bootPlan = window.GN_BOOTPLAN.plan(stored('gn.boot'), stored('gn.intro'));
+  // 'introvideo' (intro.mp4), 'video' (boot.mp4), 'intro' (logo), 'off', or 'skipped' (a
+  // video stopped by a button while the library still loads: the logo shows until it is there).
+  let bootKind = bootPlan.intro ? 'introvideo' : bootPlan.normal;
+  let booting = bootKind !== 'off';
   let bootMinUntil = Date.now() + 1800;
   let bootDataReady = false;
+  let introPlayed = false;   // the intro video really started (it counts as seen)
+  let introGuard = null;     // ends an intro that never starts, or runs far past its length
+  let bootTry = 0;           // a newer video attempt makes callbacks from an older one stale
+
+  function showBootLogo() {
+    const video = $('bootVideo');
+    video.pause();
+    video.removeAttribute('src');
+    video.hidden = true;
+    $('boot').classList.remove('video');
+  }
+  function playBootVideo(src, onFail) {
+    const attempt = ++bootTry;
+    const live = (fn) => (...args) => { if (attempt === bootTry && booting) fn(...args); };
+    const video = $('bootVideo');
+    $('boot').classList.add('video');
+    video.hidden = false;
+    video.muted = false;
+    video.onended = live(endBoot);
+    video.onerror = live(onFail);
+    video.src = src;
+    bootMinUntil = Infinity;   // a video plays to the end (or until a button is pressed)
+    video.play().catch(live(() => { video.muted = true; video.play().catch(live(onFail)); }));
+  }
+  // The intro could not play: fall back to the normal start screen.
+  function introFailed() {
+    if (bootKind !== 'introvideo') return;   // reported once (an error can follow a refused play)
+    clearTimeout(introGuard);
+    bootTry += 1;
+    bootKind = bootPlan.normal;
+    if (bootKind === 'video') { playBootVideo(bootPlan.video, endBoot); return; }
+    showBootLogo();
+    bootMinUntil = bootKind === 'intro' ? Date.now() + 1800 : 0;
+    if (bootDataReady) setTimeout(endBoot, Math.max(0, bootMinUntil - Date.now()));
+  }
   function startBoot() {
     if (!booting) return;
-    const boot = $('boot');
-    boot.classList.remove('hidden');
-    if (bootParams.get('boot') === 'video' && bootParams.get('video')) {
+    $('boot').classList.remove('hidden');
+    if (bootKind === 'introvideo') {
       const video = $('bootVideo');
-      boot.classList.add('video');
-      video.hidden = false;
-      video.src = bootParams.get('video');
-      video.addEventListener('ended', endBoot);
-      video.addEventListener('error', endBoot);
-      bootMinUntil = Infinity;   // a video plays to the end (or until a button is pressed)
-      video.play().catch(() => { video.muted = true; video.play().catch(endBoot); });
+      video.onplaying = () => {
+        if (bootKind !== 'introvideo' || introPlayed) return;
+        introPlayed = true;
+        clearTimeout(introGuard);
+        const seconds = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 30;
+        introGuard = setTimeout(() => { if (bootKind === 'introvideo') skipBoot(); }, seconds * 1000 + 3000);
+      };
+      introGuard = setTimeout(() => { if (booting && bootKind === 'introvideo' && !introPlayed) introFailed(); }, 6000);
+      playBootVideo(window.GN_BOOTPLAN.INTRO_SRC, introFailed);
+    } else if (bootKind === 'video') {
+      playBootVideo(bootPlan.video, endBoot);
     }
   }
   function bootReady() {
     bootDataReady = true;
     if (booting && bootMinUntil !== Infinity) setTimeout(endBoot, Math.max(0, bootMinUntil - Date.now()));
   }
+  // Python keeps whether the intro has played; the page's copy is updated at once too, so
+  // quitting before the next refresh does not play it again.
+  function noteIntroPlayed() {
+    if (!introPlayed || !data || data.intro !== 'first') return;
+    try { localStorage.setItem('gn.intro', JSON.stringify(window.GN_BOOTPLAN.afterPlayed(data.intro))); } catch (e) { /* optional */ }
+    data.intro = 'no';
+    bridge().activate('action:intro-seen').catch(() => {});
+  }
   function endBoot() {
     if (!booting) return;
     if (!bootDataReady) { bootMinUntil = 0; return; }   // the library is not there yet
     booting = false;
+    clearTimeout(introGuard);
     const boot = $('boot');
     boot.classList.add('done');
     const video = $('bootVideo');
     if (!video.hidden) video.pause();
     setTimeout(() => boot.classList.add('hidden'), 450);
+    noteIntroPlayed();
   }
   function skipBoot() {
     if (!booting) return false;
     bootMinUntil = 0;
     if (bootDataReady) endBoot();
+    // Still loading: stop the video and show the logo until the library is there.
+    else if (!$('bootVideo').hidden) { bootTry += 1; bootKind = 'skipped'; clearTimeout(introGuard); showBootLogo(); }
     return true;
   }
   startBoot();
   // The built-in intro never outlasts a slow start: the page explains a delay itself.
   setTimeout(() => {
-    if (booting && bootParams.get('boot') === 'intro') { bootDataReady = true; endBoot(); }
+    if (booting && bootKind === 'intro') { bootDataReady = true; endBoot(); }
   }, 12000);
 
   let steamPollBusy = false;

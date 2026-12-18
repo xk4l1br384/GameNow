@@ -12,7 +12,7 @@ def check(browser, url, width, height, theme):
     page = browser.new_page(viewport={"width": width, "height": height})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}')""")
+    page.add_init_script("""localStorage.setItem('gn.boot', '{"mode":"off"}'); localStorage.setItem('gn.intro', '"no"')""")
     page.goto(url + "?games=0&" + theme)
     page.wait_for_function("window.gn && document.querySelector('.card')")
     page.evaluate(r"""() => {
