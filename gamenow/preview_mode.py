@@ -94,7 +94,9 @@ def set_restore_handler(callback) -> None:
     _restore_callback = callback
     if _restore_pending:
         _restore_pending = False
-        _fire_restore()
+        # Off the caller's thread: bring_forward may block on the window, and the caller is startup.
+        import threading
+        threading.Thread(target=_fire_restore, daemon=True).start()
 
 
 def _fire_restore() -> None:
@@ -157,6 +159,11 @@ def start_restore_listener() -> bool:
         user32.RegisterClassW(ctypes.byref(cls))
         hwnd = user32.CreateWindowExW(0, RESTORE_CLASS, RESTORE_CLASS, 0, 0, 0, 0, 0,
                                       wintypes.HWND(-3), None, instance, None)   # HWND_MESSAGE
+        if hwnd:
+            try:   # let an instance at another integrity level (elevated vs not) deliver the message
+                user32.ChangeWindowMessageFilterEx(hwnd, message, 1, None)   # MSGFLT_ALLOW
+            except Exception:
+                pass
         ok.append(bool(hwnd))
         ready.set()
         if not hwnd:
@@ -171,9 +178,10 @@ def start_restore_listener() -> bool:
     return bool(ok and ok[0])
 
 
-def request_restore(timeout: float = 1.0) -> bool:
+def request_restore(timeout: float = 3.0) -> bool:
     """Ask the already-running instance to come forward. Retries briefly in case its listener
-    window is not created yet (the first instance is still starting)."""
+    window is not created yet. The listener starts right after the mutex, so the gap is the
+    first instance's own startup before that point; 3s covers a slow cold start."""
     import ctypes
     import time
     from ctypes import wintypes

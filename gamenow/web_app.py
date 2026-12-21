@@ -182,8 +182,6 @@ def main() -> None:
         fullscreen=True, on_top=True, background_color="#05070d",
     )
     api.window = window
-    if preview_mode.ENABLED:
-        preview_mode.set_restore_handler(api.bring_forward)
     window.events.loaded += api.on_page_loaded
     window.events.closing += api.on_launcher_closing
     window.events.closed += api.on_launcher_closed

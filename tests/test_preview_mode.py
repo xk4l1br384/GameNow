@@ -127,7 +127,30 @@ class SingleInstanceRestoreTests(unittest.TestCase):
         # Only meaningful when no listener exists in this process; the earlier test's window may remain.
         self.assertIsInstance(preview_mode.request_restore(timeout=0.1), bool)
 
-    def test_launcher_has_no_already_running_dialog(self):
+
+    def test_early_restore_is_not_replayed_on_the_registering_thread(self):
+        # Regression: registering the handler before webview.start() replayed a queued request
+        # synchronously on the startup thread, where window.show() blocks. Replay must be off-thread.
+        import threading
+        ran_on = []
+        done = threading.Event()
+        preview_mode._restore_callback = None
+        preview_mode._restore_pending = True
+        preview_mode.set_restore_handler(lambda: (ran_on.append(threading.current_thread()), done.set()))
+        try:
+            self.assertTrue(done.wait(2))
+            self.assertIsNot(ran_on[0], threading.current_thread())
+        finally:
+            preview_mode._restore_callback = None
+
+    def test_handler_registered_from_on_started_not_before_start(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertNotIn("set_restore_handler", (root / "gamenow" / "web_app.py").read_text(encoding="utf-8"))
+        api = (root / "gamenow" / "api.py").read_text(encoding="utf-8")
+        self.assertIn("set_restore_handler(self.bring_forward)", api)
+
+    def test_launcher_falls_back_to_notice_only_when_delivery_fails(self):
         src = (Path(__file__).resolve().parent.parent / "GameNowObsidianPreview.pyw").read_text(encoding="utf-8")
-        self.assertNotIn("is already running", src)
-        self.assertIn("request_restore", src)
+        self.assertIn("if preview_mode.request_restore():", src)
+        self.assertIn("is already running", src)
+
