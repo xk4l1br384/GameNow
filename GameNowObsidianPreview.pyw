@@ -19,7 +19,13 @@ if __name__ == "__main__":
             sys.exit(0)   # the previous build was put back and started
         try:
             mutex = preview_mode.acquire_mutex()
-            problem = (f"{preview_mode.TITLE} is already running." if mutex is None else preview_mode.check_running())
+            if mutex is None:
+                # Same executable already running: ask it to come forward, then leave silently.
+                preview_mode.request_restore()
+                sys.exit(0)
+            problem = preview_mode.check_running()
+            if not problem:
+                preview_mode.start_restore_listener()
         except Exception as exc:
             problem = f"Could not check for another launcher: {exc}"
         if problem:

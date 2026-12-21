@@ -75,3 +75,121 @@ def acquire_mutex():
         kernel.CloseHandle(handle)
         return None
     return handle  # Windows releases it when the process exits.
+
+
+# --- single instance: a second launch asks the running one to come forward -------------------
+# The running process owns a hidden message-only window (created right after the mutex, so a
+# second launch never races the real launcher window or PyInstaller's onefile parent/child
+# start). A second launch posts a registered window message to it and exits quietly.
+RESTORE_MESSAGE = "GameNow-Obsidian-Preview-Restore"
+RESTORE_CLASS = "GameNowObsidianPreviewRestore"
+_restore_callback = None
+_restore_pending = False
+_restore_keepalive: list = []
+
+
+def set_restore_handler(callback) -> None:
+    """Called by the app once its window exists; replays a request that arrived earlier."""
+    global _restore_callback, _restore_pending
+    _restore_callback = callback
+    if _restore_pending:
+        _restore_pending = False
+        _fire_restore()
+
+
+def _fire_restore() -> None:
+    global _restore_pending
+    callback = _restore_callback
+    if callback is None:
+        _restore_pending = True   # the window is not up yet; replayed by set_restore_handler
+        return
+    try:
+        callback()
+    except Exception:
+        pass
+
+
+def start_restore_listener() -> bool:
+    """Run a message-only window on a daemon thread that turns the restore message into a callback."""
+    import ctypes
+    import threading
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    lresult = ctypes.c_ssize_t
+    proc_type = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.DefWindowProcW.restype = lresult
+    user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterWindowMessageW.restype = wintypes.UINT
+    message = user32.RegisterWindowMessageW(RESTORE_MESSAGE)
+    ready = threading.Event()
+    ok = []
+
+    class WNDCLASS(ctypes.Structure):
+        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", proc_type), ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HANDLE),
+                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HANDLE),
+                    ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+    def wnd_proc(hwnd, msg, wparam, lparam):
+        if msg == message:
+            threading.Thread(target=_fire_restore, daemon=True).start()   # never block the pump
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    callback = proc_type(wnd_proc)
+    _restore_keepalive.append(callback)
+
+    def pump():
+        kernel.GetModuleHandleW.restype = wintypes.HINSTANCE
+        kernel.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                           ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                           wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPVOID]
+        user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASS)]
+        instance = kernel.GetModuleHandleW(None)
+        cls = WNDCLASS()
+        cls.lpfnWndProc = callback
+        cls.hInstance = instance
+        cls.lpszClassName = RESTORE_CLASS
+        user32.RegisterClassW(ctypes.byref(cls))
+        hwnd = user32.CreateWindowExW(0, RESTORE_CLASS, RESTORE_CLASS, 0, 0, 0, 0, 0,
+                                      wintypes.HWND(-3), None, instance, None)   # HWND_MESSAGE
+        ok.append(bool(hwnd))
+        ready.set()
+        if not hwnd:
+            return
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+
+    threading.Thread(target=pump, name="restore-listener", daemon=True).start()
+    ready.wait(2)
+    return bool(ok and ok[0])
+
+
+def request_restore(timeout: float = 1.0) -> bool:
+    """Ask the already-running instance to come forward. Retries briefly in case its listener
+    window is not created yet (the first instance is still starting)."""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterWindowMessageW.restype = wintypes.UINT
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowExW.restype = wintypes.HWND
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW.restype = wintypes.BOOL
+    message = user32.RegisterWindowMessageW(RESTORE_MESSAGE)
+    deadline = time.monotonic() + timeout
+    while True:
+        hwnd = user32.FindWindowExW(wintypes.HWND(-3), None, RESTORE_CLASS, None)
+        if hwnd and user32.PostMessageW(hwnd, message, 0, 0):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)

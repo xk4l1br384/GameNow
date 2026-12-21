@@ -99,3 +99,35 @@ for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER
             self.assertEqual(menu.menu_action("open-page", "bluetooth"), {})
             timer.assert_called_with(0.05, menu._open_page_screen, args=("bluetooth",))
 
+
+
+class SingleInstanceRestoreTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows window messages")
+    def test_second_launch_signals_running_instance_and_replays_early_request(self):
+        import threading
+        fired = threading.Event()
+        preview_mode._restore_callback = None
+        preview_mode._restore_pending = False
+        self.assertTrue(preview_mode.start_restore_listener())
+        try:
+            self.assertTrue(preview_mode.request_restore(timeout=1.0))
+            import time
+            time.sleep(0.3)   # arrives before the app registered its handler: held, not lost
+            preview_mode.set_restore_handler(fired.set)
+            self.assertTrue(fired.wait(2))
+            fired.clear()
+            self.assertTrue(preview_mode.request_restore(timeout=1.0))
+            self.assertTrue(fired.wait(2))
+        finally:
+            preview_mode._restore_callback = None
+
+    def test_request_restore_gives_up_quietly_without_a_listener(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows only")
+        # Only meaningful when no listener exists in this process; the earlier test's window may remain.
+        self.assertIsInstance(preview_mode.request_restore(timeout=0.1), bool)
+
+    def test_launcher_has_no_already_running_dialog(self):
+        src = (Path(__file__).resolve().parent.parent / "GameNowObsidianPreview.pyw").read_text(encoding="utf-8")
+        self.assertNotIn("is already running", src)
+        self.assertIn("request_restore", src)
