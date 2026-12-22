@@ -233,6 +233,10 @@ class Api(LibraryMixin, CardsMixin, ArtworkMixin, ImportMixin, PlayTimeMixin, Co
         """Runs once the window exists: starts the controller and recall loop, and checks for updates."""
         log.write(f"startup: window created after {self._elapsed()} (build {BUILD_ID[:7]})")
         threading.Thread(target=self._input_loop, daemon=True).start()
+        if preview_mode.ENABLED:
+            # Only now: window.show() cannot complete before webview.start() is running, so an
+            # earlier registration would replay a queued restore before the window can answer.
+            preview_mode.set_restore_handler(self.bring_forward)
         if self.safe_mode:
             log.write("startup: safe mode (only the essentials run)")
             return

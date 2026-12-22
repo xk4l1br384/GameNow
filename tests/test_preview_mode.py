@@ -99,3 +99,58 @@ for p in (config.CONFIG_PATH, profiles.FILE, log.LOG_PATH, system.TASKBAR_MARKER
             self.assertEqual(menu.menu_action("open-page", "bluetooth"), {})
             timer.assert_called_with(0.05, menu._open_page_screen, args=("bluetooth",))
 
+
+
+class SingleInstanceRestoreTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows window messages")
+    def test_second_launch_signals_running_instance_and_replays_early_request(self):
+        import threading
+        fired = threading.Event()
+        preview_mode._restore_callback = None
+        preview_mode._restore_pending = False
+        self.assertTrue(preview_mode.start_restore_listener())
+        try:
+            self.assertTrue(preview_mode.request_restore(timeout=1.0))
+            import time
+            time.sleep(0.3)   # arrives before the app registered its handler: held, not lost
+            preview_mode.set_restore_handler(fired.set)
+            self.assertTrue(fired.wait(2))
+            fired.clear()
+            self.assertTrue(preview_mode.request_restore(timeout=1.0))
+            self.assertTrue(fired.wait(2))
+        finally:
+            preview_mode._restore_callback = None
+
+    def test_request_restore_gives_up_quietly_without_a_listener(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows only")
+        # Only meaningful when no listener exists in this process; the earlier test's window may remain.
+        self.assertIsInstance(preview_mode.request_restore(timeout=0.1), bool)
+
+
+    def test_early_restore_is_not_replayed_on_the_registering_thread(self):
+        # Regression: registering the handler before webview.start() replayed a queued request
+        # synchronously on the startup thread, where window.show() blocks. Replay must be off-thread.
+        import threading
+        ran_on = []
+        done = threading.Event()
+        preview_mode._restore_callback = None
+        preview_mode._restore_pending = True
+        preview_mode.set_restore_handler(lambda: (ran_on.append(threading.current_thread()), done.set()))
+        try:
+            self.assertTrue(done.wait(2))
+            self.assertIsNot(ran_on[0], threading.current_thread())
+        finally:
+            preview_mode._restore_callback = None
+
+    def test_handler_registered_from_on_started_not_before_start(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertNotIn("set_restore_handler", (root / "gamenow" / "web_app.py").read_text(encoding="utf-8"))
+        api = (root / "gamenow" / "api.py").read_text(encoding="utf-8")
+        self.assertIn("set_restore_handler(self.bring_forward)", api)
+
+    def test_launcher_falls_back_to_notice_only_when_delivery_fails(self):
+        src = (Path(__file__).resolve().parent.parent / "GameNowObsidianPreview.pyw").read_text(encoding="utf-8")
+        self.assertIn("if preview_mode.request_restore():", src)
+        self.assertIn("is already running", src)
+

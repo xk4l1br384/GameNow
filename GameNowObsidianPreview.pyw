@@ -19,7 +19,16 @@ if __name__ == "__main__":
             sys.exit(0)   # the previous build was put back and started
         try:
             mutex = preview_mode.acquire_mutex()
-            problem = (f"{preview_mode.TITLE} is already running." if mutex is None else preview_mode.check_running())
+            if mutex is None:
+                # Same executable already running: ask it to come forward, then leave silently.
+                # Only if it cannot be reached (hung, or never started its listener) tell the user.
+                if preview_mode.request_restore():
+                    sys.exit(0)
+                problem = f"{preview_mode.TITLE} is already running."
+            else:
+                # Before the process scan, so a second launch finds the listener as early as possible.
+                preview_mode.start_restore_listener()
+                problem = preview_mode.check_running()
         except Exception as exc:
             problem = f"Could not check for another launcher: {exc}"
         if problem:

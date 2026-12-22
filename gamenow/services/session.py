@@ -1474,6 +1474,15 @@ class SessionMixin:
         if self.window is not None:
             self.window.hide()
 
+    def bring_forward(self) -> None:
+        """A second launch of this executable asked us to come forward (single instance).
+        Does nothing while a game owns the screen, so a stray double-click cannot cover it."""
+        if self._shutdown.is_set() or self.window is None or self.launching is not None \
+                or self.watch is not None or self._cover is not None or self.hidden:
+            return
+        self.window.show()
+        system.force_foreground(self._hwnd(LAUNCHER_TITLE))
+
     def _restore(self, *, launcher_hwnd: int | None = None) -> None:
         if self._shutdown.is_set():
             return
