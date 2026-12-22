@@ -73,7 +73,7 @@ def self_test(report: Path) -> int:
         check(f"import {mod.name}", lambda m=mod.name: importlib.import_module(m) and True)
     check("import webview", lambda: importlib.import_module("webview") and True)
     check("import psutil", lambda: importlib.import_module("psutil") and True)
-    for name in ("index.html", "app.js", "nav.js", "osk.js", "foldertree.js", "clockfmt.js", "brand.js", "brand.css", "search.js", "pick.js", "escape.js", "youtube.js", "layouts.js", "orbitcore.js", "orbit.js", "orbit.css", "spines.js", "spinesview.js", "spines.css", "cursor.js", "buildinfo.js", "style.css",
+    for name in ("index.html", "app.js", "nav.js", "osk.js", "foldertree.js", "clockfmt.js", "brand.js", "brand.css", "boot-logo.jpg", "search.js", "pick.js", "escape.js", "youtube.js", "layouts.js", "orbitcore.js", "orbit.js", "orbit.css", "spines.js", "spinesview.js", "spines.css", "cursor.js", "buildinfo.js", "style.css",
                  "menu.html", "menu.js", "menu.css", "prism.css", "ccgrid.js", "remote.html", "pad.js"):
         check(f"web/{name}", lambda n=name: (WEB_DIR / n).is_file())
     for name in ("bootplan.js", "intro.mp4"):   # the Obsidian intro video (D-92)

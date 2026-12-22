@@ -200,7 +200,7 @@ it every time, turn on **Settings → Intro video every start**.
 the launcher dims to a drifting clock to protect OLED TVs. Choose Off, 5, 10 or 20 minutes; any
 button wakes it.
 
-**Startup animation.** A short intro plays while the library loads. To use your own video, save it as
+**Startup animation.** The Obsidian logo shows full screen while the library loads. To use your own video, save it as
 `%APPDATA%\GameNow\boot.mp4`. Any button skips it, and Settings turns it off.
 
 **Replace Windows desktop** (Settings, off by default) makes GameNow start instead of the taskbar and

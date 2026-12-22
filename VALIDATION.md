@@ -16,10 +16,17 @@ Track results by executable commit, Windows build, controller, resolution, DPI a
 - With a SteamGridDB API key configured privately on an existing install that has legacy square `.grid` files, launch GameNow (no manual refresh required) and confirm legacy automatic Games covers upgrade to crisp `2:3` portraits (e.g. Sea of Stars, Phantom Blade Zero), **Home** cards fetch wide landscape capsules distinct from the hero backdrop behind them (e.g. Queen's Domain), and existing `wide`, `hero`, or already-portrait covers stay untouched.
 - Press `X` on a Steam title and a non-Steam title (from **Games** or **Home → Jump Back In**) and choose **Change artwork**. Confirm the picker opens on **Games cover (2:3)** from Games or **Home card (Wide)** from Home, `LB`/`RB` switches cleanly across **Games cover (2:3)**, **Home card (Wide)**, and **Hero backdrop**, D-pad navigates with visible focus rings and resolution badges, `A` applies the chosen artwork without altering the other two slots, `Y` resets one slot to automatic, `B` closes, and picks persist after restart and across **Utilities → Refresh artwork** (and across profiles). Repeat at 720p/1080p with Larger text, Light theme, and High contrast. Never include the API key in logs or evidence.
 
+## Boot splash: 4A Precision image (D-91)
+
+- Restart GameNow with Settings → Startup animation on. The 4A Precision logo (vermilion ring, OBSIDIAN, the rule with the red square) fills the screen on the TV, with no light edge or visible box around it, then fades to Home as before.
+- Try it at 1080p and 4K. At 4K the picture is enlarged about 2.9 times: note whether it looks soft from the sofa.
+- Change Settings → Appearance → Logo & Icon and Theme (Light, High contrast): the boot splash stays the same image.
+- With a custom `%APPDATA%\GameNow\boot.mp4`, the video still plays on black and any button skips it. With the animation off, no splash shows.
+
 ## Obsidian Brutalist logo & icon picker (D-89)
 
 - Open **Settings → Appearance → Logo & Icon** with the controller only. Confirm the live preview box and top-bar lockup update immediately as you move Left/Right across **Precision**, **Plate**, **Tokyo Masthead**, and **Compact** on the Logo row, and across **Obsidian Ring**, **Signal Plate**, **Archival Core**, and **Target Reticle** on the Icon row.
-- Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the boot splash and top bar preserve the choice across Classic, Orbit, and Spines.
+- Press `B` to cancel and confirm the previously saved logo and icon return unchanged. Reopen, pick a new logo and icon, press `A` to keep, restart GameNow, and verify the top bar keeps the choice across Classic, Orbit, and Spines. The boot splash is always the 4A image (D-91).
 - Check readability at 720p, 1080p, and 4K across Obsidian, Light (archival dark-on-light Precision mark), Night Shift, Signal Run, High contrast, and Larger text.
 
 ## Intro video on the first start (D-92)
