@@ -1,5 +1,32 @@
 # GameNow - Obsidian validation
 
+## Phase 1A — Windows switcher previews
+
+Use an isolated Preview build with other launcher editions and supervisors stopped. Use harmless test
+windows since previews can reveal content on the TV. Confirm the default switcher first, then exit.
+For a single test session, open PowerShell in the build folder and run
+
+```powershell
+$env:OBSIDIAN_DWM_PREVIEW = '1'
+try {
+    & '.\GameNow-Obsidian-Preview.exe'
+} finally {
+    Remove-Item Env:OBSIDIAN_DWM_PREVIEW -ErrorAction SilentlyContinue
+}
+```
+
+- Open two ordinary apps with changing content. From Home and again over a game, open Control Center,
+  Running app, Switch. Only the focused eligible row should display a live, aspect-correct image.
+- Check scrolling, a long title, rapid up/down, B to go back, A to switch and repeated open/close.
+  Confirm no stale image over another panel and no new close behavior. Test source exit and minimize.
+  If the source is unavailable the label and icon must remain usable. Refocus after restoring a window.
+- Check 720p, 1080p and 4K, mixed DPI, high contrast and larger text. Inspect thumbnail layering against
+  WebView2 and the focus outline. Check that the game receives no simultaneous menu input.
+- Repeat with Steam, a non-Steam game and VacuumTube. Record controller, scaling, host and any blank or
+  misplaced thumbnails. Exit and relaunch without the flag to restore the baseline.
+- Browser smoke test with Python Playwright and Chromium: `python tests/browser/switch_preview.py`.
+  This simulates both bridge shapes with menu markup. It cannot validate native compositing.
+
 ## Merged 2026-12-16/17 (#72-#80, #55): hardware status
 
 All merged with passing CI. Not yet verified on the TV: Orbit controls and hints (#72, #75, #79, #80), brand picker (#73, #74), Steam catalog, QR setup and install handoff (#76-#78) including Windows firewall and phone scanning, and the artwork picker (#55). Record results by commit, as below.

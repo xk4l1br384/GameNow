@@ -1,5 +1,16 @@
 # GameNow - Obsidian handoff
 
+## December 22, 2026 — Switcher preview pilot (Phase 1A)
+
+Feature branch `feature/obsidian-dwm-preview-pilot` based on `529ea8ae21d841a7890444bc935fbeb3425af5e4`.
+The opt-in path adds a single focused DWM thumbnail in both Prism hosts. Default behavior is unchanged.
+The existing switch action and close confirmations remain in place. No external code or dependencies added.
+
+Local checks passed for 42 Python tests (window_previews, switcher, web_api) and 13 Node ccgrid tests.
+The broader Linux run reproduced baseline failures for the unavailable bundled intro video, a Windows API mock
+and VacuumTube path validation. Chromium was unavailable. See VALIDATION.md for the next Windows check.
+Use the draft PR for exact head and CI evidence. No release or merge authorized.
+
 ## Current state (2026-12-17)
 
 `ui-obsidian-chatgpt` at `ea89b1f` includes merged PRs #72-#80 and #55. Merged: #72 Orbit controls (D-88: LT/RT filters, LB/RB tabs, Start tap vs 2 s hold, tip auto-hide); #73 Obsidian Brutalist logo and icon picker (D-89); #74 brand modal close fix after a successful save; #75 Orbit control hints moved to the bottom left; #76 read-only Steam owned catalog (DPAPI credential store, fails closed; 12 h cache, backoff capped at 1 h; "Owned on Steam" filter); #77 five-minute single-use LAN phone setup with QR for Steam credentials (credentials travel unencrypted over the LAN, so use a trusted network); #78 owned-game cover art and confirmed install handoff (`steam://install/<AppID>` only for owned AppIDs, 30 s debounce, manifest observer, restart recovery, Play once installed); #79 Orbit hint spacing; #80 inactive layout roots hidden so Orbit home does not bleed; #55 separate portrait/wide/hero artwork and SteamGridDB picker (D-87). Items below still labelled "candidate" have merged unless stated otherwise; the merge record is authoritative.
