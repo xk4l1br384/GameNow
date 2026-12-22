@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Live switcher pilot
+
+- Added an optional Windows DWM preview for the focused Switch row in the Control Center. The pilot starts disabled. Unsupported windows retain the regular switch action.
+
 ## Unreleased - intro video (pending merge)
 
 - The owner's Obsidian intro video (`web/intro.mp4`, 10 s, used as provided) plays full screen on Obsidian's first start, then not again unless Settings → **Intro video every start** is on (D-92). Any button skips it. If it cannot play, the normal start screen shows instead. Reduce motion stops the one-time play; Every start still plays it.

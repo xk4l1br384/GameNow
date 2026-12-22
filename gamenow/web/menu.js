@@ -102,6 +102,7 @@
       panel.style.marginLeft = a.left+'px';
       panel.style.setProperty('--caret-x',a.caret+'px');
       const perf = $('perf');
+      schedulePreview();
       $('strip').classList.toggle('stacked',perf.children.length>0 && perf.getBoundingClientRect().width+14>d.left-box.left-margin);
     });
   }
@@ -191,7 +192,46 @@
     render();
   }
 
+  // Only the focused row gets a native surface. Keep the icon underneath for
+  // unsupported windows. Coordinates are fractions of the active host viewport.
+  let previewSeq = 0, previewToken = '', previewFrame = null, lastPreview = '';
+  function sendPreview(token, id, box) {
+    const bridge = api();
+    if (!bridge) return;
+    const payload = JSON.stringify({token, seq: ++previewSeq, id, box});
+    bridge.action('switch-preview', payload).catch(() => {});
+  }
+  function clearPreview() {
+    if (previewFrame !== null) cancelAnimationFrame(previewFrame);
+    previewFrame = null;
+    if (previewToken) sendPreview(previewToken, '', null);
+    previewToken = lastPreview = '';
+  }
+  function schedulePreview() {
+    const item = active && sub && sub.id === 'switcher' && sub.items[sub.index];
+    if (!item || !item.previewToken) return clearPreview();
+    if (previewFrame !== null) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = null;
+      const selected = sub && sub.items[sub.index];
+      const slot = $('body').querySelector('.focus .switch-preview');
+      if (!slot || !selected || !selected.previewToken) return clearPreview();
+      const r = slot.getBoundingClientRect(), body = $('body').getBoundingClientRect();
+      if (!r.width || !r.height || r.top < Math.max(0,body.top) || r.left < Math.max(0,body.left)
+          || r.right > Math.min(innerWidth,body.right) || r.bottom > Math.min(innerHeight,body.bottom))
+        return clearPreview();
+      const box = [r.left/innerWidth, r.top/innerHeight, r.right/innerWidth, r.bottom/innerHeight];
+      const key = JSON.stringify([selected.previewToken,selected.arg,box]);
+      if (key === lastPreview) return;
+      lastPreview = key;
+      previewToken = selected.previewToken;
+      sendPreview(previewToken, selected.arg, box);
+    });
+  }
+  $('body').addEventListener('scroll', schedulePreview, {passive:true});
+
   function render() {
+    if (!sub || sub.id !== 'switcher') clearPreview();
     renderDock();
     if (sub) return renderSub();
     if (!rows.length) {
@@ -249,7 +289,8 @@
       const cls = ['cc-cell', 'sub-item', i === sub.index ? 'focus' : '', isArmed ? 'armed' : '', it.danger ? 'danger' : ''].filter(Boolean).join(' ');
       const cap = isArmed ? `${it.confirm} Press ${physicalKey('A')} again to confirm, ${physicalKey('B')} to cancel.` : it.hint || '';
       const ic = ICONS[it.id] ? it.id : ICONS[it.arg] ? it.arg : 'dot';
-      return `<div class="${cls}" data-sub="${i}">${icon(ic)}<div class="t"><span class="main">${esc(it.label)}</span>` +
+      const symbol = it.previewToken ? `<span class="switch-preview">${icon('switcher')}</span>` : icon(ic);
+      return `<div class="${cls}" data-sub="${i}">${symbol}<div class="t"><span class="main">${esc(it.label)}</span>` +
         `${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div></div>`;
     }).join('');
     const focused = $('body').querySelector('.focus');
@@ -265,6 +306,7 @@
     const next = Array.from(body.querySelectorAll(sub ? '[data-sub]' : '[data-key]')).find((el) =>
       sub ? Number(el.dataset.sub) === sub.index : cell && el.dataset.key === cell.key);
     if (old && old !== next) old.classList.remove('focus');
+    schedulePreview();
     if (next) { next.classList.add('focus'); next.scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
     renderHint();
   }
@@ -297,6 +339,7 @@
       return;
     }
     if (!active || sequence !== loadSequence) return;
+    lastPreview = '';
     opening = false;
     armed = null;  // a confirmation belongs only to the snapshot the user saw
     const key = keep && rows[pos.r] && rows[pos.r][pos.c] ? rows[pos.r][pos.c].key : null;
@@ -489,6 +532,7 @@
   }
 
   function close() {
+    clearPreview();
     const wasActive = active;
     active=false; opening=false; loadSequence++;
     clearInterval(poll); poll=null; clearTimeout(flashTimer);

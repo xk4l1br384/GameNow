@@ -1,5 +1,14 @@
 # GameNow architecture
 
+## Switcher thumbnail pilot
+
+When the Preview process has `OBSIDIAN_DWM_PREVIEW=1` on Windows, QuickMenuMixin offers a
+session token on eligible Switch items. The existing action bridge accepts `switch-preview` with that token,
+a monotonic sequence, an offered ID and viewport fractions. The backend resolves the destination from
+the active Obsidian host, checks window ownership and process creation time, and fits one native DWM
+thumbnail to client pixels. Menu retirement releases the handle. The status tick checks for closed or
+minimized sources. No frame capture, persistence, new bridge methods or third-party modules are required.
+
 ## Steam phone setup
 
 `steam_setup.Setup` binds an ephemeral port on the selected private IPv4 interface and serves a token-scoped, one-use form for five minutes. The Settings bridge starts, polls and cancels the session; cancellation and expiry invalidate in-flight catalog commits. The existing QR encoder renders the URL and `CatalogStore` validates, fetches and protects credentials. HTTP is unencrypted on the local network.

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
 import time
 
 from .. import audio, display, launcher, log, padmodes, preview_mode, system, telemetry
+from ..window_previews import Session as PreviewSession
 from .common import DESKTOP, LAUNCHER_TITLE, MENU_HTML, MENU_TITLE, STATUS_EVERY, WIFI_EVERY
 from .facades import MenuApi
 
@@ -44,6 +46,10 @@ class QuickMenuMixin:
 
     def _retire_menu_generation(self) -> None:
         with self._menu_state_lock():
+            previews = getattr(self, "_switch_previews", None)
+            if previews:
+                previews.clear()
+                self._switch_previews = None
             self._menu_gen = getattr(self, "_menu_gen", 0) + 1
             self._menu_close_tokens = {}
             self._menu_pending_close = None
@@ -253,7 +259,18 @@ class QuickMenuMixin:
         if self.hidden and not self.web_mode:
             items.append({"id": "osk", "label": "On-screen keyboard", "icon": "\u2328",
                           "hint": "Windows' keyboard, to type in the app (Y in mouse mode)"})
-        switch = self._switch_items()
+        if (system.IS_WINDOWS and preview_mode.ENABLED and can_mint
+                and os.environ.get("OBSIDIAN_DWM_PREVIEW") == "1"):
+            session = PreviewSession()
+            switch = self._switch_items(session)
+            with self._menu_state_lock():
+                if self._menu_gen == gen_before and self.menu_open and not self._is_shutting_down():
+                    previous = getattr(self, "_switch_previews", None)
+                    if previous:
+                        previous.clear()
+                    self._switch_previews = session
+        else:
+            switch = self._switch_items()
         if switch:
             items.append({"id": "switcher", "label": "Switch to", "icon": "\u29C9",
                           "hint": "Another open app or game", "children": switch})
@@ -421,6 +438,13 @@ class QuickMenuMixin:
     def menu_action(self, action: str, arg: str = "") -> dict:
         if preview_mode.blocked_menu(action):
             return {"message": "Unavailable in this independent build."}
+        if action == "switch-preview":
+            with self._menu_state_lock():
+                previews = getattr(self, "_switch_previews", None)
+                if previews and self.menu_open and not self._is_shutting_down():
+                    title = LAUNCHER_TITLE if self._inline_menu else MENU_TITLE
+                    previews.request(arg, lambda: self._hwnd(title))
+            return {}
         log.write(f"menu: {action} {arg}".rstrip())
         step = -1 if arg == "prev" else 1
         if action == "output":
@@ -433,6 +457,10 @@ class QuickMenuMixin:
             kept = self._resolution_trial().keep()
             return {"refresh": True, **({} if kept else {"message": "Could not keep it; it was put back."})}
         if action == "status":
+            with self._menu_state_lock():
+                previews = getattr(self, "_switch_previews", None)
+                if previews:
+                    previews.check_source()
             # Only while the quick menu is open (a hidden page may keep its timer running).
             return {"status": self.status()} if self.menu_open else {}
         if action == "hdr":
@@ -613,14 +641,22 @@ class QuickMenuMixin:
         current = self._menu_target[0] if self.hidden else 0
         return [w for w in system.switchable(windows, names, self._pids()) if w[0] != current]
 
-    def _switch_items(self) -> list[dict]:
+    def _switch_items(self, session: PreviewSession | None = None) -> list[dict]:
         try:
             targets = self._switch_targets()
         except Exception as exc:   # noqa: BLE001 (the menu must still open)
             log.write(f"menu: could not list windows: {exc}")
             return []
-        return [{"id": "switch", "arg": str(hwnd), "label": title[:60], "icon": "\u25A2"}
-                for hwnd, _pid, title in targets]
+        items = []
+        for hwnd, pid, title in targets:
+            item = {"id": "switch", "arg": str(hwnd), "label": title[:60], "icon": "\u25A2"}
+            if session is not None:
+                started = system.process_started_at(pid)
+                if started is not None:
+                    session.targets[str(hwnd)] = (hwnd, pid, started)
+                    item["previewToken"] = session.token
+            items.append(item)
+        return items
 
     def _switch_to(self, arg: str) -> None:
         """Bring another app's window to the front (only one the menu offered)."""
